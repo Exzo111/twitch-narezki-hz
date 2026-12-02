@@ -62,6 +62,7 @@ def apply(cfg):
             raise RuntimeError("В обновлении нет папки app")
 
         old_req = _read(os.path.join(APP_DIR, "requirements.txt"))
+        old_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.py"))
         # заменяем файлы app
         for name in os.listdir(new_app):
             src = os.path.join(new_app, name)
@@ -80,10 +81,39 @@ def apply(cfg):
             log("Обновляю библиотеки…")
             subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q",
                             "-r", os.path.join(APP_DIR, "requirements.txt")], creationflags=NO_WINDOW)
+        new_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.py"))
+        if new_exe_src != old_exe_src and os.name == "nt":
+            rebuild_exe()
         log(f"Обновлено до версии {app_version()}")
         return True
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _hash(p):
+    import hashlib
+    try:
+        with open(p, "rb") as f:
+            return hashlib.md5(f.read()).hexdigest()
+    except OSError:
+        return ""
+
+
+def rebuild_exe():
+    """Пересобирает StreamClipper.exe (новая иконка/запускалка)."""
+    log("Пересобираю StreamClipper.exe…")
+    py = sys.executable.replace("pythonw.exe", "python.exe")
+    build = os.path.join(ROOT, "temp", "build")
+    try:
+        subprocess.run([py, "-m", "pip", "install", "-q", "pyinstaller"], creationflags=NO_WINDOW)
+        subprocess.run([py, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noconsole", "--name", "StreamClipper",
+                        "--icon", os.path.join(APP_DIR, "icon.ico"), "--distpath", ROOT, "--workpath", build,
+                        "--specpath", build, os.path.join(APP_DIR, "launcher.py")],
+                       creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # обновить кэш иконок, чтобы ярлык сразу сменил картинку
+        subprocess.run(["ie4uinit.exe", "-show"], creationflags=NO_WINDOW)
+    except Exception as e:
+        log(f"exe не пересобрался ({e}) — иконка обновится после УСТАНОВКА.bat")
 
 
 def _read(p):

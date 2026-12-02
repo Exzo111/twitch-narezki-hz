@@ -104,6 +104,13 @@ class App(BaseTk):
                 self.iconbitmap(ico)
             except Exception:
                 pass
+        elif os.path.exists(os.path.join(APP_DIR, "logo.png")):
+            try:
+                from PIL import ImageTk
+                self._icon = ImageTk.PhotoImage(Image.open(os.path.join(APP_DIR, "logo.png")))
+                self.iconphoto(True, self._icon)
+            except Exception:
+                pass
 
         add_log_hook(lambda line: self.q.put(("log", line)))
         add_progress_hook(lambda f, st, t: self.q.put(("progress", (f, st, t))))
@@ -129,8 +136,14 @@ class App(BaseTk):
         sb = ctk.CTkFrame(self, width=190, corner_radius=0)
         sb.grid(row=0, column=0, sticky="nsw")
         sb.grid_propagate(False)
-        ctk.CTkLabel(sb, text="✂  StreamClipper", font=ctk.CTkFont(size=18, weight="bold")).pack(
-            anchor="w", padx=18, pady=(20, 18))
+        logo = None
+        lp = os.path.join(APP_DIR, "logo.png")
+        if os.path.exists(lp):
+            im = Image.open(lp)
+            logo = ctk.CTkImage(light_image=im, dark_image=im, size=(32, 32))
+            self.images.append(logo)
+        ctk.CTkLabel(sb, text="  StreamClipper", image=logo, compound="left",
+                     font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=14, pady=(18, 16))
         self.nav = {}
         for key, text in (("cut", "▶   Нарезка"), ("bg", "🖼   Фоны"), ("clips", "🎬   Ролики"),
                           ("settings", "⚙   Настройки")):
