@@ -1,0 +1,33 @@
+{
+  "channel": "whyousolonely",
+  "clips_per_stream": 8,
+  "min_clip_seconds": 12,
+  "max_clip_seconds": 45,
+
+  "_фон": "mix = анимации + видео из папки «фоны»; generated = только анимации; folder = только папка «фоны»",
+  "background": "mix",
+
+  "_верх": "top_height — высота верхней половины со стримером (из 1920). top_zoom — приближение лица: 1.0 обычно, 1.3 крупнее",
+  "top_height": 960,
+  "top_zoom": 1.0,
+
+  "_субтитры": "subtitle_position: middle (на стыке), bottom (по центру низа), top (по центру верха)",
+  "subtitle_font": "Arial Black",
+  "subtitle_size": 92,
+  "subtitle_uppercase": true,
+  "subtitle_color": "FFFFFF",
+  "subtitle_position": "middle",
+
+  "_чат": "через сколько секунд чат обычно реагирует на момент",
+  "chat_delay_seconds": 6,
+  "max_quality": 1080,
+
+  "_ии": "необязательно: ключ Claude API с console.anthropic.com — тогда моменты выбирает ИИ (центы за стрим)",
+  "anthropic_api_key": "",
+  "claude_model": "claude-sonnet-5-5",
+
+  "watch_interval_minutes": 20,
+  "language": "ru",
+  "whisper_model": "large-v3-turbo",
+  "keep_temp_files": false
+}

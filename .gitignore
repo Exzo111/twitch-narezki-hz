@@ -1,0 +1,10 @@
+.venv/
+temp/
+tools/
+fonts/
+готовые_ролики/
+фоны/*
+!фоны/положи_сюда_видео.txt
+StreamClipper.exe
+__pycache__/
+*.pyc

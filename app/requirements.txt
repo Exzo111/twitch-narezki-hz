@@ -1,0 +1,10 @@
+yt-dlp>=2025.1.1
+faster-whisper>=1.1.0
+numpy
+opencv-python>=4.8,<5
+anthropic
+nvidia-cublas-cu12; sys_platform == "win32"
+nvidia-cudnn-cu12==9.*; sys_platform == "win32"
+customtkinter>=5.2
+tkinterdnd2
+pillow

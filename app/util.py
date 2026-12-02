@@ -1,0 +1,244 @@
+"""Общие функции: пути, настройки, запуск ffmpeg, лог."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import warnings
+
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+warnings.filterwarnings("ignore")
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(APP_DIR)
+TOOLS = os.path.join(ROOT, "tools")
+FONTS = os.path.join(ROOT, "fonts")
+BACKGROUNDS = os.path.join(ROOT, "фоны")
+OUTPUT = os.path.join(ROOT, "готовые_ролики")
+WORK = os.path.join(ROOT, "temp")
+
+DEFAULTS = {
+    "channel": "whyousolonely",
+    "clips_per_stream": 8,
+    "min_clip_seconds": 12,
+    "max_clip_seconds": 45,
+    "language": "ru",
+    "whisper_model": "large-v3-turbo",
+    "background": "mix",
+    "top_height": 960,
+    "top_zoom": 1.0,
+    "subtitle_font": "Arial Black",
+    "subtitle_size": 92,
+    "subtitle_uppercase": True,
+    "subtitle_color": "FFFFFF",
+    "subtitle_position": "middle",
+    "chat_delay_seconds": 6,
+    "end_padding_seconds": 1.5,
+    "max_quality": 1080,
+    "anthropic_api_key": "",
+    "claude_model": "claude-sonnet-5-5",
+    "watch_interval_minutes": 20,
+    "keep_temp_files": False,
+    "animations": ["rings", "strings", "multiply"],
+    "update_repo": "Exzo111/twitch-narezki-hz",
+    "watch_enabled": False,
+    "open_folder_when_done": True,
+}
+
+
+import threading
+
+VERSION_FILE = os.path.join(APP_DIR, "version.txt")
+CANCEL = threading.Event()
+_LOG_HOOKS = []
+_PROGRESS_HOOKS = []
+
+
+class Cancelled(Exception):
+    pass
+
+
+def app_version():
+    try:
+        with open(VERSION_FILE, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "0"
+
+
+def add_log_hook(fn):
+    _LOG_HOOKS.append(fn)
+
+
+def add_progress_hook(fn):
+    _PROGRESS_HOOKS.append(fn)
+
+
+def log(msg):
+    stamp = time.strftime("%H:%M:%S")
+    line = f"[{stamp}] {msg}"
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
+    for h in _LOG_HOOKS:
+        try:
+            h(line)
+        except Exception:
+            pass
+
+
+def progress(frac, stage, text=""):
+    """frac 0..1, stage: audio/chat/moments/transcribe/render/done"""
+    for h in _PROGRESS_HOOKS:
+        try:
+            h(frac, stage, text)
+        except Exception:
+            pass
+
+
+def check_cancel():
+    if CANCEL.is_set():
+        raise Cancelled()
+
+
+def load_config():
+    path = os.path.join(ROOT, "config.json")
+    cfg = dict(DEFAULTS)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as f:
+            user = json.load(f)
+        cfg.update({k: v for k, v in user.items() if not k.startswith("_")})
+    return cfg
+
+
+def save_config(cfg):
+    path = os.path.join(ROOT, "config.json")
+    data = {}
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except Exception:
+            data = {}
+    data.update(cfg)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _tool(name):
+    exe = name + (".exe" if os.name == "nt" else "")
+    for cand in (os.path.join(TOOLS, "ffmpeg", "bin", exe), os.path.join(TOOLS, exe)):
+        if os.path.exists(cand):
+            return cand
+    found = shutil.which(name)
+    if found:
+        return found
+    return None
+
+
+def ffmpeg_bin():
+    p = _tool("ffmpeg")
+    if not p:
+        raise SystemExit("Не найден ffmpeg. Запусти УСТАНОВКА.bat ещё раз.")
+    return p
+
+
+def ffprobe_bin():
+    p = _tool("ffprobe")
+    if not p:
+        raise SystemExit("Не найден ffprobe. Запусти УСТАНОВКА.bat ещё раз.")
+    return p
+
+
+def chat_tool():
+    return _tool("TwitchDownloaderCLI")
+
+
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+def run(cmd, cwd=None, quiet=True):
+    """Запускает команду, при ошибке показывает хвост вывода."""
+    check_cancel()
+    res = subprocess.run(cmd, cwd=cwd, creationflags=NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        tail = "\n".join(res.stdout.strip().splitlines()[-25:])
+        raise RuntimeError(f"Команда завершилась с ошибкой:\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")
+    if not quiet:
+        print(res.stdout)
+    return res.stdout
+
+
+def probe_duration(path):
+    out = run([ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+               "-of", "default=nw=1:nk=1", path])
+    try:
+        return float(out.strip())
+    except ValueError:
+        return 0.0
+
+
+def probe_size(path):
+    out = run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+               "stream=width,height", "-of", "csv=p=0", path])
+    w, h = out.strip().split(",")[:2]
+    return int(w), int(h)
+
+
+_ENCODER = None
+
+
+def video_encoder_args(quality="final"):
+    """NVENC на видеокарте NVIDIA, если работает, иначе x264 на процессоре."""
+    global _ENCODER
+    if _ENCODER is None:
+        _ENCODER = "libx264"
+        try:
+            subprocess.run([ffmpeg_bin(), "-v", "error", "-f", "lavfi", "-i",
+                            "color=black:s=256x256:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW)
+            _ENCODER = "h264_nvenc"
+        except Exception:
+            pass
+        log(f"Кодирование видео: {'видеокарта (NVENC)' if _ENCODER == 'h264_nvenc' else 'процессор (x264)'}")
+    cq = "19" if quality == "final" else "17"
+    if _ENCODER == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0",
+                "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", cq, "-pix_fmt", "yuv420p"]
+
+
+def ensure_dirs():
+    for d in (OUTPUT, WORK, BACKGROUNDS, FONTS):
+        os.makedirs(d, exist_ok=True)
+
+
+def setup_cuda_dlls():
+    """На Windows подключает библиотеки CUDA из pip-пакетов nvidia-*, чтобы Whisper работал на видеокарте."""
+    if os.name != "nt":
+        return
+    import site
+    dirs = []
+    for sp in site.getsitepackages() + [site.getusersitepackages()]:
+        nv = os.path.join(sp, "nvidia")
+        if os.path.isdir(nv):
+            for sub in os.listdir(nv):
+                b = os.path.join(nv, sub, "bin")
+                if os.path.isdir(b):
+                    dirs.append(b)
+    for d in dirs:
+        try:
+            os.add_dll_directory(d)
+        except Exception:
+            pass
+    if dirs:
+        os.environ["PATH"] = os.pathsep.join(dirs) + os.pathsep + os.environ.get("PATH", "")
+
+
+def is_windows():
+    return sys.platform.startswith("win")

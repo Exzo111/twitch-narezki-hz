@@ -1,0 +1,165 @@
+"""Откуда берём стрим: запись с Twitch или локальный файл."""
+import glob
+import json
+import os
+import re
+import subprocess
+
+from util import NO_WINDOW, chat_tool, ffmpeg_bin, log, probe_duration, run, video_encoder_args
+
+
+def _ydl(opts=None):
+    import yt_dlp
+    base = {"quiet": True, "no_warnings": True, "noprogress": True}
+    if opts:
+        base.update(opts)
+    return yt_dlp.YoutubeDL(base)
+
+
+def latest_vod_url(channel):
+    """Ссылка на последнюю запись стрима канала."""
+    url = f"https://www.twitch.tv/{channel}/videos?filter=archives&sort=time"
+    with _ydl({"extract_flat": "in_playlist", "playlistend": 3}) as ydl:
+        info = ydl.extract_info(url, download=False)
+    entries = [e for e in (info.get("entries") or []) if e]
+    if not entries:
+        return None
+    e = entries[0]
+    vid = str(e.get("id") or "").lstrip("v")
+    return e.get("url") or f"https://www.twitch.tv/videos/{vid}"
+
+
+def is_live(channel):
+    try:
+        with _ydl() as ydl:
+            info = ydl.extract_info(f"https://www.twitch.tv/{channel}", download=False)
+        return bool(info.get("is_live"))
+    except Exception:
+        return False
+
+
+def vod_id_from(url_or_id):
+    m = re.search(r"(\d{6,})", str(url_or_id))
+    return m.group(1) if m else None
+
+
+def parse_chat(path):
+    """Чат из JSON TwitchDownloader -> список (секунда, ник, текст)."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    out = []
+    for c in data.get("comments", []):
+        t = c.get("content_offset_seconds")
+        msg = (c.get("message") or {}).get("body") or ""
+        nick = ((c.get("commenter") or {}).get("display_name")) or ""
+        if t is not None and msg:
+            out.append((float(t), nick, msg))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+class TwitchSource:
+    def __init__(self, url, cfg, work):
+        self.url = url if url.startswith("http") else f"https://www.twitch.tv/videos/{url}"
+        self.vod_id = vod_id_from(self.url)
+        self.cfg = cfg
+        self.work = work
+        log("Получаю информацию о записи стрима…")
+        with _ydl() as ydl:
+            info = ydl.extract_info(self.url, download=False)
+        self.title = info.get("title") or ""
+        self.duration = float(info.get("duration") or 0)
+        self.date = (info.get("upload_date") or "")
+        fmts = info.get("formats") or []
+        maxq = int(cfg.get("max_quality", 1080))
+        vids = [f for f in fmts if f.get("vcodec") not in (None, "none") and (f.get("height") or 0) <= maxq]
+        vids.sort(key=lambda f: ((f.get("height") or 0), (f.get("fps") or 0), (f.get("tbr") or 0)))
+        if not vids:
+            raise RuntimeError("Не нашёл видеопоток у записи.")
+        self.video_url = vids[-1]["url"]
+        log(f"Запись: «{self.title}», {self.duration/3600:.1f} ч, качество {vids[-1].get('height')}p")
+        auds = [f for f in fmts if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")]
+        self.audio_format = auds[-1]["format_id"] if auds else None
+        self.lowest_format = vids[0]["format_id"]
+
+    def name(self):
+        return f"{self.cfg['channel']}_{self.date or 'stream'}_{self.vod_id}"
+
+    def get_audio(self, wav_path):
+        if os.path.exists(wav_path):
+            return
+        log("Скачиваю звук стрима (только звук, это быстрее видео)…")
+        fmt = self.audio_format or self.lowest_format
+        tmpl = os.path.join(self.work, "audio_src.%(ext)s")
+        with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8,
+                   "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
+            ydl.download([self.url])
+        src = [p for p in glob.glob(os.path.join(self.work, "audio_src.*")) if not p.endswith(".part")][0]
+        log("Готовлю звук для анализа…")
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000",
+             "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+
+    def get_chat(self, json_path):
+        if os.path.exists(json_path):
+            return parse_chat(json_path)
+        tool = chat_tool()
+        if not tool:
+            log("TwitchDownloaderCLI не найден — ищу моменты только по звуку.")
+            return []
+        log("Скачиваю чат стрима…")
+        try:
+            subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW)
+            chat = parse_chat(json_path)
+            log(f"Сообщений в чате: {len(chat)}")
+            return chat
+        except Exception as e:
+            log(f"Не получилось скачать чат ({e}) — ищу моменты только по звуку.")
+            return []
+
+    def cut(self, start, dur, out_path):
+        """Точный кусок видео [start, start+dur]."""
+        run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", self.video_url,
+             "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
+             "-c:a", "aac", "-b:a", "192k", out_path])
+
+
+class LocalSource:
+    """Стрим, который уже скачан на компьютер (+ необязательный файл чата)."""
+
+    def __init__(self, video_path, chat_path, cfg, work):
+        self.video_path = video_path
+        self.chat_path = chat_path
+        self.cfg = cfg
+        self.work = work
+        self.duration = probe_duration(video_path)
+        self.title = os.path.splitext(os.path.basename(video_path))[0]
+        log(f"Файл: {self.title}, {self.duration/3600:.2f} ч")
+
+    def name(self):
+        return re.sub(r"[^\w\-]+", "_", self.title)[:60]
+
+    def get_audio(self, wav_path):
+        if os.path.exists(wav_path):
+            return
+        log("Достаю звук из видео…")
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", self.video_path, "-vn", "-ac", "1", "-ar", "16000",
+             "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
+
+    def get_chat(self, json_path):
+        if self.chat_path and os.path.exists(self.chat_path):
+            chat = parse_chat(self.chat_path)
+            log(f"Сообщений в чате: {len(chat)}")
+            return chat
+        log("Файла чата нет — ищу моменты только по звуку.")
+        return []
+
+    def cut(self, start, dur, out_path):
+        run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", self.video_path,
+             "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
+             "-c:a", "aac", "-b:a", "192k", out_path])
