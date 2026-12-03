@@ -1,7 +1,7 @@
 .venv/
-temp/
-tools/
-fonts/
+/temp/
+/tools/
+/fonts/
 готовые_ролики/
 фоны/*
 !фоны/положи_сюда_видео.txt
