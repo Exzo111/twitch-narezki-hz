@@ -23,14 +23,46 @@ STEP = 1.0 / FPS
 DET_W = 640
 
 
+def ascii_path(path):
+    """OpenCV на Windows не открывает файлы, если в пути есть русские буквы (например «C:\\твич нарезки»).
+    Такие файлы копируем в папку с латинским путём и открываем оттуда."""
+    if path.isascii() or not os.path.exists(path):
+        return path
+    import shutil
+    import tempfile
+    for base in (tempfile.gettempdir(), os.environ.get("PUBLIC", ""), os.environ.get("ProgramData", ""), "C:\\"):
+        if not base or not base.isascii():
+            continue
+        d = os.path.join(base, "StreamClipper_cv")
+        try:
+            os.makedirs(d, exist_ok=True)
+            dst = os.path.join(d, os.path.basename(path))
+            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(path):
+                shutil.copy2(path, dst)
+            return dst
+        except OSError:
+            continue
+    return path
+
+
+_warned = set()
+
+
 def _detector(w, h):
     if os.path.exists(MODEL) and hasattr(cv2, "FaceDetectorYN"):
         try:
-            d = cv2.FaceDetectorYN.create(MODEL, "", (w, h), 0.6, 0.3, 5000)
+            d = cv2.FaceDetectorYN.create(ascii_path(MODEL), "", (w, h), 0.6, 0.3, 5000)
             return "yunet", d
         except Exception as e:
-            log(f"YuNet не запустился ({e}) — использую старый детектор")
-    casc = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
+            if "yunet" not in _warned:
+                _warned.add("yunet")
+                log(f"YuNet не запустился ({str(e)[:200]}) — использую старый детектор")
+    casc = cv2.CascadeClassifier(ascii_path(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")))
+    if casc.empty():
+        if "haar" not in _warned:
+            _warned.add("haar")
+            log("Детектор лиц не загрузился — кадр будет по центру")
+        return "none", None
     return "haar", casc
 
 
@@ -88,7 +120,7 @@ def scan(path):
                     ew = max(np.linalg.norm(lm[1] - lm[0]) * 1.6, w * 0.5)
                     eyes = (eye_c[0] - ew / 2, eye_c[1] - ew * 0.25, eye_c[0] + ew / 2, eye_c[1] + ew * 0.25)
                     faces.append((x, y, w, h, mouth, eyes, float(r[14])))
-            else:
+            elif kind == "haar":
                 eq = cv2.equalizeHist(gray)
                 for (x, y, w, h) in det.detectMultiScale(eq, 1.15, 5, minSize=(24, 24)):
                     mouth = (x + w * 0.25, y + h * 0.62, x + w * 0.75, y + h * 0.95)
