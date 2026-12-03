@@ -32,14 +32,30 @@ def telegram_setup(token):
         return {"ok": False, "error": f"Не получилось прочитать сообщения бота: {e}"}
     chat_id = None
     for u in reversed(updates):
-        msg = u.get("message") or u.get("edited_message") or {}
-        chat = msg.get("chat") or {}
-        if chat.get("type") == "private":
-            chat_id = chat.get("id")
+        # обычное сообщение, нажатие Start (my_chat_member), кнопки — любое событие из личного чата с ботом
+        for key in ("message", "edited_message", "my_chat_member", "channel_post"):
+            obj = u.get(key) or {}
+            chat = obj.get("chat") or {}
+            if chat.get("type") == "private":
+                chat_id = chat.get("id")
+                break
+        if not chat_id and u.get("callback_query"):
+            chat_id = (u["callback_query"].get("from") or {}).get("id")
+        if chat_id:
             break
     if not chat_id:
-        return {"ok": False, "error": f"Открой бота @{me.get('username')} в Telegram, нажми «Start» "
-                                      f"(или напиши ему что угодно) и нажми «Проверить» ещё раз."}
+        # если у бота включён вебхук, getUpdates ничего не отдаёт — выключаем его и пробуем ещё раз
+        try:
+            info = _tg(token, "getWebhookInfo")
+            if info.get("url"):
+                _tg(token, "deleteWebhook")
+                return telegram_setup(token)
+        except Exception:
+            pass
+    if not chat_id:
+        return {"ok": False, "error": f"Бот @{me.get('username')} пока не получил от тебя ни одного сообщения. "
+                                      f"Открой именно его в Telegram, напиши ему любое слово (например «привет») "
+                                      f"и сразу нажми «Проверить» ещё раз."}
     try:
         _tg(token, "sendMessage", data={"chat_id": chat_id, "text": "✂️ StreamClipper подключён! Сюда будут приходить готовые ролики."})
     except Exception as e:
