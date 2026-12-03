@@ -24,7 +24,8 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
-                "subtitle_position", "anthropic_api_key", "watch_interval_minutes"]
+                "subtitle_position", "anthropic_api_key", "watch_interval_minutes", "mute_swears",
+                "notify_windows", "use_viewer_clips", "project_keep_days"]
 
 
 def open_path(p):
@@ -117,6 +118,9 @@ class Api:
             "animations": self.cfg.get("animations", []),
             "busy": bool(self.job and self.job.is_alive()),
             "live": self.live,
+            "telegram": {"enabled": bool(self.cfg.get("telegram_enabled")),
+                         "connected": bool(self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id"))},
+            "twitch_keys": bool(self.cfg.get("twitch_client_id") and self.cfg.get("twitch_client_secret")),
         }
 
     def open(self, path):
@@ -188,8 +192,10 @@ class Api:
         return [self._clip(p) for p in clips[:n]]
 
     def _clip(self, p):
-        return {"path": p, "name": os.path.splitext(os.path.basename(p))[0], "dur": duration(p),
-                "thumb": thumb_data(p, 240)}
+        name = os.path.splitext(os.path.basename(p))[0]
+        proj = os.path.join(os.path.dirname(p), ".projects", name, "project.json")
+        return {"path": p, "name": name, "dur": duration(p), "thumb": thumb_data(p, 240),
+                "editable": os.path.exists(proj)}
 
     def list_clips(self):
         dirs = [d for d in glob.glob(os.path.join(OUTPUT, "*")) if os.path.isdir(d)]
@@ -203,6 +209,161 @@ class Api:
                 "clips": [self._clip(p) for p in sorted(glob.glob(os.path.join(d, "*.mp4")))],
             })
         return out
+
+    # ---------- редактор ----------
+    def _proj_dir(self, clip):
+        name = os.path.splitext(os.path.basename(clip))[0]
+        return os.path.join(os.path.dirname(clip), ".projects", name)
+
+    def editor_open(self, clip):
+        import media
+        import render
+        d = self._proj_dir(clip)
+        with open(os.path.join(d, "project.json"), encoding="utf-8") as f:
+            proj = json.load(f)
+        src = os.path.join(d, proj.get("source", "source.mp4"))
+        off = proj["source_offset"]
+        src_len = duration(src) or (proj.get("source_end", proj["end"]) - off)
+        strip = self._filmstrip(src, d, src_len)
+        wave = self._waveform(src, d)
+        words = [{"i": i, "t": round(w["start"] - off, 2), "e": round(w["end"] - off, 2), "text": w["text"],
+                  "mute": bool(w.get("mute"))} for i, w in enumerate(proj.get("words") or [])]
+        bg = proj.get("bg") or {}
+        return {
+            "clip": clip, "name": proj.get("name"), "src_len": round(src_len, 2), "offset": off,
+            "start": round(proj["start"] - off, 2), "end": round(proj["end"] - off, 2),
+            "cuts": [[round(a - off, 2), round(b - off, 2)] for a, b in proj.get("cuts") or []],
+            "words": words, "bg_note": bg.get("note", ""), "bg_path": bg.get("path", ""),
+            "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
+            "strip": strip, "wave": wave, "bgs": self._bg_choices(),
+            "telegram": bool(self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id")),
+            "range": self._fmt_range(off, proj.get("source_end", off + src_len)),
+        }
+
+    def _fmt_range(self, a, b):
+        f = lambda t: f"{int(t) // 3600}:{int(t) % 3600 // 60:02d}:{int(t) % 60:02d}"
+        return f"{f(a)} – {f(b)}"
+
+    def _filmstrip(self, src, d, src_len, n=16):
+        out = os.path.join(d, "strip.jpg")
+        if not os.path.exists(out):
+            subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vf",
+                            f"fps={n / max(src_len, 1):.4f},scale=-2:72,tile={n}x1", "-frames:v", "1", "-q:v", "5", out],
+                           creationflags=NO_WINDOW, timeout=120)
+        if not os.path.exists(out):
+            return None
+        with open(out, "rb") as f:
+            return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
+
+    def _waveform(self, src, d, bins=600):
+        cache = os.path.join(d, "wave.json")
+        if os.path.exists(cache):
+            with open(cache, encoding="utf-8") as f:
+                return json.load(f)
+        import numpy as np
+        raw = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", src, "-ac", "1", "-ar", "4000", "-f", "s16le", "-"],
+                             stdout=subprocess.PIPE, creationflags=NO_WINDOW, timeout=120).stdout
+        a = np.abs(np.frombuffer(raw, np.int16).astype(np.float32))
+        if not len(a):
+            return []
+        chunks = np.array_split(a, bins)
+        v = np.array([c.max() if len(c) else 0 for c in chunks])
+        v = (v / (np.percentile(v, 98) + 1e-6)).clip(0, 1)
+        res = [round(float(x), 3) for x in v]
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(res, f)
+        return res
+
+    def _bg_choices(self):
+        import generators
+        import render
+        out = [{"id": "keep", "label": "Как сейчас", "kind": "keep"}, {"id": "random", "label": "Случайный", "kind": "random"}]
+        names = {"rings": "Кольца", "strings": "Нитки", "multiply": "Шарики"}
+        for k in generators.GENERATORS:
+            if render._cached(k):
+                out.append({"id": "anim:" + k, "label": names.get(k, k), "kind": "anim", "anim": k})
+        for f in self._bg_files()[:24]:
+            out.append({"id": "file:" + f, "label": os.path.splitext(os.path.basename(f))[0], "kind": "file",
+                        "thumb": thumb_data(f, 200, 3)})
+        return out
+
+    def editor_render(self, clip, edit):
+        if getattr(self, "_edit_job", None) and self._edit_job.is_alive():
+            return False
+        self._edit_job = threading.Thread(target=self._editor_job, args=(clip, edit), daemon=True)
+        self._edit_job.start()
+        return True
+
+    def _editor_job(self, clip, edit):
+        import random as rnd
+        import render
+        try:
+            d = self._proj_dir(clip)
+            pj = os.path.join(d, "project.json")
+            with open(pj, encoding="utf-8") as f:
+                proj = json.load(f)
+            off = proj["source_offset"]
+            proj["start"] = off + float(edit["start"])
+            proj["end"] = off + float(edit["end"])
+            proj["cuts"] = [[off + float(a), off + float(b)] for a, b in edit.get("cuts", []) if float(b) - float(a) > 0.1]
+            for w in edit.get("words", []):
+                i = int(w["i"])
+                if 0 <= i < len(proj["words"]):
+                    proj["words"][i]["text"] = str(w["text"])[:60]
+                    proj["words"][i]["mute"] = bool(w["mute"])
+            choice = edit.get("bg", "keep")
+            if choice == "random":
+                proj["bg"] = None
+            elif choice.startswith("anim:"):
+                files = render._cached(choice[5:])
+                if files:
+                    proj["bg"] = {"path": rnd.choice(files), "offset": 0.0, "note": "анимация: " + choice[5:]}
+            elif choice.startswith("file:") and os.path.exists(choice[5:]):
+                f = choice[5:]
+                dur = max(1.0, duration(f) - (proj["end"] - proj["start"]) - 1)
+                proj["bg"] = {"path": f, "offset": rnd.uniform(0, dur) if dur > 1 else 0.0,
+                              "note": "фон: " + os.path.basename(f)}
+            with open(pj, "w", encoding="utf-8") as f:
+                json.dump(proj, f, ensure_ascii=False, indent=1)
+            self._js("onEditorStatus", "Пересобираю ролик…")
+            cfg = load_config()
+            render.render_project(d, cfg, clip)
+            import media
+            self._js("onEditorDone", True, media.url(clip, int(time.time())))
+        except Exception as e:
+            log("Редактор: " + str(e))
+            log(traceback.format_exc()[-1200:])
+            self._js("onEditorDone", False, str(e))
+
+    def telegram_send(self, clip):
+        def work():
+            import notify
+            try:
+                notify.send_file_now(load_config(), clip)
+                self._js("toast", "Отправил в Telegram", "ok")
+            except Exception as e:
+                self._js("toast", "Telegram: " + str(e), "error")
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def telegram_setup(self, token):
+        import notify
+        res = notify.telegram_setup(token)
+        self.cfg = load_config()
+        return res
+
+    def telegram_toggle(self, on):
+        save_config({"telegram_enabled": bool(on)})
+        self.cfg = load_config()
+        return True
+
+    def twitch_keys(self, cid, secret):
+        import twitch_api
+        res = twitch_api.check(cid.strip(), secret.strip(), self.cfg.get("channel", ""))
+        if res.get("ok"):
+            save_config({"twitch_client_id": cid.strip(), "twitch_client_secret": secret.strip()})
+            self.cfg = load_config()
+        return res
 
     # ---------- фоны ----------
     def _bg_files(self):
@@ -276,7 +437,7 @@ class Api:
     def save_settings(self, data):
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
-                "subtitle_size", "watch_interval_minutes"}
+                "subtitle_size", "watch_interval_minutes", "project_keep_days"}
         floats = {"end_padding_seconds", "top_zoom"}
         for k in SETTING_KEYS:
             if k not in data:
@@ -287,7 +448,7 @@ class Api:
                     v = int(round(float(v)))
                 elif k in floats:
                     v = round(float(v), 2)
-                elif k == "subtitle_uppercase":
+                elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips"):
                     v = bool(v)
                 else:
                     v = str(v).strip()

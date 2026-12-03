@@ -9,99 +9,16 @@ import threading
 import cv2
 import numpy as np
 
+import faces
 import generators
+import swears
 from util import BACKGROUNDS, FONTS, NO_WINDOW, WORK, ffmpeg_bin, log, probe_duration, probe_size, run, video_encoder_args
 
 OUT_W, OUT_H = 1080, 1920
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 
 
-# ---------- слежение за лицом ----------
-
-def face_track(path, step=1 / 3):
-    """Центр лица по времени: список (t, x, y) в пикселях исходника (None, если лица нет).
-    Кадры (3 в секунду, уменьшенные, серые) достаёт ffmpeg — это намного быстрее, чем читать всё видео в Python."""
-    det = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
-    prof = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_profileface.xml"))
-    if det.empty():
-        log("Нет файлов распознавания лиц OpenCV — кадр будет по центру")
-        return []
-    sw, sh = probe_size(path)
-    W = 480
-    H = int(round(sh * W / sw / 2)) * 2
-    k = W / sw
-    fps = 1 / step
-    proc = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", path, "-vf", f"fps={fps},scale={W}:{H}",
-                           "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-    buf = proc.stdout
-    n = len(buf) // (W * H)
-    res = []
-    last = None
-    for i in range(n):
-        small = np.frombuffer(buf, np.uint8, W * H, i * W * H).reshape(H, W)
-        small = cv2.equalizeHist(small)
-        faces = list(det.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
-        if not faces and not prof.empty():
-            faces = list(prof.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
-        t = i / fps
-        if faces:
-            if last is not None:
-                faces.sort(key=lambda f: (abs((f[0] + f[2] / 2) / k - last) > sw * 0.25, -f[2] * f[3]))
-            else:
-                faces.sort(key=lambda f: -f[2] * f[3])
-            fx, fy, fw, fh = faces[0]
-            cx, cy = (fx + fw / 2) / k, (fy + fh / 2) / k
-            last = cx
-            res.append((t, cx, cy))
-        else:
-            res.append((t, None, None))
-    return res
-
-
-def _camera_path(track, src_w, src_h, crop_w, crop_h):
-    """Плавная «операторская» траектория кадра по лицу. Возвращает ключевые точки (t, x, y) левого верхнего угла."""
-    if not track:
-        return [(0.0, (src_w - crop_w) / 2, (src_h - crop_h) / 2)]
-    ts = np.array([t for t, _, _ in track])
-    xs = np.array([np.nan if x is None else x for _, x, _ in track], float)
-    ys = np.array([np.nan if y is None else y for _, _, y in track], float)
-    ok = ~np.isnan(xs)
-    if ok.sum() == 0:
-        xs[:] = src_w / 2
-        ys[:] = src_h / 2
-    else:
-        xs = np.interp(ts, ts[ok], xs[ok])
-        ys = np.interp(ts, ts[ok], ys[ok])
-    # медианный фильтр от дёрганья
-    def med(a, k=7):
-        pad = np.pad(a, k // 2, mode="edge")
-        return np.array([np.median(pad[i:i + k]) for i in range(len(a))])
-    xs, ys = med(xs), med(ys)
-    # камера двигается, только когда лицо ушло от центра (мёртвая зона), и плавно
-    camx, camy = xs[0], ys[0]
-    outx, outy = [], []
-    dz = crop_w * 0.12
-    for x, y in zip(xs, ys):
-        if abs(x - camx) > dz:
-            camx += (x - camx - np.sign(x - camx) * dz) * 0.35
-        camy += (y - camy) * 0.2
-        outx.append(camx)
-        outy.append(camy)
-    keys = []
-    for t, x, y in zip(ts, outx, outy):
-        left = min(max(x - crop_w / 2, 0), src_w - crop_w)
-        top = min(max(y - crop_h * 0.42, 0), src_h - crop_h)  # лицо чуть выше центра
-        keys.append((t, left, top))
-    # прореживаем до точки в секунду
-    thin = [keys[0]]
-    for k in keys[1:]:
-        if k[0] - thin[-1][0] >= 1.0:
-            thin.append(k)
-    if thin[-1] is not keys[-1]:
-        thin.append(keys[-1])
-    return thin
-
+# ---------- кадр сверху ----------
 
 def _piecewise(keys, i):
     """Выражение ffmpeg для линейной интерполяции координаты i по ключам."""
@@ -152,6 +69,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     upper = bool(cfg.get("subtitle_uppercase", True))
     for i, w in enumerate(ws):
         txt = _clean(w["text"], upper)
+        if w.get("mute"):
+            txt = swears.mask(txt)
         if not txt:
             continue
         s = w["start"] - clip_start
@@ -245,14 +164,96 @@ def pick_background(work, idx, dur, cfg, H):
 
 # ---------- сборка ----------
 
-def render_clip(src_clip, words, clip_start, out_path, work, idx, cfg):
-    dur = probe_duration(src_clip)
+MIN_SEG = 0.15
+
+
+def segments(proj):
+    """Куски исходника (в секундах от начала файла source), которые остаются в ролике: [start,end] минус вырезы."""
+    off = proj["source_offset"]
+    a, b = proj["start"] - off, proj["end"] - off
+    segs = [(a, b)]
+    for ca, cb in sorted(proj.get("cuts") or []):
+        ca, cb = ca - off, cb - off
+        nxt = []
+        for x, y in segs:
+            if cb <= x or ca >= y:
+                nxt.append((x, y))
+                continue
+            if ca > x:
+                nxt.append((x, ca))
+            if cb < y:
+                nxt.append((cb, y))
+        segs = nxt
+    return [(max(0.0, x), y) for x, y in segs if y - x >= MIN_SEG]
+
+
+def to_output(segs, t):
+    """Время в исходнике -> время в готовом ролике (None, если этот момент вырезан)."""
+    acc = 0.0
+    for x, y in segs:
+        if x <= t <= y:
+            return acc + (t - x)
+        acc += y - x
+    return None
+
+
+def output_words(proj, segs):
+    off = proj["source_offset"]
+    out = []
+    for w in proj.get("words") or []:
+        s0 = to_output(segs, w["start"] - off)
+        e0 = to_output(segs, w["end"] - off)
+        if s0 is None and e0 is None:
+            continue
+        if s0 is None:
+            s0 = max(0.0, e0 - 0.2)
+        if e0 is None:
+            e0 = s0 + 0.2
+        out.append({**w, "start": s0, "end": e0})
+    return out
+
+
+def _value_at(keys, t, i):
+    if t <= keys[0][0]:
+        return keys[0][i]
+    for (t0, *a), (t1, *b) in zip(keys, keys[1:]):
+        if t0 <= t <= t1:
+            k = (t - t0) / max(t1 - t0, 1e-6)
+            return a[i - 1] + (b[i - 1] - a[i - 1]) * k
+    return keys[-1][i]
+
+
+def _keys_for(keys, x, y):
+    """Ключи кадра внутри куска [x,y], со временем от начала куска."""
+    inner = [(t - x, l, tp) for t, l, tp in keys if x < t < y]
+    first = (0.0, _value_at(keys, x, 1), _value_at(keys, x, 2))
+    last = (y - x, _value_at(keys, y, 1), _value_at(keys, y, 2))
+    return [first] + inner + [last]
+
+
+def mute_ranges(words_out):
+    rng = []
+    for w in words_out:
+        if w.get("mute"):
+            rng.append((max(0.0, w["start"] - 0.06), w["end"] + 0.06))
+    return rng
+
+
+def render_project(proj_dir, cfg, out_path, quality="final"):
+    """Собирает ролик из проекта (исходник с запасом + границы + вырезы + слова + фон)."""
+    import json
+    with open(os.path.join(proj_dir, "project.json"), encoding="utf-8") as f:
+        proj = json.load(f)
+    src = os.path.join(proj_dir, proj.get("source", "source.mp4"))
+    segs = segments(proj)
+    if not segs:
+        raise RuntimeError("После вырезов ничего не осталось")
+    total = sum(y - x for x, y in segs)
+
     top_h = int(cfg.get("top_height", 960))
     top_h -= top_h % 2
     bot_h = OUT_H - top_h
-    sw, sh = probe_size(src_clip)
-
-    # кадр сверху: по лицу
+    sw, sh = probe_size(src)
     aspect = OUT_W / top_h
     zoom = max(1.0, float(cfg.get("top_zoom", 1.0)))
     crop_h = sh / zoom
@@ -261,38 +262,82 @@ def render_clip(src_clip, words, clip_start, out_path, work, idx, cfg):
         crop_w = sw
         crop_h = sw / aspect
     crop_w, crop_h = int(crop_w) // 2 * 2, int(crop_h) // 2 * 2
-    keys = _camera_path(face_track(src_clip), sw, sh, crop_w, crop_h)
-    xexpr, yexpr = _piecewise(keys, 1), _piecewise(keys, 2)
 
-    bg_path, bg_off, bg_note = pick_background(work, idx, dur, cfg, bot_h)
+    scan_path = os.path.join(proj_dir, "faces.json")
+    scan = None
+    if os.path.exists(scan_path):
+        try:
+            with open(scan_path, encoding="utf-8") as f:
+                scan = json.load(f)
+        except Exception:
+            scan = None
+    if scan is None:
+        scan = faces.scan(src)
+        tmp = scan_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(scan, f)
+        os.replace(tmp, scan_path)
+    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"])
 
-    ass = os.path.join(work, f"subs_{idx:02d}.ass")
+    # фон снизу: тот же, что был (с новой длиной), или подобрать
+    bg = proj.get("bg") or {}
+    if not bg.get("path") or not os.path.exists(bg["path"]):
+        path, off, note = pick_background(proj_dir, 0, total, cfg, bot_h)
+        bg = {"path": path, "offset": off, "note": note}
+    else:
+        d = probe_duration(bg["path"])
+        if bg.get("offset", 0) + total > d - 0.5:
+            bg["offset"] = max(0.0, random.uniform(0, max(0.0, d - total - 1)))
+    proj["bg"] = bg
+    proj["duration"] = round(total, 2)
+    with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
+        json.dump(proj, f, ensure_ascii=False, indent=1)
+
+    words_out = output_words(proj, segs)
+    ass = os.path.join(proj_dir, "subs.ass")
     pos = cfg.get("subtitle_position", "middle")
     y = top_h if pos == "middle" else (top_h + bot_h // 2 if pos == "bottom" else top_h // 2)
-    write_ass(ass, words, clip_start, clip_start + dur, cfg, y)
+    write_ass(ass, words_out, 0.0, total, cfg, y)
 
-    fonts_rel = os.path.relpath(FONTS, work).replace("\\", "/")
+    parts = []
+    labels = []
+    for i, (x, y2) in enumerate(segs):
+        kk = _keys_for(keys, x, y2)
+        parts.append(
+            f"[0:v]trim=start={x:.3f}:end={y2:.3f},setpts=PTS-STARTPTS,"
+            f"crop={crop_w}:{crop_h}:'{_piecewise(kk, 1)}':'{_piecewise(kk, 2)}',"
+            f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1,fps=30[v{i}];"
+            f"[0:a]atrim=start={x:.3f}:end={y2:.3f},asetpts=PTS-STARTPTS[a{i}];")
+        labels.append(f"[v{i}][a{i}]")
+    mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
+    vol = ""
+    if mutes:
+        cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in mutes)
+        vol = f"asetnsamples=n=256:p=0,volume=enable='{cond}':volume=0,"  # мелкие кадры звука — тишина ровно по слову
+    fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
     graph = (
-        f"[0:v]crop={crop_w}:{crop_h}:'{xexpr}':'{yexpr}',scale={OUT_W}:{top_h}:flags=lanczos,setsar=1,fps=30[top];"
+        "".join(parts) +
+        f"{''.join(labels)}concat=n={len(segs)}:v=1:a=1[top][acat];"
         f"[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},setsar=1,fps=30[bot];"
         f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}[v];"
-        f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     )
-    graph_file = os.path.join(work, f"graph_{idx:02d}.txt")
+    graph_file = os.path.join(proj_dir, "graph.txt")
     with open(graph_file, "w", encoding="utf-8") as f:
         f.write(graph)
-    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src_clip),
-           "-stream_loop", "-1", "-ss", f"{bg_off:.2f}", "-i", os.path.abspath(bg_path),
+    tmp_out = out_path + ".tmp.mp4"
+    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src),
+           "-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"]),
            "-filter_complex_script", os.path.basename(graph_file),
-           "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
-           *video_encoder_args("final"), "-r", "30", "-c:a", "aac", "-b:a", "192k",
-           "-movflags", "+faststart", os.path.abspath(out_path)]
+           "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
+           *video_encoder_args(quality), "-r", "30", "-c:a", "aac", "-b:a", "192k",
+           "-movflags", "+faststart", os.path.abspath(tmp_out)]
     try:
-        run(cmd, cwd=work)
+        run(cmd, cwd=proj_dir)
     except RuntimeError as e:
         if "filter_complex_script" not in str(e) and "Unrecognized option" not in str(e):
             raise
-        i = cmd.index("-filter_complex_script")
-        cmd[i] = "-/filter_complex"  # новые версии ffmpeg
-        run(cmd, cwd=work)
-    return bg_note
+        cmd[cmd.index("-filter_complex_script")] = "-/filter_complex"
+        run(cmd, cwd=proj_dir)
+    os.replace(tmp_out, out_path)
+    return bg.get("note", "")

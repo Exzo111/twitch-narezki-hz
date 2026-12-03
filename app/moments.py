@@ -77,7 +77,7 @@ def _robust_z(x, block=600):
     return (x - med) / (1.4826 * mad)
 
 
-def find_moments(duration, chat, loud, cfg, count):
+def find_moments(duration, chat, loud, cfg, count, clip_points=None):
     """Возвращает список пиков: (секунда, оценка, сообщения чата рядом)."""
     n = int(duration) + 1
     lag = float(cfg.get("chat_delay_seconds", 6))
@@ -103,6 +103,24 @@ def find_moments(duration, chat, loud, cfg, count):
         L[: min(n, len(loud))] = loud[:n]
         w_loud = 0.6 if len(chat) > 50 else 1.0
         score += w_loud * np.clip(_robust_z(_smooth(L, 3)), -3, 8)
+
+    # клипы зрителей: усиливают момент, только если там и так что-то происходило (чат/звук),
+    # сами по себе ролик не создают — чтобы не брать «фигню»
+    if clip_points:
+        base = score.copy()
+        used = 0
+        for off, cdur, views in clip_points:
+            center = int(off + cdur * 0.6)
+            if not (0 <= center < n):
+                continue
+            lo, hi = max(0, center - 15), min(n, center + 20)
+            if base[lo:hi].max(initial=-99) < 2.5 or views < 2:
+                continue
+            used += 1
+            bonus = min(4.0, 1.1 * np.log1p(views))
+            idx = np.arange(lo, hi)
+            score[lo:hi] += bonus * np.exp(-((idx - center) / 8.0) ** 2)
+        log(f"Клипы зрителей учтены: {used} из {len(clip_points)} (остальные — без реакции чата, пропущены)")
 
     # не берём самое начало и конец стрима
     score[:90] = -99

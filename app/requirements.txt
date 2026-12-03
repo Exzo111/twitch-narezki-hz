@@ -9,3 +9,5 @@ customtkinter>=5.2
 tkinterdnd2
 pillow
 pywebview>=6.0
+requests
+winotify; sys_platform == "win32"

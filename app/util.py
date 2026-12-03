@@ -45,6 +45,15 @@ DEFAULTS = {
     "update_repo": "Exzo111/twitch-narezki-hz",
     "watch_enabled": False,
     "open_folder_when_done": True,
+    "mute_swears": True,
+    "project_keep_days": 14,
+    "telegram_enabled": False,
+    "telegram_token": "",
+    "telegram_chat_id": None,
+    "notify_windows": True,
+    "twitch_client_id": "",
+    "twitch_client_secret": "",
+    "use_viewer_clips": True,
 }
 
 

@@ -7,6 +7,7 @@
   python main.py --watch              — следить за каналом и резать каждый новый стрим
 """
 import argparse
+import glob
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -20,6 +21,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import moments  # noqa: E402
+import swears  # noqa: E402
 import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
@@ -28,6 +30,22 @@ from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, loa
 
 STATE = os.path.join(WORK, "processed.json")
 PARALLEL = 3  # сколько роликов монтируется одновременно
+PAD = 15  # секунд запаса до и после ролика для редактора
+PROJECTS = ".projects"
+
+
+def cleanup_projects(cfg):
+    """Удаляет исходники для редактора старше N дней (сами ролики остаются)."""
+    days = int(cfg.get("project_keep_days", 14))
+    if days <= 0:
+        return
+    limit = time.time() - days * 86400
+    for d in glob.glob(os.path.join(OUTPUT, "*", PROJECTS, "*")):
+        try:
+            if os.path.getmtime(d) < limit:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def _mmss(sec):
@@ -93,7 +111,12 @@ def process(source, cfg):
     duration = source.duration or len(loud)
     want = int(cfg["clips_per_stream"])
     n_cand = want * 2 + 2 if cfg.get("anthropic_api_key") else want + 2
-    found = moments.find_moments(duration, chat, loud, cfg, n_cand)
+    clip_points = []
+    if getattr(source, "vod_id", None):
+        import twitch_api
+        clip_points = twitch_api.vod_clips(cfg, cfg["channel"], source.vod_id, getattr(source, "vod_start", None),
+                                           duration)
+    found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points)
     if not found:
         log("Не нашёл ни одного яркого момента. Стрим слишком короткий или тихий?")
         return None
@@ -114,6 +137,24 @@ def process(source, cfg):
     out_dir = os.path.join(OUTPUT, name)
     os.makedirs(out_dir, exist_ok=True)
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
+
+    # слова для всего исходника с запасом (чтобы в редакторе можно было растянуть ролик)
+    for c in chosen:
+        c["src_start"] = max(0.0, c["start"] - PAD)
+        c["src_end"] = min(duration, c["end"] + PAD)
+        have_a = min([w["start"] for w in c["words"]] or [c["src_end"]])
+        have_b = max([w["end"] for w in c["words"]] or [c["src_start"]])
+        extra = []
+        if c["words"] and have_a - c["src_start"] > 3:
+            extra += transcribe.transcribe(wav, c["src_start"], have_a - 0.05, cfg)
+        if c["words"] and c["src_end"] - have_b > 3:
+            extra += transcribe.transcribe(wav, have_b + 0.05, c["src_end"], cfg)
+        if not c["words"]:
+            extra = transcribe.transcribe(wav, c["src_start"], c["src_end"], cfg)
+        ws = sorted(c["words"] + extra, key=lambda w: w["start"])
+        c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in ws
+                      if c["src_start"] <= w["start"] <= c["src_end"]]
+
     t1 = time.time()
     results = {}
     lock = threading.Lock()
@@ -124,10 +165,16 @@ def process(source, cfg):
         check_cancel()
         dur = c["end"] - c["start"]
         log(f"Монтирую ролик {i}/{len(chosen)} ({_fmt(c['start'])}, {dur:.0f} сек)…")
-        raw = os.path.join(work, f"src_{i:02d}.mp4")
-        source.cut(c["start"], dur, raw)
+        proj_dir = os.path.join(out_dir, PROJECTS, f"clip_{i:02d}")
+        os.makedirs(proj_dir, exist_ok=True)
+        source.cut(c["src_start"], c["src_end"] - c["src_start"], os.path.join(proj_dir, "source.mp4"))
+        proj = {"name": f"clip_{i:02d}", "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
+                "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": [], "words": c["words"],
+                "bg": None, "why": c.get("why", "")}
+        with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
+            json.dump(proj, f, ensure_ascii=False, indent=1)
         out = os.path.join(out_dir, f"clip_{i:02d}.mp4")
-        note = render.render_clip(raw, c["words"], c["start"], out, work, i, cfg)
+        note = render.render_project(proj_dir, cfg, out)
         text = " ".join(w["text"] for w in c["words"] if c["start"] <= w["start"] <= c["end"])
         lines = [f"clip_{i:02d}.mp4 — {_fmt(c['start'])}–{_fmt(c['end'])} ({dur:.0f} сек), {note}"]
         if c.get("why"):
@@ -138,6 +185,11 @@ def process(source, cfg):
             done[0] += 1
             progress(0.55 + 0.45 * done[0] / len(chosen), "render", f"Готово роликов: {done[0]} из {len(chosen)}")
         progress(0.55 + 0.45 * done[0] / len(chosen), "clip", out)
+        try:
+            import notify
+            notify.telegram_clip(cfg, out, i, len(chosen), text)
+        except Exception as e:
+            log(f"Telegram: {e}")
 
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
         futs = {ex.submit(make_clip, i, c): i for i, c in enumerate(chosen, 1)}
@@ -170,6 +222,12 @@ def process(source, cfg):
         shutil.rmtree(work, ignore_errors=True)
     log(f"Готово! Роликов: {len(made)}. Архив: {zpath}")
     progress(1.0, "done", f"Готово: {len(made)} роликов")
+    try:
+        import notify
+        notify.done(cfg, len(made), out_dir)
+    except Exception as e:
+        log(f"Уведомление: {e}")
+    cleanup_projects(cfg)
     if os.name == "nt" and cfg.get("open_folder_when_done", True):
         try:
             os.startfile(OUTPUT)
