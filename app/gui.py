@@ -76,14 +76,14 @@ class Api:
     """Методы, которые вызывает интерфейс (window.pywebview.api.*)."""
 
     def __init__(self):
-        self.window = None
-        self.job = None
-        self.cfg = load_config()
-        self.last_watch_check = 0
-        self.live = None
+        self._window = None
+        self._job = None
+        self._cfg = load_config()
+        self._lwc = 0
+        self._live = None
         self._events = []
         self._qlock = threading.Lock()
-        self.last_poll = 0
+        self._last_poll = 0
         self._started = False
 
     # ---------- связь с окном ----------
@@ -96,31 +96,31 @@ class Api:
                 del self._events[:1000]
 
     def poll(self):
-        self.last_poll = time.time()
+        self._last_poll = time.time()
         with self._qlock:
             ev, self._events = self._events, []
         return ev
 
     # ---------- общее ----------
     def init(self):
-        self.cfg = load_config()
-        self.last_poll = time.time()
+        self._cfg = load_config()
+        self._last_poll = time.time()
         if not self._started:
             self._started = True
             threading.Thread(target=self._after_start, daemon=True).start()
         return {
             "version": app_version(),
-            "channel": self.cfg["channel"],
-            "watch": bool(self.cfg.get("watch_enabled")),
+            "channel": self._cfg["channel"],
+            "watch": bool(self._cfg.get("watch_enabled")),
             "autostart": self._autostart_on(),
-            "settings": {k: self.cfg.get(k) for k in SETTING_KEYS},
-            "background": self.cfg.get("background", "mix"),
-            "animations": self.cfg.get("animations", []),
-            "busy": bool(self.job and self.job.is_alive()),
-            "live": self.live,
-            "telegram": {"enabled": bool(self.cfg.get("telegram_enabled")),
-                         "connected": bool(self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id"))},
-            "twitch_keys": bool(self.cfg.get("twitch_client_id") and self.cfg.get("twitch_client_secret")),
+            "settings": {k: self._cfg.get(k) for k in SETTING_KEYS},
+            "background": self._cfg.get("background", "mix"),
+            "animations": self._cfg.get("animations", []),
+            "busy": bool(self._job and self._job.is_alive()),
+            "live": self._live,
+            "telegram": {"enabled": bool(self._cfg.get("telegram_enabled")),
+                         "connected": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id"))},
+            "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
             "tiktok": self.tiktok_info(),
         }
 
@@ -138,12 +138,12 @@ class Api:
 
     # ---------- нарезка ----------
     def start(self, url=None):
-        if self.job and self.job.is_alive():
+        if self._job and self._job.is_alive():
             return False
         CANCEL.clear()
-        self.cfg = load_config()
-        self.job = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
-        self.job.start()
+        self._cfg = load_config()
+        self._job = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
+        self._job.start()
         return True
 
     def cancel(self):
@@ -153,7 +153,7 @@ class Api:
     def _job(self, url):
         import main
         import source as src_mod
-        cfg = dict(self.cfg)
+        cfg = dict(self._cfg)
         cfg["open_folder_when_done"] = False
         ok = False
         try:
@@ -180,9 +180,9 @@ class Api:
             self._js("onDone", ok, CANCEL.is_set())
 
     def set_watch(self, on):
-        self.cfg["watch_enabled"] = bool(on)
+        self._cfg["watch_enabled"] = bool(on)
         save_config({"watch_enabled": bool(on)})
-        self.last_watch_check = 0
+        self._lwc = 0
         log("Слежка за стримами " + ("включена" if on else "выключена"))
         return True
 
@@ -237,7 +237,7 @@ class Api:
             "words": words, "bg_note": bg.get("note", ""), "bg_path": bg.get("path", ""),
             "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
             "strip": strip, "wave": wave, "bgs": self._bg_choices(),
-            "telegram": bool(self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id")),
+            "telegram": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id")),
             "tiktok": bool(load_config().get("tiktok_access_token")),
             "range": self._fmt_range(off, proj.get("source_end", off + src_len)),
         }
@@ -351,20 +351,20 @@ class Api:
     def telegram_setup(self, token):
         import notify
         res = notify.telegram_setup(token)
-        self.cfg = load_config()
+        self._cfg = load_config()
         return res
 
     def telegram_toggle(self, on):
         save_config({"telegram_enabled": bool(on)})
-        self.cfg = load_config()
+        self._cfg = load_config()
         return True
 
     def twitch_keys(self, cid, secret):
         import twitch_api
-        res = twitch_api.check(cid.strip(), secret.strip(), self.cfg.get("channel", ""))
+        res = twitch_api.check(cid.strip(), secret.strip(), self._cfg.get("channel", ""))
         if res.get("ok"):
             save_config({"twitch_client_id": cid.strip(), "twitch_client_secret": secret.strip()})
-            self.cfg = load_config()
+            self._cfg = load_config()
         return res
 
     # ---------- черновики TikTok ----------
@@ -411,7 +411,7 @@ class Api:
 
     def tiktok_options(self, enabled, per_day, gap):
         save_config({"tiktok_enabled": bool(enabled), "tiktok_per_day": int(per_day), "tiktok_gap_hours": float(gap)})
-        self.cfg = load_config()
+        self._cfg = load_config()
         return self.tiktok_info()
 
     def tiktok_send(self, clip):
@@ -455,7 +455,7 @@ class Api:
             ft = ("Видео (*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v)", "Все файлы (*.*)")
             dlg = getattr(webview, "FileDialog", None)
             kind = dlg.OPEN if dlg else webview.OPEN_DIALOG
-            files = self.window.create_file_dialog(kind, allow_multiple=True, file_types=ft)
+            files = self._window.create_file_dialog(kind, allow_multiple=True, file_types=ft)
         except Exception as e:
             log(f"Окно выбора файлов: {e}")
             files = None
@@ -495,7 +495,7 @@ class Api:
 
     def bg_options(self, mode, animations):
         save_config({"background": mode, "animations": list(animations)})
-        self.cfg = load_config()
+        self._cfg = load_config()
         return True
 
     # ---------- настройки ----------
@@ -525,7 +525,7 @@ class Api:
         if new.get("min_clip_seconds", 0) >= new.get("max_clip_seconds", 999):
             new["min_clip_seconds"] = max(5, new["max_clip_seconds"] - 5)
         save_config(new)
-        self.cfg = load_config()
+        self._cfg = load_config()
         return self.init()
 
     def _startup_lnk(self):
@@ -559,14 +559,14 @@ class Api:
 
     # ---------- обновления ----------
     def do_update(self):
-        if self.job and self.job.is_alive():
+        if self._job and self._job.is_alive():
             self._js("toast", "Дождись окончания нарезки, потом обнови", "warn")
             return False
 
         def work():
             import updater
             try:
-                updater.apply(self.cfg)
+                updater.apply(self._cfg)
                 self._js("onUpdated")
             except Exception as e:
                 self._js("toast", "Не получилось обновить: " + str(e), "error")
@@ -586,20 +586,20 @@ class Api:
             def on_drop(e):
                 files = [f.get("pywebviewFullPath") for f in (e.get("dataTransfer") or {}).get("files", [])]
                 self.add_bgs([f for f in files if f])
-            self.window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
-            self.window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+            self._window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
+            self._window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
         except Exception as e:
             log(f"Перетаскивание файлов недоступно ({e}) — добавляй фоны кнопкой")
-        self.background_loops()
+        self._background_loops()
 
     # ---------- фоновые проверки ----------
-    def background_loops(self):
+    def _background_loops(self):
         import updater
         if os.name == "nt":
             exe = os.path.join(ROOT, "StreamClipper.exe")
             if not updater._is_csharp_exe(exe):
                 updater.rebuild_exe()  # новый exe с логотипом вместо старого
-        new = updater.check(self.cfg)
+        new = updater.check(self._cfg)
         if new:
             self._js("onUpdate", new)
         import source as src_mod
@@ -610,16 +610,16 @@ class Api:
                     self._js("toast", "Новый ролик в черновиках TikTok", "ok")
             except Exception as e:
                 log(f"TikTok: {e}")
-            ch = self.cfg.get("channel", "")
+            ch = self._cfg.get("channel", "")
             try:
                 live = src_mod.is_live(ch)
-                self.live = live
+                self._live = live
                 self._js("onStatus", live)
-                busy = self.job and self.job.is_alive()
-                every = 60 * int(self.cfg.get("watch_interval_minutes", 20))
-                if self.cfg.get("watch_enabled") and not live and not busy \
-                        and time.time() - self.last_watch_check > every:
-                    self.last_watch_check = time.time()
+                busy = self._job and self._job.is_alive()
+                every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
+                if self._cfg.get("watch_enabled") and not live and not busy \
+                        and time.time() - self._lwc > every:
+                    self._lwc = time.time()
                     import main
                     url = src_mod.latest_vod_url(ch)
                     vid = src_mod.vod_id_from(url) if url else None
@@ -668,7 +668,7 @@ def _watchdog(api, logf):
     start = time.time()
     while True:
         time.sleep(5)
-        last = api.last_poll or start
+        last = api._last_poll or start
         if time.time() - last > 25 and not dumped:
             dumped = True
             with open(os.path.join(WORK, "hang.txt"), "w", encoding="utf-8") as h:
@@ -695,7 +695,7 @@ def main():
     window = webview.create_window(f"StreamClipper {app_version()}", url=UI, js_api=api, width=1200, height=800,
                                    min_size=(1000, 680), background_color="#111113",
                                    minimized="--minimized" in sys.argv)
-    api.window = window
+    api._window = window
     add_log_hook(lambda line: api._js("onLog", line))
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
     threading.Thread(target=_watchdog, args=(api, logf), daemon=True).start()
