@@ -64,6 +64,7 @@ DEFAULTS = {
     "tiktok_enabled": False,
     "tiktok_per_day": 3,
     "tiktok_gap_hours": 2,
+    "target_mb": 12,
 }
 
 
@@ -211,7 +212,7 @@ def probe_size(path):
 _ENCODER = None
 
 
-def video_encoder_args(quality="final"):
+def video_encoder_args(quality="final", bitrate=None):
     """NVENC на видеокарте NVIDIA, если работает, иначе x264 на процессоре."""
     global _ENCODER
     if _ENCODER is None:
@@ -225,6 +226,14 @@ def video_encoder_args(quality="final"):
         except Exception:
             pass
         log(f"Кодирование видео: {'видеокарта (NVENC)' if _ENCODER == 'h264_nvenc' else 'процессор (x264)'}")
+    if bitrate:
+        # готовый ролик под заданный размер: средний битрейт + потолок, чтобы файл не раздувался
+        kb = int(bitrate // 1000)
+        rate = ["-b:v", f"{kb}k", "-maxrate", f"{int(kb * 1.5)}k", "-bufsize", f"{kb * 2}k"]
+        if _ENCODER == "h264_nvenc":
+            return ["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-multipass", "fullres",
+                    "-spatial-aq", "1", "-temporal-aq", "1", *rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
+        return ["-c:v", "libx264", "-preset", "medium", *rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
     cq = "19" if quality == "final" else "17"
     if _ENCODER == "h264_nvenc":
         return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0",

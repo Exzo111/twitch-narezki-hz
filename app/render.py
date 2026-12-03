@@ -239,6 +239,16 @@ def mute_ranges(words_out):
     return rng
 
 
+def video_bitrate(cfg, seconds):
+    """Битрейт видео, чтобы ролик весил около target_mb (0 = максимальное качество без ограничения)."""
+    mb = float(cfg.get("target_mb", 12) or 0)
+    if mb <= 0:
+        return None
+    total_bits = mb * 1024 * 1024 * 8 * 0.94  # небольшой запас на контейнер
+    v = total_bits / max(seconds, 1) - 128_000
+    return int(min(10_000_000, max(1_800_000, v)))
+
+
 def render_project(proj_dir, cfg, out_path, quality="final"):
     """Собирает ролик из проекта (исходник с запасом + границы + вырезы + слова + фон)."""
     import json
@@ -330,7 +340,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
            "-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"]),
            "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-           *video_encoder_args(quality), "-r", "30", "-c:a", "aac", "-b:a", "192k",
+           *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", "30", "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", os.path.abspath(tmp_out)]
     try:
         run(cmd, cwd=proj_dir)

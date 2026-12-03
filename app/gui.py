@@ -25,7 +25,7 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
                 "subtitle_position", "anthropic_api_key", "watch_interval_minutes", "mute_swears",
-                "notify_windows", "use_viewer_clips", "project_keep_days"]
+                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb"]
 
 
 def open_path(p):
@@ -505,7 +505,7 @@ class Api:
     def save_settings(self, data):
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
-                "subtitle_size", "watch_interval_minutes", "project_keep_days"}
+                "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb"}
         floats = {"end_padding_seconds", "top_zoom"}
         for k in SETTING_KEYS:
             if k not in data:
