@@ -449,6 +449,14 @@ $('#saveBtn').onclick = async () => {
 $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastChild.textContent = 'Обновляю…'; api().do_update(); };
 
 renderSteps();
+/* окно само забирает новости у программы */
+async function pump(){
+  try { const ev = await api().poll(); for (const e of ev) { try { app[e.fn] && app[e.fn](...e.args); } catch (err) { console.error(err); } } }
+  catch (err) {}
+  setTimeout(pump, state.busy ? 300 : 700);
+}
+const _boot = app.boot;
+app.boot = async function(){ if (booted) return; await _boot.call(app); pump(); };
 window.addEventListener('pywebviewready', () => app.boot());
 if (window.pywebview && window.pywebview.api && window.pywebview.api.init) app.boot();
 </script>

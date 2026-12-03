@@ -80,19 +80,33 @@ class Api:
         self.cfg = load_config()
         self.last_watch_check = 0
         self.live = None
+        self._events = []
+        self._qlock = threading.Lock()
+        self.last_poll = 0
+        self._started = False
 
     # ---------- связь с окном ----------
     def _js(self, fn, *args):
-        if not self.window:
-            return
-        try:
-            self.window.evaluate_js(f"window.app && app.{fn}({', '.join(json.dumps(a, ensure_ascii=False) for a in args)})")
-        except Exception:
-            pass
+        """Событие для окна. Окно само забирает их через poll() — Python никогда не дёргает окно напрямую
+        (прямые вызовы из потоков могли намертво повесить окно)."""
+        with self._qlock:
+            self._events.append({"fn": fn, "args": list(args)})
+            if len(self._events) > 3000:
+                del self._events[:1000]
+
+    def poll(self):
+        self.last_poll = time.time()
+        with self._qlock:
+            ev, self._events = self._events, []
+        return ev
 
     # ---------- общее ----------
     def init(self):
         self.cfg = load_config()
+        self.last_poll = time.time()
+        if not self._started:
+            self._started = True
+            threading.Thread(target=self._after_start, daemon=True).start()
         return {
             "version": app_version(),
             "channel": self.cfg["channel"],
@@ -338,6 +352,20 @@ class Api:
         import updater
         updater.restart()
 
+    def _after_start(self):
+        time.sleep(1.5)
+        try:
+            from webview.dom import DOMEventHandler
+
+            def on_drop(e):
+                files = [f.get("pywebviewFullPath") for f in (e.get("dataTransfer") or {}).get("files", [])]
+                self.add_bgs([f for f in files if f])
+            self.window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
+            self.window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        except Exception as e:
+            log(f"Перетаскивание файлов недоступно ({e}) — добавляй фоны кнопкой")
+        self.background_loops()
+
     # ---------- фоновые проверки ----------
     def background_loops(self):
         import updater
@@ -382,12 +410,50 @@ def _windows_taskbar_identity():
             pass
 
 
+def _file_logging():
+    """Всё, что происходит, пишется в temp/app.log — чтобы можно было понять, что случилось."""
+    import faulthandler
+    import logging
+    os.makedirs(WORK, exist_ok=True)
+    path = os.path.join(WORK, "app.log")
+    try:
+        if os.path.getsize(path) > 2_000_000:
+            os.replace(path, path + ".old")
+    except OSError:
+        pass
+    f = open(path, "a", encoding="utf-8", buffering=1)
+    f.write(f"\n===== запуск {time.strftime('%Y-%m-%d %H:%M:%S')} · версия {app_version()} =====\n")
+    add_log_hook(lambda line: f.write(line + "\n"))
+    logging.basicConfig(stream=f, level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    faulthandler.enable(open(os.path.join(WORK, "crash_native.txt"), "w"))
+    return f
+
+
+def _watchdog(api, logf):
+    """Если окно перестало обращаться к программе — записать, где что застряло (temp/hang.txt)."""
+    import faulthandler
+    dumped = False
+    start = time.time()
+    while True:
+        time.sleep(5)
+        last = api.last_poll or start
+        if time.time() - last > 25 and not dumped:
+            dumped = True
+            with open(os.path.join(WORK, "hang.txt"), "w", encoding="utf-8") as h:
+                h.write(f"Окно не отвечает {int(time.time() - last)} сек. Версия {app_version()}\n\n")
+                h.flush()
+                faulthandler.dump_traceback(file=h, all_threads=True)
+            logf.write("!!! окно не отвечает — состояние записано в temp/hang.txt\n")
+        elif time.time() - last < 10:
+            dumped = False
+
+
 def main():
     ensure_dirs()
+    logf = _file_logging()
     _windows_taskbar_identity()
     try:
         import webview
-        from webview.dom import DOMEventHandler
     except Exception:
         log("pywebview не установлен — открываю классическое окно")
         import gui_classic
@@ -400,28 +466,12 @@ def main():
     api.window = window
     add_log_hook(lambda line: api._js("onLog", line))
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
-
-    def on_drop(e):
-        files = [f.get("pywebviewFullPath") for f in (e.get("dataTransfer") or {}).get("files", [])]
-        api.add_bgs([f for f in files if f])
-
-    started = {"v": False}
-
-    def on_loaded():
-        if started["v"]:
-            return
-        started["v"] = True
-        try:
-            window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
-            window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
-        except Exception as e:
-            log(f"Перетаскивание файлов недоступно: {e}")
-        threading.Thread(target=api.background_loops, daemon=True).start()
-
-    window.events.loaded += on_loaded
+    threading.Thread(target=_watchdog, args=(api, logf), daemon=True).start()
+    log(f"Окно запускается (pywebview {getattr(webview, '__version__', '?')})")
+    kw = dict(icon=ICON if os.path.exists(ICON) else None, private_mode=False,
+              storage_path=os.path.join(WORK, "webview"))
     try:
-        webview.start(icon=ICON if os.path.exists(ICON) else None, private_mode=False,
-                      storage_path=os.path.join(WORK, "webview"))
+        webview.start(**kw)
     except TypeError:
         webview.start()
 
