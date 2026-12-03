@@ -16,7 +16,6 @@ import shutil
 import sys
 import time
 import traceback
-import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,13 +33,33 @@ PAD = 15  # секунд запаса до и после ролика для р�
 PROJECTS = ".projects"
 
 
+def next_output_dir(channel):
+    """готовые_ролики/<ник>/<номер>: у каждого стримера своя папка, стримы нумеруются 1, 2, 3…"""
+    import re
+    safe = re.sub(r'[<>:"/\\|?*\s]+', "_", str(channel)).strip("._") or "стримы"
+    base = os.path.join(OUTPUT, safe)
+    os.makedirs(base, exist_ok=True)
+    nums = [int(n) for n in os.listdir(base) if n.isdigit() and os.path.isdir(os.path.join(base, n))]
+    d = os.path.join(base, str(max(nums, default=0) + 1))
+    os.makedirs(os.path.join(d, PROJECTS), exist_ok=True)
+    if os.name == "nt":  # служебную папку прячем
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetFileAttributesW(os.path.join(d, PROJECTS), 0x02)
+        except Exception:
+            pass
+    return d
+
+
 def cleanup_projects(cfg):
     """Удаляет исходники для редактора старше N дней (сами ролики остаются)."""
     days = int(cfg.get("project_keep_days", 14))
     if days <= 0:
         return
     limit = time.time() - days * 86400
-    for d in glob.glob(os.path.join(OUTPUT, "*", PROJECTS, "*")):
+    for d in glob.glob(os.path.join(OUTPUT, "*", PROJECTS, "*")) + glob.glob(os.path.join(OUTPUT, "*", "*", PROJECTS, "*")):
+        if not os.path.isdir(d):
+            continue
         try:
             if os.path.getmtime(d) < limit:
                 shutil.rmtree(d, ignore_errors=True)
@@ -134,8 +153,7 @@ def process(source, cfg):
     timer["субтитры"] = time.time() - t1
 
     chosen = pick.choose(cands, cfg)
-    out_dir = os.path.join(OUTPUT, name)
-    os.makedirs(out_dir, exist_ok=True)
+    out_dir = next_output_dir(getattr(source, "channel", None) or cfg.get("channel") or "стримы")
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
 
     # слова для всего исходника с запасом (чтобы в редакторе можно было растянуть ролик)
@@ -165,7 +183,7 @@ def process(source, cfg):
         check_cancel()
         dur = c["end"] - c["start"]
         log(f"Монтирую ролик {i}/{len(chosen)} ({_fmt(c['start'])}, {dur:.0f} сек)…")
-        proj_dir = os.path.join(out_dir, PROJECTS, f"clip_{i:02d}")
+        proj_dir = os.path.join(out_dir, PROJECTS, str(i))
         os.makedirs(proj_dir, exist_ok=True)
         source.cut(c["src_start"], c["src_end"] - c["src_start"], os.path.join(proj_dir, "source.mp4"))
         cuts = []
@@ -179,15 +197,15 @@ def process(source, cfg):
                     log(f"Ролик {i}: убрал паузы — {len(cuts)} шт., {cut_sec:.1f} сек")
             except Exception as e:
                 log(f"Паузы не обработаны: {e}")
-        proj = {"name": f"clip_{i:02d}", "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
+        proj = {"name": str(i), "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
                 "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
                 "bg": None, "why": c.get("why", "")}
         with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
             json.dump(proj, f, ensure_ascii=False, indent=1)
-        out = os.path.join(out_dir, f"clip_{i:02d}.mp4")
+        out = os.path.join(out_dir, f"{i}.mp4")
         note = render.render_project(proj_dir, cfg, out)
         text = " ".join(w["text"] for w in c["words"] if c["start"] <= w["start"] <= c["end"])
-        lines = [f"clip_{i:02d}.mp4 — {_fmt(c['start'])}–{_fmt(c['end'])} ({dur:.0f} сек), {note}"]
+        lines = [f"{i}.mp4 — {_fmt(c['start'])}–{_fmt(c['end'])} ({dur:.0f} сек), {note}"]
         if c.get("why"):
             lines.append(f"  почему: {c['why']}")
         lines += [f"  текст: {text[:300]}", ""]
@@ -197,6 +215,7 @@ def process(source, cfg):
             progress(0.55 + 0.45 * done[0] / len(chosen), "render", f"Готово роликов: {done[0]} из {len(chosen)}")
         progress(0.55 + 0.45 * done[0] / len(chosen), "clip", out)
 
+    failed = []
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
         futs = {ex.submit(make_clip, i, c): i for i, c in enumerate(chosen, 1)}
         for f in as_completed(futs):
@@ -205,7 +224,18 @@ def process(source, cfg):
             except Cancelled:
                 CANCEL.set()
             except Exception as e:
-                log(f"Ролик {futs[f]} не получился: {e}")
+                log(f"Ролик {futs[f]} не получился с первого раза: {str(e)[:300]}")
+                failed.append(futs[f])
+    # повторяем неудачные по одному (без нагрузки от параллельного монтажа)
+    for i in sorted(failed):
+        check_cancel()
+        try:
+            log(f"Пробую ролик {i} ещё раз…")
+            make_clip(i, chosen[i - 1])
+        except Cancelled:
+            raise
+        except Exception as e:
+            log(f"Ролик {i} не получился: {e}")
     check_cancel()
     timer["монтаж"] = time.time() - t1
     made = []
@@ -218,15 +248,12 @@ def process(source, cfg):
         log("Ни один ролик не смонтировался :(")
         return None
 
-    with open(os.path.join(out_dir, "описание.txt"), "w", encoding="utf-8") as f:
+    # таймкоды и тексты — в служебную папку, чтобы в папке с роликами были только видео
+    with open(os.path.join(out_dir, PROJECTS, "описание.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report))
-    zpath = out_dir + ".zip"
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
-        for p in made + [os.path.join(out_dir, "описание.txt")]:
-            z.write(p, os.path.basename(p))
     if not cfg.get("keep_temp_files"):
         shutil.rmtree(work, ignore_errors=True)
-    log(f"Готово! Роликов: {len(made)}. Архив: {zpath}")
+    log(f"Готово! Роликов: {len(made)}. Папка: {out_dir}")
     progress(1.0, "done", f"Готово: {len(made)} роликов")
     try:
         import notify
@@ -253,7 +280,7 @@ def process(source, cfg):
             os.startfile(OUTPUT)
         except Exception:
             pass
-    return zpath
+    return out_dir
 
 
 def run_twitch(url, cfg):

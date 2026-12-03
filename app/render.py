@@ -335,19 +335,26 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     graph_file = os.path.join(proj_dir, "graph.txt")
     with open(graph_file, "w", encoding="utf-8") as f:
         f.write(graph)
-    tmp_out = out_path + ".tmp.mp4"
+    tmp_out = out_path + ".part"
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src),
            "-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"]),
            "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
            *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", "30", "-c:a", "aac", "-b:a", "128k",
-           "-movflags", "+faststart", os.path.abspath(tmp_out)]
+           "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
-        run(cmd, cwd=proj_dir)
-    except RuntimeError as e:
-        if "filter_complex_script" not in str(e) and "Unrecognized option" not in str(e):
-            raise
-        cmd[cmd.index("-filter_complex_script")] = "-/filter_complex"
-        run(cmd, cwd=proj_dir)
-    os.replace(tmp_out, out_path)
+        try:
+            run(cmd, cwd=proj_dir)
+        except RuntimeError as e:
+            if "filter_complex_script" not in str(e) and "Unrecognized option" not in str(e):
+                raise
+            cmd[cmd.index("-filter_complex_script")] = "-/filter_complex"
+            run(cmd, cwd=proj_dir)
+        os.replace(tmp_out, out_path)
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
     return bg.get("note", "")

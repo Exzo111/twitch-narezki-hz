@@ -175,7 +175,7 @@ def send_file_now(cfg, path):
     if not (cfg.get("telegram_token") and cfg.get("telegram_chat_id")):
         raise RuntimeError("Сначала подключи бота в Настройках")
     import re
-    m = re.search(r"(\d+)", os.path.basename(path))
+    m = re.search(r"(\d+)", os.path.splitext(os.path.basename(path))[0])
     num = int(m.group(1)) if m else 1
     return bool(telegram_batch(dict(cfg, telegram_enabled=True), [path], nums=[num]))
 

@@ -121,7 +121,7 @@ details[open] summary::before{transform:rotate(90deg)}
 .clip:hover .play{opacity:1}
 .clip .play span{width:48px;height:48px;border-radius:50%;background:#ffffffe6;display:grid;place-items:center;color:#111}
 .clip .meta{position:absolute;left:8px;right:8px;bottom:8px;display:flex;justify-content:space-between;font-size:12px;font-weight:700}
-.clip .meta b{padding:2px 8px;border-radius:99px;background:#000000b3;backdrop-filter:blur(6px)}
+.clip .meta b{padding:2px 8px;border-radius:99px;background:#000000b3;backdrop-filter:blur(6px);white-space:nowrap;font-size:11px}
 .empty{padding:36px;border:1px dashed var(--line);border-radius:20px;text-align:center;color:var(--mute)}
 .empty b{display:block;color:var(--ink);font:500 15px Unbounded,sans-serif;margin-bottom:6px}
 
@@ -229,6 +229,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .pop input[type=text]{height:40px;padding:0 14px;margin-bottom:10px}
 .clip .edit{position:absolute;top:8px;right:8px;padding:3px 9px;border-radius:99px;background:#8c7cffd9;color:#fff;font-size:11px;font-weight:700;opacity:0;transition:opacity .2s}
 .clip:hover .edit{opacity:1}
+.clip .del{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#000000b3;color:#ffb3b3;opacity:0;transition:opacity .2s;border:0;cursor:pointer}
+.clip:hover .del{opacity:1}
+.clip .del:hover{background:#ff6b6b;color:#fff}
 .steps-help{margin:8px 0 12px;padding-left:20px;color:var(--mute);font-size:13px;line-height:1.8}
 .steps-help b{color:var(--ink)}
 .status-ok{color:#8ef0c9;font-weight:700;font-size:13px}
@@ -307,7 +310,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 
 <!-- РОЛИКИ -->
 <section class="page" id="p-clips">
-  <div class="head"><div><h1>Ролики</h1><p>Нажми на ролик, чтобы посмотреть. Архив — чтобы скинуть на телефон</p></div><button class="btn sm" data-dir="out"><svg class="i"><use href="#i-folder"/></svg>Открыть папку</button></div>
+  <div class="head"><div><h1>Ролики</h1><p>Нажми на ролик, чтобы отредактировать. Корзинка в углу — удалить</p></div><button class="btn sm" data-dir="out"><svg class="i"><use href="#i-folder"/></svg>Открыть папку</button></div>
   <div id="groups"></div>
 </section>
 
@@ -343,6 +346,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       <div class="ed-actions">
         <button class="btn" id="edTt" style="display:none"><svg class="i"><use href="#i-up"/></svg>В черновики TikTok</button>
         <button class="btn" id="edTg" style="display:none"><svg class="i"><use href="#i-up"/></svg>В Telegram</button>
+        <button class="btn danger" id="edDel"><svg class="i"><use href="#i-trash"/></svg>Удалить</button>
         <button class="btn" id="edReset">Отменить изменения</button>
         <button class="btn main big" id="edRender"><svg class="i"><use href="#i-refresh"/></svg>Пересобрать</button>
       </div>
@@ -515,8 +519,12 @@ $('#goBtn').onclick = async () => { if (state.busy) { if (await ask('Остан�
 $('#url').onkeydown = e => { if (e.key === 'Enter' && !state.busy) start($('#url').value.trim()); };
 $('#watch').onchange = e => { api().set_watch(e.target.checked); toast(e.target.checked ? 'Слежу за стримами' : 'Слежка выключена', 'info'); };
 
-function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}>${c.editable ? '<span class="edit">Редактировать</span>' : ''}${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(c.name.replace('clip_', '#'))}</b><b>${fmt(c.dur)}</b></div></div>`; }
+function clipNum(n){ return /^\d+$/.test(n) ? '#' + n : n.replace('clip_', '#'); }
+function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
 function bindOpen(root){ root.querySelectorAll('[data-open]').forEach(el => el.onclick = () => api().open(el.dataset.open));
+  root.querySelectorAll('[data-delclip]').forEach(el => el.onclick = async e => { e.stopPropagation();
+    if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
+    if (await api().delete_clip(el.dataset.delclip)) { toast('Ролик удалён', 'ok'); el.closest('.clip').remove(); loadRecent(); } else toast('Не получилось удалить', 'error'); });
   root.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => openEditor(el.dataset.edit)); }
 async function loadRecent(){
   const list = await api().recent(8); const r = $('#recent');
@@ -525,9 +533,12 @@ async function loadRecent(){
 }
 async function loadClips(){
   const groups = await api().list_clips(); const g = $('#groups');
-  g.innerHTML = groups.length ? groups.map(x => `<div class="card group"><div class="gh"><div class="grow"><h2>${esc(x.name)}</h2><span class="mute" style="font-size:13px">${x.date}</span></div><span class="chip">${x.clips.length} роликов</span>${x.zip ? `<button class="btn sm" data-reveal="${esc(x.zip)}"><svg class="i"><use href="#i-zip"/></svg>Архив</button>` : ''}<button class="btn sm" data-open="${esc(x.path)}"><svg class="i"><use href="#i-folder"/></svg>Папка</button></div><div class="clips">${x.clips.map(clipCard).join('')}</div></div>`).join('')
+  g.innerHTML = groups.length ? groups.map(x => `<div class="card group"><div class="gh"><div class="grow"><h2>${esc(x.name)}</h2><span class="mute" style="font-size:13px">${x.date}</span></div><span class="chip">роликов: ${x.clips.length}</span><button class="btn sm danger" data-delfolder="${esc(x.path)}"><svg class="i"><use href="#i-trash"/></svg>Удалить папку</button><button class="btn sm" data-open="${esc(x.path)}"><svg class="i"><use href="#i-folder"/></svg>Папка</button></div><div class="clips">${x.clips.map(clipCard).join('')}</div></div>`).join('')
     : `<div class="empty"><b>Пока пусто</b>Ролики появятся после первой нарезки</div>`;
-  bindOpen(g); g.querySelectorAll('[data-reveal]').forEach(b => b.onclick = () => api().reveal(b.dataset.reveal));
+  bindOpen(g);
+  g.querySelectorAll('[data-delfolder]').forEach(b => b.onclick = async () => {
+    if (!await ask('Удалить всю папку?', 'Все ролики этого стрима уйдут в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
+    if (await api().delete_folder(b.dataset.delfolder)) { toast('Папка удалена', 'ok'); loadClips(); loadRecent(); } else toast('Не получилось удалить', 'error'); });
 }
 
 /* фоны */
@@ -600,7 +611,7 @@ async function openEditor(clip){
   showPage('edit'); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
   let d; try { d = await api().editor_open(clip); } catch (e) { toast('Не открылся проект: ' + e, 'error'); showPage(ED.back); return; }
   ED.d = d; ED.start = d.start; ED.end = d.end; ED.cuts = d.cuts.map(c => c.slice()); ED.words = d.words.map(w => ({...w})); ED.bg = 'keep';
-  $('#edTitle').textContent = d.name.replace('clip_', 'Ролик #'); $('#edRange').textContent = d.range;
+  $('#edTitle').textContent = 'Ролик ' + clipNum(d.name); $('#edRange').textContent = d.range;
   $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.remove('show');
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
   drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none'; $('#edTt').style.display = d.tiktok ? '' : 'none';
@@ -681,6 +692,10 @@ function renderBgs(){
   $$('#edBgs canvas').forEach(c => MINI.push(c));
 }
 $('#edReset').onclick = () => { if (ED.d) openEditor(ED.d.clip); };
+$('#edDel').onclick = async () => { if (!ED.d) return; stopPreview();
+  if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
+  $('#edClip').removeAttribute('src'); $('#edSrc').removeAttribute('src');
+  if (await api().delete_clip(ED.d.clip)) { toast('Ролик удалён', 'ok'); ED.d = null; showPage(ED.back === 'cut' ? 'cut' : 'clips'); loadClips(); loadRecent(); } else toast('Не получилось удалить', 'error'); };
 $('#edBack').onclick = () => { stopPreview(); $('#edClip').pause(); showPage(ED.back); if (ED.back === 'clips') loadClips(); else loadRecent(); };
 $('#edRender').onclick = async () => {
   if (!ED.d) return; stopPreview();

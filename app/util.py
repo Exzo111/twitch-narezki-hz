@@ -189,7 +189,7 @@ def run(cmd, cwd=None, quiet=True):
                          encoding="utf-8", errors="replace")
     if res.returncode != 0:
         tail = "\n".join(res.stdout.strip().splitlines()[-25:])
-        raise RuntimeError(f"Команда завершилась с ошибкой:\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")
+        raise RuntimeError(f"Команда завершилась с ошибкой (код {res.returncode}):\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")
     if not quiet:
         print(res.stdout)
     return res.stdout

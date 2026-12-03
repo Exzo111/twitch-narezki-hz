@@ -71,6 +71,7 @@ class TwitchSource:
         self.duration = float(info.get("duration") or 0)
         self.date = (info.get("upload_date") or "")
         self.vod_start = info.get("timestamp")
+        self.channel = (info.get("uploader_id") or info.get("uploader") or cfg.get("channel") or "").lower()
         fmts = info.get("formats") or []
         maxq = int(cfg.get("max_quality", 1080))
         vids = [f for f in fmts if f.get("vcodec") not in (None, "none") and (f.get("height") or 0) <= maxq]

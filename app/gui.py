@@ -28,6 +28,32 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause"]
 
 
+def to_trash(path):
+    """Удаляет в Корзину Windows (можно восстановить). На других системах — обычное удаление."""
+    path = os.path.abspath(path)
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                        ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                        ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
+        op = SHFILEOPSTRUCTW(None, FO_DELETE, path + "\0", None,
+                             FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+        res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return res == 0 and not op.fAnyOperationsAborted
+    try:
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
 def open_path(p):
     if os.name == "nt":
         os.startfile(p)
@@ -190,8 +216,24 @@ class Api:
         return True
 
     # ---------- ролики ----------
+    def _stream_dirs(self):
+        """Папки со стримами: новые — готовые_ролики/<ник>/<номер>, старые — готовые_ролики/<имя>."""
+        out = []
+        for d in glob.glob(os.path.join(OUTPUT, "*")):
+            if not os.path.isdir(d):
+                continue
+            if glob.glob(os.path.join(d, "*.mp4")):
+                out.append((None, d))
+            for sub in glob.glob(os.path.join(d, "*")):
+                if os.path.isdir(sub) and not os.path.basename(sub).startswith(".") and glob.glob(os.path.join(sub, "*.mp4")):
+                    out.append((os.path.basename(d), sub))
+        out.sort(key=lambda x: os.path.getmtime(x[1]), reverse=True)
+        return out
+
     def recent(self, n=8):
-        clips = glob.glob(os.path.join(OUTPUT, "*", "*.mp4"))
+        clips = []
+        for _, d in self._stream_dirs()[:6]:
+            clips += [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
         clips.sort(key=os.path.getmtime, reverse=True)
         return [self._clip(p) for p in clips[:n]]
 
@@ -199,20 +241,48 @@ class Api:
         name = os.path.splitext(os.path.basename(p))[0]
         proj = os.path.join(os.path.dirname(p), ".projects", name, "project.json")
         return {"path": p, "name": name, "dur": duration(p), "thumb": thumb_data(p, 240),
-                "editable": os.path.exists(proj)}
+                "editable": os.path.exists(proj), "mb": round(os.path.getsize(p) / 1048576, 1)}
 
     def list_clips(self):
-        dirs = [d for d in glob.glob(os.path.join(OUTPUT, "*")) if os.path.isdir(d)]
-        dirs.sort(key=os.path.getmtime, reverse=True)
         out = []
-        for d in dirs[:20]:
-            z = d + ".zip"
+        for channel, d in self._stream_dirs()[:30]:
+            files = [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
+            files.sort(key=lambda p: (int(os.path.splitext(os.path.basename(p))[0])
+                                      if os.path.splitext(os.path.basename(p))[0].isdigit() else 10**6, p))
             out.append({
-                "name": os.path.basename(d), "path": d, "zip": z if os.path.exists(z) else None,
+                "name": f"{channel} · стрим {os.path.basename(d)}" if channel else os.path.basename(d),
+                "path": d,
                 "date": time.strftime("%d.%m.%Y, %H:%M", time.localtime(os.path.getmtime(d))),
-                "clips": [self._clip(p) for p in sorted(glob.glob(os.path.join(d, "*.mp4")))],
+                "clips": [self._clip(p) for p in files],
             })
         return out
+
+    # ---------- удаление (в корзину Windows) ----------
+    def _inside_output(self, p):
+        p = os.path.abspath(p)
+        root = os.path.abspath(OUTPUT)
+        return p.startswith(root + os.sep) and p != root
+
+    def delete_clip(self, clip):
+        if not self._inside_output(clip) or not clip.lower().endswith(".mp4"):
+            return False
+        ok = to_trash(clip)
+        proj = self._proj_dir(clip)
+        if ok and os.path.isdir(proj):
+            to_trash(proj)
+        return ok
+
+    def delete_folder(self, folder):
+        if not self._inside_output(folder) or not os.path.isdir(folder):
+            return False
+        ok = to_trash(folder)
+        parent = os.path.dirname(folder)
+        try:  # если у стримера больше нет стримов — убрать и пустую папку ника
+            if ok and os.path.abspath(parent) != os.path.abspath(OUTPUT) and not os.listdir(parent):
+                os.rmdir(parent)
+        except OSError:
+            pass
+        return ok
 
     # ---------- редактор ----------
     def _proj_dir(self, clip):
