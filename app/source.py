@@ -10,7 +10,7 @@ from util import NO_WINDOW, chat_tool, ffmpeg_bin, log, probe_duration, run, vid
 
 def _ydl(opts=None):
     import yt_dlp
-    base = {"quiet": True, "no_warnings": True, "noprogress": True}
+    base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30, "retries": 5}
     if opts:
         base.update(opts)
     return yt_dlp.YoutubeDL(base)
@@ -92,7 +92,19 @@ class TwitchSource:
         log("Скачиваю звук стрима (только звук, это быстрее видео)…")
         fmt = self.audio_format or self.lowest_format
         tmpl = os.path.join(self.work, "audio_src.%(ext)s")
-        with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8,
+        from util import progress
+        last = {"p": -1}
+
+        def hook(d):
+            if d.get("status") == "downloading":
+                tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                frag = (d.get("fragment_index"), d.get("fragment_count"))
+                pct = (d.get("downloaded_bytes", 0) / tot) if tot else ((frag[0] or 0) / (frag[1] or 1) if frag[1] else 0)
+                p = int(pct * 100)
+                if p != last["p"]:
+                    last["p"] = p
+                    progress(0.02 + 0.12 * pct, "audio", f"Скачиваю звук стрима: {p}%")
+        with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8, "progress_hooks": [hook],
                    "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
             ydl.download([self.url])
         src = [p for p in glob.glob(os.path.join(self.work, "audio_src.*")) if not p.endswith(".part")][0]

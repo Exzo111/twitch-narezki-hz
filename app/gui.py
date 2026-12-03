@@ -77,7 +77,7 @@ class Api:
 
     def __init__(self):
         self._window = None
-        self._job = None
+        self._job_thread = None
         self._cfg = load_config()
         self._lwc = 0
         self._live = None
@@ -116,7 +116,7 @@ class Api:
             "settings": {k: self._cfg.get(k) for k in SETTING_KEYS},
             "background": self._cfg.get("background", "mix"),
             "animations": self._cfg.get("animations", []),
-            "busy": bool(self._job and self._job.is_alive()),
+            "busy": bool(self._job_thread and self._job_thread.is_alive()),
             "live": self._live,
             "telegram": {"enabled": bool(self._cfg.get("telegram_enabled")),
                          "connected": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id"))},
@@ -138,12 +138,12 @@ class Api:
 
     # ---------- нарезка ----------
     def start(self, url=None):
-        if self._job and self._job.is_alive():
+        if self._job_thread and self._job_thread.is_alive():
             return False
         CANCEL.clear()
         self._cfg = load_config()
-        self._job = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
-        self._job.start()
+        self._job_thread = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
+        self._job_thread.start()
         return True
 
     def cancel(self):
@@ -151,8 +151,11 @@ class Api:
         return True
 
     def _job(self, url):
+        log("Начинаю: загружаю модули нарезки…")
+        self._job_beat = time.time()
         import main
         import source as src_mod
+        log("Модули загружены")
         cfg = dict(self._cfg)
         cfg["open_folder_when_done"] = False
         ok = False
@@ -559,7 +562,7 @@ class Api:
 
     # ---------- обновления ----------
     def do_update(self):
-        if self._job and self._job.is_alive():
+        if self._job_thread and self._job_thread.is_alive():
             self._js("toast", "Дождись окончания нарезки, потом обнови", "warn")
             return False
 
@@ -615,7 +618,7 @@ class Api:
                 live = src_mod.is_live(ch)
                 self._live = live
                 self._js("onStatus", live)
-                busy = self._job and self._job.is_alive()
+                busy = self._job_thread and self._job_thread.is_alive()
                 every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
                 if self._cfg.get("watch_enabled") and not live and not busy \
                         and time.time() - self._lwc > every:
@@ -661,6 +664,40 @@ def _file_logging():
     return f
 
 
+def _job_watchdog(api):
+    """Если нарезка 60 сек не пишет ничего нового — сохранить, где застряла, и показать в логе."""
+    import faulthandler
+    last_seen = {"n": 0, "t": time.time(), "dumped": False}
+    while True:
+        time.sleep(5)
+        busy = api._job_thread is not None and api._job_thread.is_alive()
+        n = len(_LOG_COUNT)
+        if not busy:
+            last_seen.update(n=n, t=time.time(), dumped=False)
+            continue
+        if n != last_seen["n"]:
+            last_seen.update(n=n, t=time.time(), dumped=False)
+            continue
+        if time.time() - last_seen["t"] > 60 and not last_seen["dumped"]:
+            last_seen["dumped"] = True
+            path = os.path.join(WORK, "hang.txt")
+            with open(path, "w", encoding="utf-8") as h:
+                h.write(f"Нарезка стоит без движения {int(time.time() - last_seen['t'])} сек. Версия {app_version()}\n\n")
+                h.flush()
+                faulthandler.dump_traceback(file=h, all_threads=True)
+            try:
+                with open(path, encoding="utf-8") as h:
+                    txt = h.read()
+                lines = [ln.strip() for ln in txt.splitlines() if 'File "' in ln and "app" in ln][-4:]
+            except Exception:
+                lines = []
+            log("⚠ Нарезка минуту стоит на месте. Где застряла: " + (" | ".join(lines) or "см. temp\\hang.txt")
+                + " — пришли Claude файл temp\\hang.txt")
+
+
+_LOG_COUNT = []
+
+
 def _watchdog(api, logf):
     """Если окно перестало обращаться к программе — записать, где что застряло (temp/hang.txt)."""
     import faulthandler
@@ -699,6 +736,9 @@ def main():
     add_log_hook(lambda line: api._js("onLog", line))
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
     threading.Thread(target=_watchdog, args=(api, logf), daemon=True).start()
+    threading.Thread(target=_job_watchdog, args=(api,), daemon=True).start()
+    add_log_hook(lambda line: _LOG_COUNT.append(1) if len(_LOG_COUNT) < 10**6 else None)
+    add_progress_hook(lambda f, st, t: _LOG_COUNT.append(1) if len(_LOG_COUNT) < 10**6 else None)
     log(f"Окно запускается (pywebview {getattr(webview, '__version__', '?')})")
     # окно не должно показывать старый интерфейс из кэша после обновления
     store = os.path.join(WORK, "webview")
