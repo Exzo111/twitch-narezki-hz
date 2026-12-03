@@ -629,8 +629,10 @@ def main():
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
     threading.Thread(target=_watchdog, args=(api, logf), daemon=True).start()
     log(f"Окно запускается (pywebview {getattr(webview, '__version__', '?')})")
-    kw = dict(icon=ICON if os.path.exists(ICON) else None, private_mode=False,
-              storage_path=os.path.join(WORK, "webview"))
+    # окно не должно показывать старый интерфейс из кэша после обновления
+    store = os.path.join(WORK, "webview")
+    shutil.rmtree(store, ignore_errors=True)
+    kw = dict(icon=ICON if os.path.exists(ICON) else None, private_mode=True)
     try:
         webview.start(**kw)
     except TypeError:
