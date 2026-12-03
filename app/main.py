@@ -7,6 +7,8 @@
   python main.py --watch              — следить за каналом и резать каждый новый стрим
 """
 import argparse
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import shutil
@@ -22,9 +24,15 @@ import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
 import transcribe  # noqa: E402
-from util import OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, load_config, log, progress  # noqa: E402
+from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, load_config, log, progress  # noqa: E402
 
 STATE = os.path.join(WORK, "processed.json")
+PARALLEL = 3  # сколько роликов монтируется одновременно
+
+
+def _mmss(sec):
+    sec = int(sec)
+    return f"{sec // 60}:{sec % 60:02d}"
 
 
 def _state():
@@ -52,25 +60,46 @@ def process(source, cfg):
     work = os.path.join(WORK, name)
     os.makedirs(work, exist_ok=True)
 
+    timer = {}
+    t0 = time.time()
+    # залипательные анимации готовятся заранее, пока качается стрим
+    threading.Thread(target=render.prefill_animations, args=(cfg,), daemon=True).start()
+
     wav = os.path.join(work, "audio.wav")
-    progress(0.02, "audio", "Скачиваю звук стрима")
+    progress(0.02, "audio", "Скачиваю звук и чат")
+    chat_box = {}
+
+    def get_chat():
+        try:
+            chat_box["chat"] = source.get_chat(os.path.join(work, "chat.json"))
+        except Exception as e:
+            log(f"Чат не скачался: {e}")
+            chat_box["chat"] = []
+    chat_thread = threading.Thread(target=get_chat, daemon=True)
+    chat_thread.start()  # чат качается одновременно со звуком
     source.get_audio(wav)
+    timer["звук"] = time.time() - t0
     check_cancel()
-    progress(0.15, "chat", "Скачиваю чат")
-    chat = source.get_chat(os.path.join(work, "chat.json"))
+    progress(0.15, "chat", "Дожидаюсь чат")
+    chat_thread.join()
+    chat = chat_box.get("chat", [])
+    timer["чат"] = time.time() - t0 - timer["звук"]
     check_cancel()
+
+    t1 = time.time()
     progress(0.2, "moments", "Ищу яркие моменты")
     log("Анализирую громкость…")
     loud = moments.loudness_per_second(wav)
     duration = source.duration or len(loud)
-
     want = int(cfg["clips_per_stream"])
     n_cand = want * 2 + 2 if cfg.get("anthropic_api_key") else want + 2
     found = moments.find_moments(duration, chat, loud, cfg, n_cand)
     if not found:
         log("Не нашёл ни одного яркого момента. Стрим слишком короткий или тихий?")
         return None
+    timer["поиск моментов"] = time.time() - t1
 
+    t1 = time.time()
     cands = []
     for i, m in enumerate(found, 1):
         ws, we = max(0, m["peak"] - pick.PRE), min(duration, m["peak"] + pick.POST)
@@ -79,34 +108,54 @@ def process(source, cfg):
         log(f"Расшифровываю момент {i}/{len(found)} ({_fmt(m['peak'])})…")
         words = transcribe.transcribe(wav, ws, we, cfg)
         cands.append({**m, "win_start": ws, "words": words})
+    timer["субтитры"] = time.time() - t1
 
     chosen = pick.choose(cands, cfg)
     out_dir = os.path.join(OUTPUT, name)
     os.makedirs(out_dir, exist_ok=True)
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
+    t1 = time.time()
+    results = {}
+    lock = threading.Lock()
+    done = [0]
+    progress(0.55, "render", f"Монтирую {len(chosen)} роликов (по {PARALLEL} сразу)")
+
+    def make_clip(i, c):
+        check_cancel()
+        dur = c["end"] - c["start"]
+        log(f"Монтирую ролик {i}/{len(chosen)} ({_fmt(c['start'])}, {dur:.0f} сек)…")
+        raw = os.path.join(work, f"src_{i:02d}.mp4")
+        source.cut(c["start"], dur, raw)
+        out = os.path.join(out_dir, f"clip_{i:02d}.mp4")
+        note = render.render_clip(raw, c["words"], c["start"], out, work, i, cfg)
+        text = " ".join(w["text"] for w in c["words"] if c["start"] <= w["start"] <= c["end"])
+        lines = [f"clip_{i:02d}.mp4 — {_fmt(c['start'])}–{_fmt(c['end'])} ({dur:.0f} сек), {note}"]
+        if c.get("why"):
+            lines.append(f"  почему: {c['why']}")
+        lines += [f"  текст: {text[:300]}", ""]
+        with lock:
+            results[i] = (out, lines)
+            done[0] += 1
+            progress(0.55 + 0.45 * done[0] / len(chosen), "render", f"Готово роликов: {done[0]} из {len(chosen)}")
+        progress(0.55 + 0.45 * done[0] / len(chosen), "clip", out)
+
+    with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+        futs = {ex.submit(make_clip, i, c): i for i, c in enumerate(chosen, 1)}
+        for f in as_completed(futs):
+            try:
+                f.result()
+            except Cancelled:
+                CANCEL.set()
+            except Exception as e:
+                log(f"Ролик {futs[f]} не получился: {e}")
+    check_cancel()
+    timer["монтаж"] = time.time() - t1
     made = []
-    for i, c in enumerate(chosen, 1):
-        try:
-            dur = c["end"] - c["start"]
-            check_cancel()
-            progress(0.55 + 0.45 * (i - 1) / len(chosen), "render", f"Монтирую ролик {i} из {len(chosen)}")
-            log(f"Монтирую ролик {i}/{len(chosen)} ({_fmt(c['start'])}, {dur:.0f} сек)…")
-            raw = os.path.join(work, f"src_{i:02d}.mp4")
-            source.cut(c["start"], dur, raw)
-            out = os.path.join(out_dir, f"clip_{i:02d}.mp4")
-            note = render.render_clip(raw, c["words"], c["start"], out, work, i, cfg)
-            made.append(out)
-            progress(0.55 + 0.45 * i / len(chosen), "clip", out)
-            text = " ".join(w["text"] for w in c["words"] if c["start"] <= w["start"] <= c["end"])
-            report.append(f"clip_{i:02d}.mp4 — {_fmt(c['start'])}–{_fmt(c['end'])} ({dur:.0f} сек), {note}")
-            if c.get("why"):
-                report.append(f"  почему: {c['why']}")
-            report.append(f"  текст: {text[:300]}")
-            report.append("")
-        except Cancelled:
-            raise
-        except Exception as e:
-            log(f"Ролик {i} не получился: {e}")
+    for i in sorted(results):
+        made.append(results[i][0])
+        report += results[i][1]
+    total = time.time() - t0
+    log("⏱ Время: " + ", ".join(f"{k} {_mmss(v)}" for k, v in timer.items()) + f" — всего {_mmss(total)}")
     if not made:
         log("Ни один ролик не смонтировался :(")
         return None

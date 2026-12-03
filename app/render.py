@@ -3,12 +3,14 @@ import glob
 import os
 import random
 import re
+import subprocess
+import threading
 
 import cv2
 import numpy as np
 
 import generators
-from util import BACKGROUNDS, FONTS, ffmpeg_bin, log, probe_duration, probe_size, run, video_encoder_args
+from util import BACKGROUNDS, FONTS, NO_WINDOW, WORK, ffmpeg_bin, log, probe_duration, probe_size, run, video_encoder_args
 
 OUT_W, OUT_H = 1080, 1920
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
@@ -17,49 +19,43 @@ VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 # ---------- слежение за лицом ----------
 
 def face_track(path, step=1 / 3):
-    """Центр лица по времени: список (t, x, y) в пикселях исходника (None, если лица нет)."""
+    """Центр лица по времени: список (t, x, y) в пикселях исходника (None, если лица нет).
+    Кадры (3 в секунду, уменьшенные, серые) достаёт ffmpeg — это намного быстрее, чем читать всё видео в Python."""
     det = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
     prof = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_profileface.xml"))
     if det.empty():
         log("Нет файлов распознавания лиц OpenCV — кадр будет по центру")
         return []
-    cap = cv2.VideoCapture(path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    sw, sh = probe_size(path)
+    W = 480
+    H = int(round(sh * W / sw / 2)) * 2
+    k = W / sw
+    fps = 1 / step
+    proc = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", path, "-vf", f"fps={fps},scale={W}:{H}",
+                           "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    buf = proc.stdout
+    n = len(buf) // (W * H)
     res = []
-    every = max(1, int(round(fps * step)))
-    idx = 0
     last = None
-    while True:
-        ok = cap.grab()
-        if not ok:
-            break
-        if idx % every == 0:
-            ok, frame = cap.retrieve()
-            if not ok:
-                break
-            h, w = frame.shape[:2]
-            k = 480 / w
-            small = cv2.cvtColor(cv2.resize(frame, (480, int(h * k))), cv2.COLOR_BGR2GRAY)
-            small = cv2.equalizeHist(small)
-            faces = list(det.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
-            if not faces and not prof.empty():
-                faces = list(prof.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
-            if faces:
-                if last is not None:  # предпочитаем лицо рядом с прошлым, иначе самое большое
-                    faces.sort(key=lambda f: (abs((f[0] + f[2] / 2) / k - last) > w * 0.25, -f[2] * f[3]))
-                else:
-                    faces.sort(key=lambda f: -f[2] * f[3])
-                fx, fy, fw, fh = faces[0]
-                cx, cy = (fx + fw / 2) / k, (fy + fh / 2) / k
-                last = cx
-                res.append((idx / fps, cx, cy))
+    for i in range(n):
+        small = np.frombuffer(buf, np.uint8, W * H, i * W * H).reshape(H, W)
+        small = cv2.equalizeHist(small)
+        faces = list(det.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
+        if not faces and not prof.empty():
+            faces = list(prof.detectMultiScale(small, 1.15, 5, minSize=(28, 28)))
+        t = i / fps
+        if faces:
+            if last is not None:
+                faces.sort(key=lambda f: (abs((f[0] + f[2] / 2) / k - last) > sw * 0.25, -f[2] * f[3]))
             else:
-                res.append((idx / fps, None, None))
-        idx += 1
-        if n and idx > n:
-            break
-    cap.release()
+                faces.sort(key=lambda f: -f[2] * f[3])
+            fx, fy, fw, fh = faces[0]
+            cx, cy = (fx + fw / 2) / k, (fy + fh / 2) / k
+            last = cx
+            res.append((t, cx, cy))
+        else:
+            res.append((t, None, None))
     return res
 
 
@@ -179,6 +175,48 @@ def folder_backgrounds():
     return sorted(set(files))
 
 
+ANIM_CACHE = os.path.join(WORK, "anim_cache")
+ANIM_LEN = 80       # секунд в одном готовом файле анимации
+ANIM_KEEP = 3        # сколько файлов каждого вида держать
+_anim_lock = threading.Lock()
+
+
+def _cached(kind):
+    return sorted(glob.glob(os.path.join(ANIM_CACHE, f"{kind}_*.mp4")))
+
+
+def prefill_animations(cfg):
+    """Заранее рисует анимации (один раз), потом они берутся из кэша мгновенно.
+    Каждый запуск добавляет одну свежую, чтобы ролики не повторялись."""
+    if cfg.get("background") == "folder" and folder_backgrounds():
+        return
+    with _anim_lock:
+        os.makedirs(ANIM_CACHE, exist_ok=True)
+        kinds = [k for k in (cfg.get("animations") or []) if k in generators.GENERATORS]
+        for k in kinds:
+            files = _cached(k)
+            need = 1 if len(files) < ANIM_KEEP else 0
+            for _ in range(need):
+                seed = random.randrange(1 << 30)
+                tmp = os.path.join(ANIM_CACHE, f"_{k}_{seed}.mp4")
+                try:
+                    generators.make(tmp, ANIM_LEN, OUT_W, 960, seed, k)
+                    os.replace(tmp, os.path.join(ANIM_CACHE, f"{k}_{seed}.mp4"))
+                except Exception as e:
+                    log(f"Анимация {k} не нарисовалась: {e}")
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    break
+            files = _cached(k)
+            for old in sorted(files, key=os.path.getmtime)[:-ANIM_KEEP]:
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+
+
 def pick_background(work, idx, dur, cfg, H):
     """Путь к видео для низа и смещение начала."""
     mode = cfg.get("background", "mix")
@@ -191,9 +229,17 @@ def pick_background(work, idx, dur, cfg, H):
         d = probe_duration(f)
         off = random.uniform(0, max(0.0, d - dur - 1)) if d > dur + 2 else 0.0
         return f, off, "фон: " + os.path.basename(f)
+    kinds = [k for k in (cfg.get("animations") or list(generators.GENERATORS)) if k in generators.GENERATORS]
+    ready = [(k, f) for k in kinds for f in _cached(k)]
+    if not ready:
+        with _anim_lock:  # анимации ещё рисуются заранее — дождёмся, это быстрее, чем рисовать каждую заново
+            ready = [(k, f) for k in kinds for f in _cached(k)]
+    if ready:
+        k, f = random.choice(ready)
+        off = random.uniform(0, max(0.0, ANIM_LEN - dur - 1))
+        return f, off, "анимация: " + k
     path = os.path.join(work, f"anim_{idx:02d}.mp4")
-    kind = generators.make(path, dur + 0.5, OUT_W, H, seed=random.randrange(1 << 30),
-                           allowed=cfg.get("animations"))
+    kind = generators.make(path, dur + 0.5, OUT_W, H, seed=random.randrange(1 << 30), allowed=kinds)
     return path, 0.0, "анимация: " + kind
 
 

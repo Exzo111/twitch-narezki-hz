@@ -21,7 +21,8 @@ class _Writer:
     def __init__(self, path, W, H):
         self.p = subprocess.Popen(
             [ffmpeg_bin(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
-             "-r", str(FPS), "-i", "-", *video_encoder_args("intermediate"), path],
+             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+             "-pix_fmt", "yuv420p", path],
             stdin=subprocess.PIPE, creationflags=NO_WINDOW)
         self.n = 0
 

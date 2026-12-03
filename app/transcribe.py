@@ -19,7 +19,8 @@ def _model(cfg):
         _MODEL = WhisperModel(name, device="cuda", compute_type="float16")
         log(f"Whisper ({name}) работает на видеокарте")
     except Exception as e:
-        log(f"Видеокарта для Whisper недоступна ({str(e)[:120]}), работаю на процессоре — будет медленнее")
+        log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:160]}). Работаю на процессоре — "
+            "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку Claude.")
         _MODEL = WhisperModel(name, device="cpu", compute_type="int8")
     return _MODEL
 
@@ -42,7 +43,8 @@ def transcribe(wav_path, start, end, cfg):
     m = _model(cfg)
     try:
         segments, _ = m.transcribe(audio, language=cfg.get("language") or None, word_timestamps=True,
-                                   vad_filter=True, beam_size=5, condition_on_previous_text=False)
+                                   vad_filter=True, beam_size=int(cfg.get("whisper_beam", 2)),
+                                   condition_on_previous_text=False)
         segments = list(segments)
     except Exception as e:
         if "cuda" in str(e).lower() or "cudnn" in str(e).lower() or "cublas" in str(e).lower():
