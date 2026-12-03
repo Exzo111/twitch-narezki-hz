@@ -222,6 +222,14 @@ def process(source, cfg):
         shutil.rmtree(work, ignore_errors=True)
     log(f"Готово! Роликов: {len(made)}. Архив: {zpath}")
     progress(1.0, "done", f"Готово: {len(made)} роликов")
+    if cfg.get("tiktok_enabled") and cfg.get("tiktok_access_token"):
+        try:
+            import tiktok
+            n = tiktok.enqueue(made)
+            log(f"TikTok: {n} роликов в очереди на черновики (по {cfg.get('tiktok_per_day', 3)} в сутки)")
+            tiktok.tick(load_config())
+        except Exception as e:
+            log(f"TikTok: {e}")
     try:
         import notify
         notify.done(cfg, len(made), out_dir)
@@ -265,6 +273,11 @@ def watch(cfg):
                     log("Новых стримов нет.")
         except Exception as e:
             log(f"Ошибка: {e}")
+        try:
+            import tiktok
+            tiktok.tick(load_config())
+        except Exception as e:
+            log(f"TikTok: {e}")
         time.sleep(every * 60)
 
 

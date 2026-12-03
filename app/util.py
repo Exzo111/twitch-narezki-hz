@@ -54,6 +54,16 @@ DEFAULTS = {
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "use_viewer_clips": True,
+    "tiktok_client_key": "",
+    "tiktok_client_secret": "",
+    "tiktok_access_token": "",
+    "tiktok_refresh_token": "",
+    "tiktok_expires_at": 0,
+    "tiktok_open_id": "",
+    "tiktok_user": "",
+    "tiktok_enabled": False,
+    "tiktok_per_day": 3,
+    "tiktok_gap_hours": 2,
 }
 
 

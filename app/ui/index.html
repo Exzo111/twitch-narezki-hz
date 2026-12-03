@@ -340,6 +340,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
         <div class="bgpick" id="edBgs"></div>
       </div>
       <div class="ed-actions">
+        <button class="btn" id="edTt" style="display:none"><svg class="i"><use href="#i-up"/></svg>В черновики TikTok</button>
         <button class="btn" id="edTg" style="display:none"><svg class="i"><use href="#i-up"/></svg>В Telegram</button>
         <button class="btn" id="edReset">Отменить изменения</button>
         <button class="btn main big" id="edRender"><svg class="i"><use href="#i-refresh"/></svg>Пересобрать</button>
@@ -378,6 +379,24 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       </ol>
       <div class="row"><input type="password" id="tgToken" style="height:44px" placeholder="123456789:AAH…"><button class="btn" id="tgCheck">Проверить</button></div>
       <div class="row" style="margin-top:12px"><label class="tog"><input type="checkbox" id="tgOn"><i></i><span>Присылать ролики в Telegram</span></label><span class="grow"></span><span id="tgStatus"></span></div>
+    </div>
+
+    <div class="card" style="grid-column:1/-1"><h2>Черновики TikTok</h2>
+      <p class="mute" style="font-size:13px;margin:6px 0 0">Ролики приходят в TikTok во «Входящие» как черновики — публикуешь сам из приложения (звук, описание, «Опубликовать»). Можно войти <b style="color:var(--ink)">вторым аккаунтом</b>, а не основным.</p>
+      <ol class="steps-help">
+        <li>Зайди на <b>developers.tiktok.com</b> → <b>Manage apps</b> → <b>Connect an app</b>. Платформа — <b>Desktop</b>.</li>
+        <li>Добавь продукты <b>Login Kit</b> и <b>Content Posting API</b>. В Login Kit на вкладке Desktop укажи Redirect URI: <b>http://127.0.0.1:*/callback/</b></li>
+        <li>Включи scopes <b>user.info.basic</b> и <b>video.upload</b>. Пока приложение не одобрено — включи <b>Sandbox</b> и добавь в <b>Target users</b> аккаунт, куда нужны черновики.</li>
+        <li>Скопируй <b>Client key</b> и <b>Client secret</b> сюда и нажми <b>Войти через TikTok</b> — откроется чистое окно, войди там нужным аккаунтом.</li>
+      </ol>
+      <div class="sets" style="gap:12px"><input type="text" id="ttKey" style="height:44px" placeholder="Client key"><input type="password" id="ttSecret" style="height:44px" placeholder="Client secret"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="ttLogin">Войти через TikTok</button><button class="btn sm" id="ttLogout" style="display:none">Выйти</button><span class="grow"></span><span id="ttStatus"></span></div>
+      <div class="sets" style="gap:0 28px;margin-top:6px">
+        <div class="field"><label class="tog"><input type="checkbox" id="ttOn"><i></i><span>Отправлять новые ролики в черновики<small>через очередь, понемногу</small></span></label></div>
+        <div class="field"><div class="lb">В очереди<output id="ttQueue">0</output></div><span class="mute" style="font-size:12px">TikTok разрешает не больше 5 неопубликованных черновиков за сутки</span></div>
+        <div class="field" id="ttPerDay" data-min="1" data-max="5" data-step="1" data-u=" в сутки"><div class="lb">Сколько черновиков в сутки<output></output></div></div>
+        <div class="field" id="ttGap" data-min="0" data-max="6" data-step="0.5" data-u=" ч"><div class="lb">Пауза между черновиками<output></output></div></div>
+      </div>
     </div>
     <div class="card" style="grid-column:1/-1"><h2>Клипы зрителей (необязательно)</h2>
       <p class="mute" style="font-size:13px;margin:6px 0 0">Моменты, которые зрители клипнули на Twitch, усиливают поиск. Сами по себе ролик не создают — только вместе с реакцией чата, чтобы не брать фигню.</p>
@@ -429,7 +448,7 @@ const app = window.app = {
     $('#watch').checked = d.watch; $('#s-auto').checked = d.autostart;
     if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
     fillSettings(); renderSteps(); setMode(state.mode, false); setAnims(false);
-    tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
+    tgStatus(d.telegram || {}); if (d.tiktok) ttRender(d.tiktok); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
     if (d.busy) setBusy(true);
     loadRecent(); loadBgs();
   },
@@ -580,7 +599,7 @@ async function openEditor(clip){
   $('#edTitle').textContent = d.name.replace('clip_', 'Ролик #'); $('#edRange').textContent = d.range;
   $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.remove('show');
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
-  drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none';
+  drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none'; $('#edTt').style.display = d.tiktok ? '' : 'none';
   $('#edBgNote').textContent = d.bg_note ? 'сейчас: ' + d.bg_note : '';
   renderBgs(); renderTl(); renderWords();
 }
@@ -687,6 +706,26 @@ $('#twCheck').onclick = async () => { $('#twStatus').className = ''; $('#twStatu
   const r = await api().twitch_keys($('#twId').value, $('#twSecret').value);
   if (r.ok) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи работают ✓'; $('#twSecret').value = ''; toast('Клипы зрителей включены', 'ok'); }
   else { $('#twStatus').className = 'status-bad'; $('#twStatus').textContent = 'не получилось'; toast(r.error, 'error'); } };
+
+/* ===================== Черновики TikTok ===================== */
+function mkRange(id, val, onchange){ const f = $(id); let r = f.querySelector('input');
+  if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => paint(f, r); r.onchange = onchange; }
+  r.value = val; paint(f, r); return r; }
+function ttRender(t){
+  const st = $('#ttStatus'); st.className = t.logged ? 'status-ok' : 'status-bad';
+  st.textContent = t.logged ? ('вошёл: ' + (t.user || 'аккаунт TikTok') + ' ✓') : 'не выполнен вход';
+  $('#ttLogout').style.display = t.logged ? '' : 'none'; $('#ttLogin').textContent = t.logged ? 'Сменить аккаунт' : 'Войти через TikTok';
+  $('#ttOn').checked = !!t.enabled; $('#ttQueue').textContent = t.queued + (t.sent_24h ? ` · отправлено за сутки: ${t.sent_24h}` : '');
+  mkRange('#ttPerDay', t.per_day, ttSave); mkRange('#ttGap', t.gap, ttSave);
+}
+async function ttSave(){ const t = await api().tiktok_options($('#ttOn').checked, $('#ttPerDay input').value, $('#ttGap input').value); ttRender(t); }
+$('#ttOn').onchange = ttSave;
+$('#ttLogin').onclick = async () => { const r = await api().tiktok_login($('#ttKey').value, $('#ttSecret').value);
+  if (!r.ok) return toast(r.error, 'error'); $('#ttStatus').className = ''; $('#ttStatus').textContent = 'жду входа в окне TikTok…'; };
+$('#ttLogout').onclick = async () => ttRender(await api().tiktok_logout());
+app.onTikTok = async r => { if (r.ok) { toast('TikTok: вошёл как ' + r.user + '. Черновики будут приходить туда', 'ok'); $('#ttSecret').value = ''; }
+  else toast('TikTok: ' + r.error, 'error'); ttRender(await api().tiktok_info()); };
+$('#edTt').onclick = () => { if (ED.d) { api().tiktok_send(ED.d.clip); toast('Отправляю в черновики TikTok…', 'info'); } };
 
 renderSteps();
 /* окно само забирает новости у программы */
