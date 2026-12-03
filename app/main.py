@@ -185,11 +185,6 @@ def process(source, cfg):
             done[0] += 1
             progress(0.55 + 0.45 * done[0] / len(chosen), "render", f"Готово роликов: {done[0]} из {len(chosen)}")
         progress(0.55 + 0.45 * done[0] / len(chosen), "clip", out)
-        try:
-            import notify
-            notify.telegram_clip(cfg, out, i, len(chosen), text)
-        except Exception as e:
-            log(f"Telegram: {e}")
 
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
         futs = {ex.submit(make_clip, i, c): i for i, c in enumerate(chosen, 1)}
@@ -222,6 +217,12 @@ def process(source, cfg):
         shutil.rmtree(work, ignore_errors=True)
     log(f"Готово! Роликов: {len(made)}. Архив: {zpath}")
     progress(1.0, "done", f"Готово: {len(made)} роликов")
+    try:
+        import notify
+        progress(1.0, "done", "Отправляю ролики в Telegram…") if cfg.get("telegram_enabled") else None
+        notify.telegram_batch(cfg, made)
+    except Exception as e:
+        log(f"Telegram: {e}")
     if cfg.get("tiktok_enabled") and cfg.get("tiktok_access_token"):
         try:
             import tiktok

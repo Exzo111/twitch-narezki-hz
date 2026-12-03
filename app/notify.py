@@ -91,6 +91,67 @@ def telegram_clip(cfg, path, i, n, text=""):
     return False
 
 
+def _caption(path, num):
+    from util import probe_duration
+    try:
+        d = int(round(probe_duration(path)))
+    except Exception:
+        d = 0
+    mb = os.path.getsize(path) / 1048576
+    return f"#{num} · {d // 60}:{d % 60:02d} · {mb:.1f} МБ"
+
+
+def telegram_batch(cfg, paths, size=5, nums=None):
+    """Отправляет ролики альбомами по 5 штук. Подпись — только номер, длина и вес."""
+    import json as _json
+    token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
+    if not (cfg.get("telegram_enabled") and token and chat) or not paths:
+        return 0
+    sent = 0
+    nums = nums or list(range(1, len(paths) + 1))
+    ok_paths = [(n, p) for n, p in zip(nums, paths) if os.path.getsize(p) <= TG_LIMIT]
+    for i, p in zip(nums, paths):
+        if os.path.getsize(p) > TG_LIMIT:
+            log(f"Telegram: #{i} весит больше 50 МБ — не отправлен")
+    for k in range(0, len(ok_paths), size):
+        group = ok_paths[k:k + size]
+        for attempt in range(3):
+            files, media = {}, []
+            handles = []
+            try:
+                for j, (num, p) in enumerate(group):
+                    f = open(p, "rb")
+                    handles.append(f)
+                    files[f"v{j}"] = (os.path.basename(p), f, "video/mp4")
+                    media.append({"type": "video", "media": f"attach://v{j}", "caption": _caption(p, num),
+                                  "supports_streaming": True, "width": 1080, "height": 1920})
+                if len(group) == 1:
+                    num, p = group[0]
+                    _tg(token, "sendVideo", timeout=600, data={"chat_id": chat, "caption": _caption(p, num),
+                                                               "supports_streaming": "true", "width": 1080, "height": 1920},
+                        files={"video": files["v0"]})
+                else:
+                    _tg(token, "sendMediaGroup", timeout=900, data={"chat_id": chat, "media": _json.dumps(media)},
+                        files=files)
+                sent += len(group)
+                log(f"Telegram: отправил ролики {group[0][0]}–{group[-1][0]}")
+                break
+            except Exception as e:
+                if len(group) > 1 and ("too large" in str(e).lower() or "413" in str(e)):
+                    log("Telegram: альбом слишком тяжёлый — отправляю по одному")
+                    for num, p in group:
+                        sent += telegram_batch(cfg, [p], nums=[num])
+                    break
+                if attempt == 2:
+                    log(f"Telegram: не отправились ролики {group[0][0]}–{group[-1][0]}: {e}")
+                else:
+                    time.sleep(5)
+            finally:
+                for f in handles:
+                    f.close()
+    return sent
+
+
 def toast(title, msg, open_path=None):
     if os.name != "nt":
         return
@@ -107,20 +168,16 @@ def toast(title, msg, open_path=None):
 def done(cfg, count, out_dir):
     if cfg.get("notify_windows", True):
         toast("Ролики готовы ✂️", f"Нарезал {count} роликов. Нажми, чтобы открыть папку.", out_dir)
-    token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
-    if cfg.get("telegram_enabled") and token and chat:
-        try:
-            _tg(token, "sendMessage", data={"chat_id": chat, "text": f"✅ Готово: {count} роликов со стрима."})
-        except Exception as e:
-            log(f"Telegram: {e}")
 
 
 def send_file_now(cfg, path):
-    """Кнопка «Отправить в Telegram» в редакторе."""
+    """Кнопка «В Telegram» в редакторе."""
     if not (cfg.get("telegram_token") and cfg.get("telegram_chat_id")):
         raise RuntimeError("Сначала подключи бота в Настройках")
-    c = dict(cfg, telegram_enabled=True)
-    return telegram_clip(c, path, 1, 1, "")
+    import re
+    m = re.search(r"(\d+)", os.path.basename(path))
+    num = int(m.group(1)) if m else 1
+    return bool(telegram_batch(dict(cfg, telegram_enabled=True), [path], nums=[num]))
 
 
 _ = ROOT
