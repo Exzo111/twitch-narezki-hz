@@ -25,7 +25,7 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
                 "subtitle_position", "anthropic_api_key", "watch_interval_minutes", "mute_swears",
-                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb"]
+                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause"]
 
 
 def open_path(p):
@@ -292,6 +292,18 @@ class Api:
                         "thumb": thumb_data(f, 200, 3)})
         return out
 
+    def editor_pauses(self, clip, start, end):
+        """Кнопка «Убрать паузы» в редакторе: вырезы пауз для текущих границ (время от начала исходника)."""
+        import pauses
+        d = self._proj_dir(clip)
+        with open(os.path.join(d, "project.json"), encoding="utf-8") as f:
+            proj = json.load(f)
+        off = proj["source_offset"]
+        cfg = load_config()
+        cuts = pauses.find_cuts(os.path.join(d, proj.get("source", "source.mp4")), off, proj.get("words"),
+                                off + float(start), off + float(end), float(cfg.get("max_pause", 0.5)))
+        return [[round(a - off, 2), round(b - off, 2)] for a, b in cuts]
+
     def editor_render(self, clip, edit):
         if getattr(self, "_edit_job", None) and self._edit_job.is_alive():
             return False
@@ -506,7 +518,7 @@ class Api:
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
                 "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb"}
-        floats = {"end_padding_seconds", "top_zoom"}
+        floats = {"end_padding_seconds", "top_zoom", "max_pause"}
         for k in SETTING_KEYS:
             if k not in data:
                 continue
@@ -516,7 +528,7 @@ class Api:
                     v = int(round(float(v)))
                 elif k in floats:
                     v = round(float(v), 2)
-                elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips"):
+                elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses"):
                     v = bool(v)
                 else:
                     v = str(v).strip()

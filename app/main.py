@@ -168,8 +168,19 @@ def process(source, cfg):
         proj_dir = os.path.join(out_dir, PROJECTS, f"clip_{i:02d}")
         os.makedirs(proj_dir, exist_ok=True)
         source.cut(c["src_start"], c["src_end"] - c["src_start"], os.path.join(proj_dir, "source.mp4"))
+        cuts = []
+        if cfg.get("cut_pauses", True):
+            try:
+                import pauses
+                cuts = pauses.find_cuts(os.path.join(proj_dir, "source.mp4"), c["src_start"], c["words"],
+                                        c["start"], c["end"], float(cfg.get("max_pause", 0.5)))
+                cut_sec = sum(b - a for a, b in cuts)
+                if cuts:
+                    log(f"Ролик {i}: убрал паузы — {len(cuts)} шт., {cut_sec:.1f} сек")
+            except Exception as e:
+                log(f"Паузы не обработаны: {e}")
         proj = {"name": f"clip_{i:02d}", "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
-                "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": [], "words": c["words"],
+                "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
                 "bg": None, "why": c.get("why", "")}
         with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
             json.dump(proj, f, ensure_ascii=False, indent=1)

@@ -325,6 +325,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       <div class="tl-bar">
         <button class="btn sm" id="edPlay"><svg class="i"><use href="#i-play"/></svg><span>Смотреть обрезку</span></button>
         <button class="btn sm" id="edCut"><svg class="i"><use href="#i-cut"/></svg>Вырезать кусок</button>
+        <button class="btn sm" id="edPauses" title="Пересчитать паузы для текущих границ">Убрать паузы</button>
         <span class="grow"></span><span class="mute" style="font-size:13px">длина ролика</span><span class="time" id="edLen">0:00</span>
       </div>
       <div class="tl" id="tl"><div class="strip" id="tlStrip"></div><svg class="wave" id="tlWave" preserveAspectRatio="none"></svg>
@@ -415,6 +416,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
         <div class="field" data-r="watch_interval_minutes" data-min="5" data-max="60" data-step="5" data-u=" мин"><div class="lb">Проверять канал раз в<output></output></div></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-auto"><i></i><span>Запускать вместе с Windows<small>свёрнутой, чтобы следить за стримами</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-mute"><i></i><span>Тишина на мате<small>слово глушится, в субтитрах — звёздочки</small></span></label></div>
+        <div class="field"><label class="tog"><input type="checkbox" id="s-pauses"><i></i><span>Вырезать паузы<small>смех и звуки событий остаются</small></span></label></div>
+        <div class="field" data-r="max_pause" data-min="0.3" data-max="1.5" data-step="0.1" data-u=" сек"><div class="lb"><div>Максимальная пауза <span>· длиннее — вырезается</span></div><output></output></div></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-notify"><i></i><span>Уведомление Windows, когда готово</span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-clips"><i></i><span>Учитывать клипы зрителей<small>если указаны ключи Twitch выше</small></span></label></div>
         <div class="field" data-r="project_keep_days" data-min="1" data-max="60" data-step="1" data-u=" дн"><div class="lb"><div>Хранить исходники для редактора <span>· потом удаляются, ролики остаются</span></div><output></output></div></div>
@@ -567,7 +570,7 @@ async function loadBgs(){
 function fillSettings(){
   const s = state.settings;
   $('#s-channel').value = s.channel || ''; $('#s-key').value = s.anthropic_api_key || ''; $('#s-upper').checked = !!s.subtitle_uppercase;
-  $('#s-mute').checked = s.mute_swears !== false; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
+  $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
   $$('[data-r]').forEach(f => {
     let r = f.querySelector('input'); const k = f.dataset.r;
@@ -580,7 +583,7 @@ $$('#s-pos button').forEach(b => b.onclick = () => $$('#s-pos button').forEach(x
 $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.target.checked); e.target.checked = on; toast(on ? 'Будет запускаться вместе с Windows' : 'Автозапуск выключен', 'info'); };
 $('#saveBtn').onclick = async () => {
   const d = {channel: $('#s-channel').value, anthropic_api_key: $('#s-key').value, subtitle_uppercase: $('#s-upper').checked,
-             mute_swears: $('#s-mute').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
+             mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle'};
   $$('[data-r]').forEach(f => d[f.dataset.r] = parseFloat(f.querySelector('input').value));
   const r = await api().save_settings(d); state.settings = r.settings; $('#chan').textContent = r.channel; $('#ava').textContent = (r.channel||'?')[0].toUpperCase(); fillSettings(); toast('Сохранено', 'ok');
@@ -650,6 +653,9 @@ $('#edSrc').ontimeupdate = () => {
 function stopPreview(){ const v = $('#edSrc'); v.pause(); v.muted = true; ED.playing = false; $('#edPlay span').textContent = 'Смотреть обрезку'; $('#edPlay use').setAttribute('href', '#i-play'); }
 $('#edPlay').onclick = () => { const v = $('#edSrc'); if (ED.playing) return stopPreview();
   ED.playing = true; v.currentTime = ED.start; v.muted = false; v.play(); $('#edPlay span').textContent = 'Стоп'; $('#edPlay use').setAttribute('href', '#i-stop'); };
+$('#edPauses').onclick = async () => { if (!ED.d) return; const before = keptLen();
+  const auto = await api().editor_pauses(ED.d.clip, ED.start, ED.end); ED.cuts = auto; renderTl(); renderWords();
+  toast(auto.length ? `Пауз вырезано: ${auto.length}, ролик короче на ${Math.max(0, before - keptLen()).toFixed(1)} сек` : 'Длинных пауз нет', 'info'); };
 $('#edCut').onclick = () => { if (!ED.d) return; let t = $('#edSrc').currentTime; if (t < ED.start || t > ED.end - 0.5) t = (ED.start + ED.end) / 2;
   ED.cuts.push([t, Math.min(ED.end, t + 1.5)]); renderTl(); renderWords(); toast('Добавил вырез — подвинь его края на полосе', 'info'); };
 function inCut(t){ return ED.cuts.some(([a, b]) => t >= a && t < b); }

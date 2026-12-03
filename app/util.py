@@ -65,6 +65,8 @@ DEFAULTS = {
     "tiktok_per_day": 3,
     "tiktok_gap_hours": 2,
     "target_mb": 12,
+    "cut_pauses": True,
+    "max_pause": 0.5,
 }
 
 
