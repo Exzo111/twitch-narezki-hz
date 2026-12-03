@@ -64,18 +64,23 @@ if exist "%WINDIR%\Fonts\ariblk.ttf" copy /y "%WINDIR%\Fonts\ariblk.ttf" fonts\ 
 echo [5/6] Папки готовы.
 
 rem ---------- 6. StreamClipper.exe и ярлык ----------
-echo [6/6] Собираю StreamClipper.exe...
-".venv\Scripts\python.exe" -m pip install -q pyinstaller >nul
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --onefile --noconsole --name StreamClipper --icon "%~dp0app\icon.ico" --distpath "%~dp0." --workpath "%~dp0temp\build" --specpath "%~dp0temp\build" "%~dp0app\launcher.py" >nul 2>nul
+echo [6/6] Собираю StreamClipper.exe с логотипом...
+set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if exist "StreamClipper.exe" del /f /q "StreamClipper.exe" >nul 2>nul
+if exist "%CSC%" "%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /win32icon:"%~dp0app\icon.ico" /r:System.Windows.Forms.dll /out:"%~dp0StreamClipper.exe" "%~dp0app\launcher.cs" >nul
 if exist "StreamClipper.exe" (
     set "TARGET=%~dp0StreamClipper.exe"
     set "ARGS="
+    set "ICO=%~dp0StreamClipper.exe,0"
 ) else (
     echo exe не собрался - сделаю обычный ярлык.
     set "TARGET=%~dp0.venv\Scripts\pythonw.exe"
     set "ARGS="%~dp0app\gui.py""
+    set "ICO=%~dp0app\icon.ico,0"
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\StreamClipper.lnk'); $s.TargetPath=$env:TARGET; $s.Arguments=$env:ARGS; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0app\icon.ico'; $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\StreamClipper.lnk'); $s.TargetPath=$env:TARGET; $s.Arguments=$env:ARGS; $s.WorkingDirectory='%~dp0'; $s.IconLocation=$env:ICO; $s.Save()"
+ie4uinit.exe -show >nul 2>nul
 echo [6/6] Ярлык StreamClipper на рабочем столе готов.
 
 echo.

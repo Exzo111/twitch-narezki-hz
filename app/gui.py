@@ -1,44 +1,30 @@
-"""StreamClipper — окно программы."""
+"""StreamClipper — окно программы (интерфейс на HTML в стиле Muse, движок pywebview)."""
+import base64
 import glob
 import hashlib
+import json
 import os
-import queue
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import traceback
-from tkinter import filedialog, messagebox
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import customtkinter as ctk  # noqa: E402
-from PIL import Image  # noqa: E402
-
-import updater  # noqa: E402
 from util import (APP_DIR, BACKGROUNDS, CANCEL, NO_WINDOW, OUTPUT, ROOT, WORK, Cancelled,  # noqa: E402
                   add_log_hook, add_progress_hook, app_version, ensure_dirs, ffmpeg_bin, load_config,
                   log, probe_duration, save_config)
 
-try:
-    from tkinterdnd2 import DND_FILES, TkinterDnD
-    HAS_DND = True
-except Exception:
-    HAS_DND = False
-
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 THUMBS = os.path.join(WORK, "thumbs")
+UI = os.path.join(APP_DIR, "ui", "index.html")
+ICON = os.path.join(APP_DIR, "icon.ico")
 
-ACCENT = "#7F77DD"
-ACCENT_HOVER = "#6A62C9"
-CARD = ("#FFFFFF", "#2D2D2D")
-CARD2 = ("#F3F3F3", "#1F1F1F")
-MUTED = ("#6B6B6B", "#9A9A9A")
-OK = ("#2F8F4E", "#5DCA8A")
-
-ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
+                "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
+                "subtitle_position", "anthropic_api_key", "watch_interval_minutes"]
 
 
 def open_path(p):
@@ -48,15 +34,8 @@ def open_path(p):
         subprocess.Popen(["xdg-open", p])
 
 
-def show_in_folder(p):
-    if os.name == "nt":
-        subprocess.Popen(["explorer", "/select,", os.path.normpath(p)])
-    else:
-        open_path(os.path.dirname(p))
-
-
-def thumb(video, width=150, at=1.5):
-    """Картинка-превью видео (кэшируется)."""
+def thumb_data(video, width=240, at=1.5):
+    """Превью видео как data:URI (кэш в temp/thumbs)."""
     os.makedirs(THUMBS, exist_ok=True)
     try:
         st = os.stat(video)
@@ -67,237 +46,90 @@ def thumb(video, width=150, at=1.5):
     if not os.path.exists(out):
         try:
             subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-ss", str(at), "-i", video, "-frames:v", "1",
-                            "-vf", f"scale={width}:-2", out], creationflags=NO_WINDOW, timeout=30)
+                            "-vf", f"scale={width}:-2", "-q:v", "4", out], creationflags=NO_WINDOW, timeout=30)
         except Exception:
             return None
-    return out if os.path.exists(out) else None
+    if not os.path.exists(out):
+        return None
+    with open(out, "rb") as f:
+        return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
 
 
-def fmt_dur(s):
-    s = int(s)
-    return f"{s // 60}:{s % 60:02d}"
+_DUR = {}
 
 
-BaseTk = ctk.CTk
-
-
-class App(BaseTk):
-    def __init__(self):
-        super().__init__()
-        if HAS_DND:
-            try:
-                self.TkdndVersion = TkinterDnD._require(self)
-            except Exception:
-                pass
-        ensure_dirs()
-        self.cfg = load_config()
-        self.q = queue.Queue()
-        self.job = None
-        self.images = []
-        self.last_watch_check = 0
-        self.title(f"StreamClipper {app_version()}")
-        self.geometry("1100x760")
-        self.minsize(960, 640)
-        ico = os.path.join(APP_DIR, "icon.ico")
-        if os.name == "nt" and os.path.exists(ico):
-            try:
-                self.iconbitmap(ico)
-            except Exception:
-                pass
-        elif os.path.exists(os.path.join(APP_DIR, "logo.png")):
-            try:
-                from PIL import ImageTk
-                self._icon = ImageTk.PhotoImage(Image.open(os.path.join(APP_DIR, "logo.png")))
-                self.iconphoto(True, self._icon)
-            except Exception:
-                pass
-
-        add_log_hook(lambda line: self.q.put(("log", line)))
-        add_progress_hook(lambda f, st, t: self.q.put(("progress", (f, st, t))))
-
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-        self._sidebar()
-        self.pages = {
-            "cut": self._page_cut(),
-            "bg": self._page_bg(),
-            "clips": self._page_clips(),
-            "settings": self._page_settings(),
-        }
-        self.show("cut")
-        self.after(100, self._poll)
-        threading.Thread(target=self._check_update, daemon=True).start()
-        threading.Thread(target=self._status_loop, daemon=True).start()
-        if "--minimized" in sys.argv:
-            self.after(500, self.iconify)
-
-    # ---------------- каркас ----------------
-    def _sidebar(self):
-        sb = ctk.CTkFrame(self, width=190, corner_radius=0)
-        sb.grid(row=0, column=0, sticky="nsw")
-        sb.grid_propagate(False)
-        logo = None
-        lp = os.path.join(APP_DIR, "logo.png")
-        if os.path.exists(lp):
-            im = Image.open(lp)
-            logo = ctk.CTkImage(light_image=im, dark_image=im, size=(32, 32))
-            self.images.append(logo)
-        ctk.CTkLabel(sb, text="  StreamClipper", image=logo, compound="left",
-                     font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=14, pady=(18, 16))
-        self.nav = {}
-        for key, text in (("cut", "▶   Нарезка"), ("bg", "🖼   Фоны"), ("clips", "🎬   Ролики"),
-                          ("settings", "⚙   Настройки")):
-            b = ctk.CTkButton(sb, text=text, anchor="w", height=38, corner_radius=8, fg_color="transparent",
-                              text_color=("gray10", "gray90"), hover_color=("gray80", "gray25"),
-                              font=ctk.CTkFont(size=14), command=lambda k=key: self.show(k))
-            b.pack(fill="x", padx=10, pady=2)
-            self.nav[key] = b
-        self.update_box = ctk.CTkFrame(sb, fg_color=("#E6F1FB", "#1B2A3A"), corner_radius=10)
-        self.update_lbl = ctk.CTkLabel(self.update_box, text="", wraplength=150, justify="left",
-                                       text_color=("#0C447C", "#B5D4F4"))
-        self.update_lbl.pack(padx=10, pady=(10, 4), anchor="w")
-        self.update_btn = ctk.CTkButton(self.update_box, text="Обновить", height=30, command=self._do_update)
-        self.update_btn.pack(padx=10, pady=(0, 10), fill="x")
-        ctk.CTkLabel(sb, text=f"версия {app_version()}", text_color=MUTED).pack(side="bottom", pady=10)
-
-    def show(self, key):
-        for k, p in self.pages.items():
-            p.grid_forget()
-            self.nav[k].configure(fg_color="transparent")
-        self.pages[key].grid(row=0, column=1, sticky="nsew", padx=18, pady=18)
-        self.nav[key].configure(fg_color=("gray78", "gray22"))
-        if key == "clips":
-            self._refresh_clips()
-        if key == "bg":
-            self._refresh_bg()
-
-    def card(self, parent, **kw):
-        return ctk.CTkFrame(parent, fg_color=CARD, corner_radius=12, **kw)
-
-    # ---------------- Нарезка ----------------
-    def _page_cut(self):
-        pg = ctk.CTkFrame(self, fg_color="transparent")
-        pg.grid_columnconfigure(0, weight=1)
-
-        head = self.card(pg)
-        head.grid(row=0, column=0, sticky="ew")
-        head.grid_columnconfigure(1, weight=1)
-        self.avatar = ctk.CTkLabel(head, text=self.cfg["channel"][:1].upper(), width=46, height=46,
-                                   corner_radius=23, fg_color=("#CECBF6", "#3C3489"),
-                                   font=ctk.CTkFont(size=18, weight="bold"))
-        self.avatar.grid(row=0, column=0, rowspan=2, padx=14, pady=14)
-        self.chan_lbl = ctk.CTkLabel(head, text=self.cfg["channel"], font=ctk.CTkFont(size=16, weight="bold"))
-        self.chan_lbl.grid(row=0, column=1, sticky="sw")
-        self.status_lbl = ctk.CTkLabel(head, text="проверяю статус…", text_color=MUTED)
-        self.status_lbl.grid(row=1, column=1, sticky="nw")
-        self.watch_var = ctk.BooleanVar(value=bool(self.cfg.get("watch_enabled")))
-        ctk.CTkSwitch(head, text="Следить за стримами и резать сам", variable=self.watch_var,
-                      command=self._toggle_watch, progress_color=ACCENT).grid(row=0, column=2, rowspan=2, padx=16)
-
-        row = ctk.CTkFrame(pg, fg_color="transparent")
-        row.grid(row=1, column=0, sticky="ew", pady=14)
-        row.grid_columnconfigure(0, weight=1)
-        self.url_entry = ctk.CTkEntry(row, height=42, placeholder_text="Ссылка на стрим (пусто = последний стрим)")
-        self.url_entry.grid(row=0, column=0, sticky="ew", padx=(0, 10))
-        self.go_btn = ctk.CTkButton(row, text="Нарезать", height=42, width=150, fg_color=ACCENT,
-                                    hover_color=ACCENT_HOVER, font=ctk.CTkFont(size=15, weight="bold"),
-                                    command=self._start_or_cancel)
-        self.go_btn.grid(row=0, column=1)
-
-        pc = self.card(pg)
-        pc.grid(row=2, column=0, sticky="ew")
-        pc.grid_columnconfigure(0, weight=1)
-        self.stage_lbl = ctk.CTkLabel(pc, text="Готов к работе", font=ctk.CTkFont(size=14, weight="bold"))
-        self.stage_lbl.grid(row=0, column=0, sticky="w", padx=16, pady=(14, 6))
-        self.eta_lbl = ctk.CTkLabel(pc, text="", text_color=MUTED)
-        self.eta_lbl.grid(row=0, column=1, sticky="e", padx=16, pady=(14, 6))
-        self.pbar = ctk.CTkProgressBar(pc, height=10, progress_color=ACCENT)
-        self.pbar.set(0)
-        self.pbar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16)
-        steps = ctk.CTkFrame(pc, fg_color="transparent")
-        steps.grid(row=2, column=0, columnspan=2, sticky="w", padx=12, pady=(8, 4))
-        self.step_lbls = {}
-        for key, text in (("audio", "Звук"), ("chat", "Чат"), ("moments", "Моменты"),
-                          ("transcribe", "Субтитры"), ("render", "Монтаж")):
-            l = ctk.CTkLabel(steps, text="○ " + text, text_color=MUTED)
-            l.pack(side="left", padx=6)
-            self.step_lbls[key] = (l, text)
-        self.logbox = ctk.CTkTextbox(pc, height=130, font=ctk.CTkFont(family="Consolas", size=12),
-                                     fg_color=CARD2)
-        self.logbox.grid(row=3, column=0, columnspan=2, sticky="ew", padx=16, pady=(6, 16))
-        self.logbox.configure(state="disabled")
-
-        rh = ctk.CTkFrame(pg, fg_color="transparent")
-        rh.grid(row=3, column=0, sticky="ew", pady=(16, 6))
-        ctk.CTkLabel(rh, text="Последние ролики", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
-        ctk.CTkButton(rh, text="Открыть папку", width=120, height=28, fg_color="transparent", border_width=1,
-                      command=lambda: open_path(OUTPUT)).pack(side="right")
-        self.recent = ctk.CTkFrame(pg, fg_color="transparent")
-        self.recent.grid(row=4, column=0, sticky="ew")
-        self._fill_recent()
-        return pg
-
-    def _clip_tile(self, parent, path, w=120):
-        f = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=10)
-        t = thumb(path, w * 2)
-        if t:
-            im = Image.open(t)
-            h = int(w * im.height / im.width)
-            img = ctk.CTkImage(light_image=im, dark_image=im, size=(w, h))
-            self.images.append(img)
-            b = ctk.CTkButton(f, image=img, text="", width=w, height=h, fg_color="transparent",
-                              hover_color=("gray85", "gray30"), command=lambda: open_path(path))
-        else:
-            b = ctk.CTkButton(f, text="▶", width=w, height=int(w * 16 / 9), command=lambda: open_path(path))
-        b.pack(padx=4, pady=(4, 0))
+def duration(p):
+    try:
+        k = (p, os.path.getmtime(p))
+    except OSError:
+        return 0
+    if k not in _DUR:
         try:
-            d = fmt_dur(probe_duration(path))
+            _DUR[k] = probe_duration(p)
         except Exception:
-            d = ""
-        ctk.CTkLabel(f, text=f"{os.path.splitext(os.path.basename(path))[0]} · {d}",
-                     font=ctk.CTkFont(size=12)).pack(pady=(2, 6))
-        return f
+            _DUR[k] = 0
+    return _DUR[k]
 
-    def _all_clips(self):
-        clips = glob.glob(os.path.join(OUTPUT, "*", "*.mp4"))
-        clips.sort(key=os.path.getmtime, reverse=True)
-        return clips
 
-    def _fill_recent(self):
-        for w in self.recent.winfo_children():
-            w.destroy()
-        clips = self._all_clips()[:6]
-        if not clips:
-            ctk.CTkLabel(self.recent, text="Тут появятся готовые ролики", text_color=MUTED).pack(anchor="w")
-            return
-        for p in clips:
-            self._clip_tile(self.recent, p, 110).pack(side="left", padx=(0, 10))
+class Api:
+    """Методы, которые вызывает интерфейс (window.pywebview.api.*)."""
 
-    def _toggle_watch(self):
-        self.cfg["watch_enabled"] = bool(self.watch_var.get())
-        save_config({"watch_enabled": self.cfg["watch_enabled"]})
-        log("Слежка за стримами " + ("включена" if self.cfg["watch_enabled"] else "выключена"))
+    def __init__(self):
+        self.window = None
+        self.job = None
+        self.cfg = load_config()
         self.last_watch_check = 0
+        self.live = None
 
-    def _start_or_cancel(self):
-        if self.job and self.job.is_alive():
-            CANCEL.set()
-            self.stage_lbl.configure(text="Останавливаю…")
+    # ---------- связь с окном ----------
+    def _js(self, fn, *args):
+        if not self.window:
             return
-        self.start_job(self.url_entry.get().strip() or None)
+        try:
+            self.window.evaluate_js(f"window.app && app.{fn}({', '.join(json.dumps(a, ensure_ascii=False) for a in args)})")
+        except Exception:
+            pass
 
-    def start_job(self, url):
+    # ---------- общее ----------
+    def init(self):
+        self.cfg = load_config()
+        return {
+            "version": app_version(),
+            "channel": self.cfg["channel"],
+            "watch": bool(self.cfg.get("watch_enabled")),
+            "autostart": self._autostart_on(),
+            "settings": {k: self.cfg.get(k) for k in SETTING_KEYS},
+            "background": self.cfg.get("background", "mix"),
+            "animations": self.cfg.get("animations", []),
+            "busy": bool(self.job and self.job.is_alive()),
+            "live": self.live,
+        }
+
+    def open(self, path):
+        open_path(path)
+
+    def reveal(self, path):
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        else:
+            open_path(os.path.dirname(path))
+
+    def open_dir(self, which):
+        open_path({"out": OUTPUT, "bg": BACKGROUNDS}.get(which, ROOT))
+
+    # ---------- нарезка ----------
+    def start(self, url=None):
         if self.job and self.job.is_alive():
-            return
+            return False
         CANCEL.clear()
         self.cfg = load_config()
-        self.pbar.set(0)
-        for l, text in self.step_lbls.values():
-            l.configure(text="○ " + text, text_color=MUTED)
-        self.go_btn.configure(text="Отмена", fg_color=("#A32D2D", "#A32D2D"), hover_color="#791F1F")
-        self.started = time.time()
-        self.job = threading.Thread(target=self._job, args=(url,), daemon=True)
+        self.job = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
         self.job.start()
+        return True
+
+    def cancel(self):
+        CANCEL.set()
+        return True
 
     def _job(self, url):
         import main
@@ -326,99 +158,39 @@ class App(BaseTk):
             log(traceback.format_exc()[-1500:])
             log("Скопируй текст ошибки и пришли Claude.")
         finally:
-            self.q.put(("done", ok))
+            self._js("onDone", ok, CANCEL.is_set())
 
-    # ---------------- Фоны ----------------
-    def _page_bg(self):
-        pg = ctk.CTkFrame(self, fg_color="transparent")
-        pg.grid_columnconfigure(0, weight=1)
-        pg.grid_rowconfigure(3, weight=1)
+    def set_watch(self, on):
+        self.cfg["watch_enabled"] = bool(on)
+        save_config({"watch_enabled": bool(on)})
+        self.last_watch_check = 0
+        log("Слежка за стримами " + ("включена" if on else "выключена"))
+        return True
 
-        top = self.card(pg)
-        top.grid(row=0, column=0, sticky="ew")
-        ctk.CTkLabel(top, text="Что ставить в нижнюю половину", font=ctk.CTkFont(size=14, weight="bold")).grid(
-            row=0, column=0, sticky="w", padx=16, pady=(14, 6), columnspan=4)
-        modes = {"mix": "Анимации + мои фоны", "generated": "Только анимации", "folder": "Только мои фоны"}
-        self.mode_names = modes
-        self.mode_seg = ctk.CTkSegmentedButton(top, values=list(modes.values()), command=self._save_bg_opts,
-                                               selected_color=ACCENT, selected_hover_color=ACCENT_HOVER)
-        self.mode_seg.set(modes.get(self.cfg.get("background", "mix"), modes["mix"]))
-        self.mode_seg.grid(row=1, column=0, columnspan=4, sticky="w", padx=16)
-        self.anim_vars = {}
-        for i, (k, t) in enumerate((("rings", "Шарик в кольцах"), ("strings", "Нитки"),
-                                    ("multiply", "Размножение шариков"))):
-            v = ctk.BooleanVar(value=k in self.cfg.get("animations", []))
-            ctk.CTkCheckBox(top, text=t, variable=v, command=self._save_bg_opts, fg_color=ACCENT).grid(
-                row=2, column=i, sticky="w", padx=16, pady=(10, 14))
-            self.anim_vars[k] = v
+    # ---------- ролики ----------
+    def recent(self, n=8):
+        clips = glob.glob(os.path.join(OUTPUT, "*", "*.mp4"))
+        clips.sort(key=os.path.getmtime, reverse=True)
+        return [self._clip(p) for p in clips[:n]]
 
-        self.drop = ctk.CTkFrame(pg, height=110, corner_radius=12, border_width=2,
-                                 border_color=("gray70", "gray35"), fg_color=CARD2)
-        self.drop.grid(row=1, column=0, sticky="ew", pady=14)
-        self.drop.grid_propagate(False)
-        self.drop.grid_columnconfigure(0, weight=1)
-        self.drop.grid_rowconfigure(0, weight=1)
-        txt = "⬆  Перетащи сюда ASMR-видео (ковры, мыло, паркур…)\nили нажми, чтобы выбрать файлы" if HAS_DND \
-            else "⬆  Нажми, чтобы выбрать ASMR-видео (ковры, мыло, паркур…)"
-        self.drop_lbl = ctk.CTkLabel(self.drop, text=txt, text_color=MUTED, font=ctk.CTkFont(size=14))
-        self.drop_lbl.grid(row=0, column=0)
-        def walk(w):
-            yield w
-            for ch in w.winfo_children():
-                yield from walk(ch)
-        for w in walk(self.drop):
-            w.bind("<Button-1>", lambda e: self._pick_bg())
-            if HAS_DND:
-                try:
-                    w.drop_target_register(DND_FILES)
-                    w.dnd_bind("<<Drop>>", self._on_drop)
-                except Exception:
-                    pass
+    def _clip(self, p):
+        return {"path": p, "name": os.path.splitext(os.path.basename(p))[0], "dur": duration(p),
+                "thumb": thumb_data(p, 240)}
 
-        hdr = ctk.CTkFrame(pg, fg_color="transparent")
-        hdr.grid(row=2, column=0, sticky="ew")
-        self.bg_count = ctk.CTkLabel(hdr, text="", font=ctk.CTkFont(size=15, weight="bold"))
-        self.bg_count.pack(side="left")
-        ctk.CTkButton(hdr, text="Открыть папку", width=120, height=28, fg_color="transparent", border_width=1,
-                      command=lambda: open_path(BACKGROUNDS)).pack(side="right")
-        self.bg_list = ctk.CTkScrollableFrame(pg, fg_color="transparent")
-        self.bg_list.grid(row=3, column=0, sticky="nsew", pady=(8, 0))
-        self.bg_list.grid_columnconfigure((0, 1, 2, 3), weight=1)
-        return pg
+    def list_clips(self):
+        dirs = [d for d in glob.glob(os.path.join(OUTPUT, "*")) if os.path.isdir(d)]
+        dirs.sort(key=os.path.getmtime, reverse=True)
+        out = []
+        for d in dirs[:20]:
+            z = d + ".zip"
+            out.append({
+                "name": os.path.basename(d), "path": d, "zip": z if os.path.exists(z) else None,
+                "date": time.strftime("%d.%m.%Y, %H:%M", time.localtime(os.path.getmtime(d))),
+                "clips": [self._clip(p) for p in sorted(glob.glob(os.path.join(d, "*.mp4")))],
+            })
+        return out
 
-    def _save_bg_opts(self, *_):
-        inv = {v: k for k, v in self.mode_names.items()}
-        self.cfg["background"] = inv.get(self.mode_seg.get(), "mix")
-        self.cfg["animations"] = [k for k, v in self.anim_vars.items() if v.get()]
-        save_config({"background": self.cfg["background"], "animations": self.cfg["animations"]})
-
-    def _pick_bg(self):
-        files = filedialog.askopenfilenames(title="Выбери видео для фона",
-                                            filetypes=[("Видео", " ".join("*" + e for e in VIDEO_EXT))])
-        if files:
-            self._add_bgs(list(files))
-
-    def _on_drop(self, event):
-        files = [f for f in self.tk.splitlist(event.data) if f.lower().endswith(VIDEO_EXT)]
-        if files:
-            self._add_bgs(files)
-        else:
-            messagebox.showinfo("StreamClipper", "Нужны видеофайлы (mp4, mov, mkv, webm…)")
-
-    def _add_bgs(self, files):
-        self.drop_lbl.configure(text=f"Копирую {len(files)} файл(ов)…")
-
-        def work():
-            for f in files:
-                dst = os.path.join(BACKGROUNDS, os.path.basename(f))
-                if os.path.abspath(f) != os.path.abspath(dst):
-                    try:
-                        shutil.copy2(f, dst)
-                    except Exception as e:
-                        log(f"Не скопировал {f}: {e}")
-            self.q.put(("bg_added", len(files)))
-        threading.Thread(target=work, daemon=True).start()
-
+    # ---------- фоны ----------
     def _bg_files(self):
         out = []
         for e in VIDEO_EXT:
@@ -426,197 +198,95 @@ class App(BaseTk):
             out += glob.glob(os.path.join(BACKGROUNDS, "**", "*" + e.upper()), recursive=True)
         return sorted(set(out), key=lambda p: os.path.basename(p).lower())
 
-    def _refresh_bg(self):
-        for w in self.bg_list.winfo_children():
-            w.destroy()
-        files = self._bg_files()
-        self.bg_count.configure(text=f"Мои фоны · {len(files)}")
+    def list_bgs(self):
+        res = []
+        for f in self._bg_files():
+            try:
+                size = os.path.getsize(f) / 1e6
+            except OSError:
+                size = 0
+            res.append({"path": f, "name": os.path.basename(f), "dur": duration(f), "mb": round(size),
+                        "thumb": thumb_data(f, 360, 3)})
+        return res
+
+    def add_bg_dialog(self):
+        import webview
+        try:
+            ft = ("Видео (*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v)", "Все файлы (*.*)")
+            dlg = getattr(webview, "FileDialog", None)
+            kind = dlg.OPEN if dlg else webview.OPEN_DIALOG
+            files = self.window.create_file_dialog(kind, allow_multiple=True, file_types=ft)
+        except Exception as e:
+            log(f"Окно выбора файлов: {e}")
+            files = None
+        if files:
+            self.add_bgs(list(files))
+        return bool(files)
+
+    def add_bgs(self, files):
+        files = [f for f in files if f and f.lower().endswith(VIDEO_EXT)]
         if not files:
-            ctk.CTkLabel(self.bg_list, text="Пока пусто. Добавь видео — их будет видно тут.",
-                         text_color=MUTED).grid(row=0, column=0, sticky="w")
-            return
-        for i, f in enumerate(files):
-            c = self.card(self.bg_list)
-            c.grid(row=i // 4, column=i % 4, padx=6, pady=6, sticky="nsew")
-            t = thumb(f, 400, 3)
-            if t:
-                im = Image.open(t)
-                w = 190
-                img = ctk.CTkImage(light_image=im, dark_image=im, size=(w, min(140, int(w * im.height / im.width))))
-                self.images.append(img)
-                ctk.CTkButton(c, image=img, text="", fg_color="transparent", hover_color=("gray85", "gray30"),
-                              command=lambda p=f: open_path(p)).pack(padx=6, pady=(6, 2))
-            name = os.path.basename(f)
-            ctk.CTkLabel(c, text=name if len(name) < 26 else name[:23] + "…").pack(anchor="w", padx=10)
-            bottom = ctk.CTkFrame(c, fg_color="transparent")
-            bottom.pack(fill="x", padx=10, pady=(0, 8))
-            try:
-                info = f"{fmt_dur(probe_duration(f))} · {os.path.getsize(f) / 1e6:.0f} МБ"
-            except Exception:
-                info = ""
-            ctk.CTkLabel(bottom, text=info, text_color=MUTED, font=ctk.CTkFont(size=12)).pack(side="left")
-            ctk.CTkButton(bottom, text="Удалить", width=70, height=24, fg_color="transparent", border_width=1,
-                          text_color=("#A32D2D", "#F09595"), command=lambda p=f: self._del_bg(p)).pack(side="right")
+            self._js("toast", "Нужны видеофайлы: mp4, mov, mkv, webm…", "warn")
+            return 0
+        self._js("toast", f"Копирую {len(files)} видео…", "info")
 
-    def _del_bg(self, p):
-        if messagebox.askyesno("Удалить фон", f"Удалить {os.path.basename(p)} из папки фонов?\n"
-                                              "(Это копия, исходный файл не тронется.)"):
+        def work():
+            n = 0
+            for f in files:
+                dst = os.path.join(BACKGROUNDS, os.path.basename(f))
+                try:
+                    if os.path.abspath(f) != os.path.abspath(dst):
+                        shutil.copy2(f, dst)
+                    n += 1
+                except Exception as e:
+                    log(f"Не скопировал {f}: {e}")
+            self._js("onBgAdded", n)
+        threading.Thread(target=work, daemon=True).start()
+        return len(files)
+
+    def delete_bg(self, path):
+        if os.path.dirname(os.path.abspath(path)).startswith(os.path.abspath(BACKGROUNDS)):
             try:
-                os.remove(p)
+                os.remove(path)
+                return True
             except OSError as e:
-                messagebox.showerror("StreamClipper", str(e))
-            self._refresh_bg()
+                log(f"Не удалил: {e}")
+        return False
 
-    # ---------------- Ролики ----------------
-    def _page_clips(self):
-        pg = ctk.CTkFrame(self, fg_color="transparent")
-        pg.grid_columnconfigure(0, weight=1)
-        pg.grid_rowconfigure(1, weight=1)
-        hdr = ctk.CTkFrame(pg, fg_color="transparent")
-        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ctk.CTkLabel(hdr, text="Готовые ролики", font=ctk.CTkFont(size=18, weight="bold")).pack(side="left")
-        ctk.CTkLabel(hdr, text="нажми на ролик, чтобы посмотреть", text_color=MUTED).pack(side="left", padx=12)
-        ctk.CTkButton(hdr, text="Открыть папку", width=120, height=28, fg_color="transparent", border_width=1,
-                      command=lambda: open_path(OUTPUT)).pack(side="right")
-        self.clips_list = ctk.CTkScrollableFrame(pg, fg_color="transparent")
-        self.clips_list.grid(row=1, column=0, sticky="nsew")
-        return pg
+    def bg_options(self, mode, animations):
+        save_config({"background": mode, "animations": list(animations)})
+        self.cfg = load_config()
+        return True
 
-    def _refresh_clips(self):
-        for w in self.clips_list.winfo_children():
-            w.destroy()
-        dirs = [d for d in glob.glob(os.path.join(OUTPUT, "*")) if os.path.isdir(d)]
-        dirs.sort(key=os.path.getmtime, reverse=True)
-        if not dirs:
-            ctk.CTkLabel(self.clips_list, text="Пока роликов нет. Нажми «Нарезать» на первой вкладке.",
-                         text_color=MUTED).pack(anchor="w")
-            return
-        for d in dirs[:15]:
-            c = self.card(self.clips_list)
-            c.pack(fill="x", pady=8)
-            h = ctk.CTkFrame(c, fg_color="transparent")
-            h.pack(fill="x", padx=14, pady=(12, 4))
-            ctk.CTkLabel(h, text=os.path.basename(d), font=ctk.CTkFont(size=14, weight="bold")).pack(side="left")
-            ctk.CTkLabel(h, text=time.strftime("  %d.%m %H:%M", time.localtime(os.path.getmtime(d))),
-                         text_color=MUTED).pack(side="left")
-            z = d + ".zip"
-            if os.path.exists(z):
-                ctk.CTkButton(h, text="Архив .zip", width=100, height=28, fg_color="transparent", border_width=1,
-                              command=lambda p=z: show_in_folder(p)).pack(side="right", padx=(8, 0))
-            ctk.CTkButton(h, text="Папка", width=80, height=28, fg_color="transparent", border_width=1,
-                          command=lambda p=d: open_path(p)).pack(side="right")
-            grid = ctk.CTkFrame(c, fg_color="transparent")
-            grid.pack(fill="x", padx=10, pady=(4, 12))
-            for i, p in enumerate(sorted(glob.glob(os.path.join(d, "*.mp4")))):
-                self._clip_tile(grid, p, 120).grid(row=i // 6, column=i % 6, padx=5, pady=5)
-
-    # ---------------- Настройки ----------------
-    def _page_settings(self):
-        pg = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        pg.grid_columnconfigure(0, weight=1)
-        self.set_vars = {}
-
-        def section(title):
-            c = self.card(pg)
-            c.pack(fill="x", pady=8)
-            c.grid_columnconfigure(1, weight=1)
-            ctk.CTkLabel(c, text=title, font=ctk.CTkFont(size=15, weight="bold")).grid(
-                row=0, column=0, columnspan=3, sticky="w", padx=16, pady=(14, 6))
-            c._row = 1
-            return c
-
-        def slider(c, key, label, lo, hi, step, fmt="{:.0f}"):
-            ctk.CTkLabel(c, text=label).grid(row=c._row, column=0, sticky="w", padx=16, pady=6)
-            v = ctk.DoubleVar(value=float(self.cfg.get(key, lo)))
-            val = ctk.CTkLabel(c, text=fmt.format(v.get()), width=50)
-            s = ctk.CTkSlider(c, from_=lo, to=hi, number_of_steps=int(round((hi - lo) / step)), variable=v,
-                              progress_color=ACCENT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
-                              command=lambda x: val.configure(text=fmt.format(x)))
-            s.grid(row=c._row, column=1, sticky="ew", padx=10)
-            val.grid(row=c._row, column=2, padx=16)
-            self.set_vars[key] = (v, float if step < 1 else int)
-            c._row += 1
-
-        def entry(c, key, label, show=None, ph=""):
-            ctk.CTkLabel(c, text=label).grid(row=c._row, column=0, sticky="w", padx=16, pady=6)
-            e = ctk.CTkEntry(c, show=show, placeholder_text=ph)
-            if self.cfg.get(key):
-                e.insert(0, str(self.cfg.get(key)))
-            e.grid(row=c._row, column=1, columnspan=2, sticky="ew", padx=(10, 16), pady=6)
-            self.set_vars[key] = (e, str)
-            c._row += 1
-
-        def switch(c, key, label):
-            v = ctk.BooleanVar(value=bool(self.cfg.get(key)))
-            ctk.CTkSwitch(c, text=label, variable=v, progress_color=ACCENT).grid(
-                row=c._row, column=0, columnspan=3, sticky="w", padx=16, pady=6)
-            self.set_vars[key] = (v, bool)
-            c._row += 1
-
-        c = section("Канал и ролики")
-        entry(c, "channel", "Канал Twitch")
-        slider(c, "clips_per_stream", "Роликов со стрима", 3, 15, 1)
-        slider(c, "min_clip_seconds", "Мин. длина, сек", 8, 30, 1)
-        slider(c, "max_clip_seconds", "Макс. длина, сек", 20, 90, 1)
-        slider(c, "end_padding_seconds", "Запас в конце, сек", 0, 5, 0.5, "{:.1f}")
-        slider(c, "chat_delay_seconds", "Задержка чата, сек", 2, 15, 1)
-        c._row += 1
-
-        c = section("Картинка")
-        slider(c, "top_height", "Высота стримера (из 1920)", 700, 1200, 10)
-        slider(c, "top_zoom", "Приближение лица", 1.0, 1.8, 0.05, "{:.2f}")
-        slider(c, "subtitle_size", "Размер субтитров", 50, 140, 1)
-        switch(c, "subtitle_uppercase", "Субтитры ЗАГЛАВНЫМИ")
-        ctk.CTkLabel(c, text="Где субтитры").grid(row=c._row, column=0, sticky="w", padx=16, pady=(6, 14))
-        self.pos_names = {"middle": "На стыке", "bottom": "Внизу", "top": "Вверху"}
-        self.pos_seg = ctk.CTkSegmentedButton(c, values=list(self.pos_names.values()), selected_color=ACCENT,
-                                              selected_hover_color=ACCENT_HOVER)
-        self.pos_seg.set(self.pos_names.get(self.cfg.get("subtitle_position", "middle"), "На стыке"))
-        self.pos_seg.grid(row=c._row, column=1, sticky="w", padx=10, pady=(6, 14))
-        c._row += 1
-
-        c = section("Дополнительно")
-        entry(c, "anthropic_api_key", "Ключ Claude API", show="•", ph="необязательно — моменты будет выбирать ИИ")
-        slider(c, "watch_interval_minutes", "Проверять стримы раз в, мин", 5, 60, 5)
-        self.autostart_var = ctk.BooleanVar(value=self._autostart_on())
-        ctk.CTkSwitch(c, text="Запускать вместе с Windows (свёрнутой)", variable=self.autostart_var,
-                      progress_color=ACCENT, command=self._toggle_autostart).grid(
-            row=c._row, column=0, columnspan=3, sticky="w", padx=16, pady=(6, 14))
-        c._row += 1
-
-        bar = ctk.CTkFrame(pg, fg_color="transparent")
-        bar.pack(fill="x", pady=10)
-        ctk.CTkButton(bar, text="Сохранить", height=40, width=160, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      font=ctk.CTkFont(size=14, weight="bold"), command=self._save_settings).pack(side="left")
-        self.saved_lbl = ctk.CTkLabel(bar, text="", text_color=OK)
-        self.saved_lbl.pack(side="left", padx=14)
-        return pg
-
-    def _save_settings(self):
+    # ---------- настройки ----------
+    def save_settings(self, data):
         new = {}
-        for key, (w, typ) in self.set_vars.items():
-            v = w.get()
-            if typ is int:
-                v = int(round(float(v)))
-            elif typ is float:
-                v = round(float(v), 2)
-            elif typ is bool:
-                v = bool(v)
-            else:
-                v = str(v).strip()
-            new[key] = v
-        inv = {v: k for k, v in self.pos_names.items()}
-        new["subtitle_position"] = inv.get(self.pos_seg.get(), "middle")
-        if new["min_clip_seconds"] >= new["max_clip_seconds"]:
-            new["min_clip_seconds"] = max(5, new["max_clip_seconds"] - 5)
+        ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
+                "subtitle_size", "watch_interval_minutes"}
+        floats = {"end_padding_seconds", "top_zoom"}
+        for k in SETTING_KEYS:
+            if k not in data:
+                continue
+            v = data[k]
+            try:
+                if k in ints:
+                    v = int(round(float(v)))
+                elif k in floats:
+                    v = round(float(v), 2)
+                elif k == "subtitle_uppercase":
+                    v = bool(v)
+                else:
+                    v = str(v).strip()
+            except (TypeError, ValueError):
+                continue
+            new[k] = v
         if not new.get("channel"):
-            new["channel"] = self.cfg["channel"]
+            new.pop("channel", None)
+        if new.get("min_clip_seconds", 0) >= new.get("max_clip_seconds", 999):
+            new["min_clip_seconds"] = max(5, new["max_clip_seconds"] - 5)
         save_config(new)
         self.cfg = load_config()
-        self.chan_lbl.configure(text=self.cfg["channel"])
-        self.avatar.configure(text=self.cfg["channel"][:1].upper())
-        self.saved_lbl.configure(text="Сохранено ✓")
-        self.after(2500, lambda: self.saved_lbl.configure(text=""))
+        return self.init()
 
     def _startup_lnk(self):
         return os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
@@ -625,146 +295,147 @@ class App(BaseTk):
     def _autostart_on(self):
         return os.name == "nt" and os.path.exists(self._startup_lnk())
 
-    def _toggle_autostart(self):
+    def set_autostart(self, on):
         if os.name != "nt":
-            return
+            return False
         lnk = self._startup_lnk()
-        if self.autostart_var.get():
+        if on:
             exe = os.path.join(ROOT, "StreamClipper.exe")
             if os.path.exists(exe):
                 target, args = exe, "--minimized"
             else:
-                target = sys.executable
-                args = f'"{os.path.join(APP_DIR, "gui.py")}" --minimized'
+                target, args = sys.executable, f'"{os.path.join(APP_DIR, "gui.py")}" --minimized'
             ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK);"
-                  "$s.TargetPath=$env:TGT;$s.Arguments=$env:ARGS;$s.WorkingDirectory=$env:WD;$s.Save()")
-            env = dict(os.environ, LNK=lnk, TGT=target, ARGS=args, WD=ROOT)
+                  "$s.TargetPath=$env:TGT;$s.Arguments=$env:ARGS;$s.WorkingDirectory=$env:WD;"
+                  "$s.IconLocation=$env:ICO;$s.Save()")
+            env = dict(os.environ, LNK=lnk, TGT=target, ARGS=args, WD=ROOT, ICO=ICON)
             subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=env, creationflags=NO_WINDOW)
         else:
             try:
                 os.remove(lnk)
             except OSError:
                 pass
+        return self._autostart_on()
 
-    # ---------------- фоновые задачи ----------------
-    def _check_update(self):
-        new = updater.check(self.cfg)
-        if new:
-            self.q.put(("update", new))
-
-    def _do_update(self):
+    # ---------- обновления ----------
+    def do_update(self):
         if self.job and self.job.is_alive():
-            messagebox.showinfo("StreamClipper", "Дождись окончания нарезки, потом обнови.")
-            return
-        self.update_btn.configure(text="Обновляю…", state="disabled")
+            self._js("toast", "Дождись окончания нарезки, потом обнови", "warn")
+            return False
 
         def work():
+            import updater
             try:
                 updater.apply(self.cfg)
-                self.q.put(("updated", None))
+                self._js("onUpdated")
             except Exception as e:
-                self.q.put(("update_fail", str(e)))
+                self._js("toast", "Не получилось обновить: " + str(e), "error")
+                self._js("onUpdateFailed")
         threading.Thread(target=work, daemon=True).start()
+        return True
 
-    def _status_loop(self):
+    def restart(self):
+        import updater
+        updater.restart()
+
+    # ---------- фоновые проверки ----------
+    def background_loops(self):
+        import updater
+        if os.name == "nt":
+            exe = os.path.join(ROOT, "StreamClipper.exe")
+            if not updater._is_csharp_exe(exe):
+                updater.rebuild_exe()  # новый exe с логотипом вместо старого
+        new = updater.check(self.cfg)
+        if new:
+            self._js("onUpdate", new)
         import source as src_mod
         while True:
             ch = self.cfg.get("channel", "")
             try:
                 live = src_mod.is_live(ch)
-                self.q.put(("status", "🔴 Сейчас в эфире" if live else "Офлайн"))
-                if (self.cfg.get("watch_enabled") and not live and not (self.job and self.job.is_alive())
-                        and time.time() - self.last_watch_check > 60 * int(self.cfg.get("watch_interval_minutes", 20))):
+                self.live = live
+                self._js("onStatus", live)
+                busy = self.job and self.job.is_alive()
+                every = 60 * int(self.cfg.get("watch_interval_minutes", 20))
+                if self.cfg.get("watch_enabled") and not live and not busy \
+                        and time.time() - self.last_watch_check > every:
                     self.last_watch_check = time.time()
                     import main
                     url = src_mod.latest_vod_url(ch)
                     vid = src_mod.vod_id_from(url) if url else None
                     if vid and vid not in main._state():
                         log(f"Нашёл новый стрим: {url}")
-                        self.q.put(("autostart", url))
+                        self._js("onAutoStart", url)
             except Exception as e:
-                self.q.put(("status", "Не удалось проверить статус"))
+                self._js("onStatus", None)
                 log(f"Проверка канала: {e}")
             time.sleep(120)
 
-    def _poll(self):
+
+def _windows_taskbar_identity():
+    """Чтобы на панели задач была иконка StreamClipper, а не Python."""
+    if os.name == "nt":
         try:
-            while True:
-                kind, data = self.q.get_nowait()
-                if kind == "log":
-                    self.logbox.configure(state="normal")
-                    self.logbox.insert("end", data + "\n")
-                    lines = int(self.logbox.index("end-1c").split(".")[0])
-                    if lines > 400:
-                        self.logbox.delete("1.0", f"{lines - 400}.0")
-                    self.logbox.see("end")
-                    self.logbox.configure(state="disabled")
-                elif kind == "progress":
-                    frac, stage, text = data
-                    if stage == "clip":
-                        self._fill_recent()
-                    else:
-                        self.pbar.set(frac)
-                        if text:
-                            self.stage_lbl.configure(text=text)
-                        order = ["audio", "chat", "moments", "transcribe", "render", "done"]
-                        if stage in order:
-                            idx = order.index(stage)
-                            for k, (l, t) in self.step_lbls.items():
-                                i = order.index(k)
-                                if i < idx:
-                                    l.configure(text="✓ " + t, text_color=OK)
-                                elif i == idx:
-                                    l.configure(text="● " + t, text_color=("gray10", "gray95"))
-                        if 0.03 < frac < 1 and getattr(self, "started", None):
-                            left = (time.time() - self.started) * (1 - frac) / frac
-                            self.eta_lbl.configure(text=f"осталось ≈ {max(1, int(left // 60))} мин")
-                elif kind == "done":
-                    self.go_btn.configure(text="Нарезать", fg_color=ACCENT, hover_color=ACCENT_HOVER)
-                    self.eta_lbl.configure(text="")
-                    if data:
-                        self.stage_lbl.configure(text="Готово! Ролики во вкладке «Ролики»")
-                        self.pbar.set(1)
-                    elif CANCEL.is_set():
-                        self.stage_lbl.configure(text="Остановлено")
-                    else:
-                        self.stage_lbl.configure(text="Не получилось — смотри текст ниже")
-                    self._fill_recent()
-                elif kind == "status":
-                    self.status_lbl.configure(text=data)
-                elif kind == "autostart":
-                    self.start_job(data)
-                elif kind == "bg_added":
-                    self.drop_lbl.configure(text=f"Добавлено: {data}. Можно кидать ещё.")
-                    self._refresh_bg()
-                elif kind == "update":
-                    self.update_lbl.configure(text=f"Есть обновление {data}")
-                    self.update_box.pack(side="bottom", fill="x", padx=10, pady=10)
-                elif kind == "updated":
-                    if messagebox.askyesno("StreamClipper", "Обновление установлено. Перезапустить программу?"):
-                        updater.restart()
-                    self.update_btn.configure(text="Перезапусти программу")
-                elif kind == "update_fail":
-                    self.update_btn.configure(text="Обновить", state="normal")
-                    messagebox.showerror("StreamClipper", "Не получилось обновить:\n" + data)
-        except queue.Empty:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StreamClipper.App")
+        except Exception:
             pass
-        self.after(100, self._poll)
 
 
 def main():
+    ensure_dirs()
+    _windows_taskbar_identity()
     try:
-        App().mainloop()
+        import webview
+        from webview.dom import DOMEventHandler
+    except Exception:
+        log("pywebview не установлен — открываю классическое окно")
+        import gui_classic
+        return gui_classic.main()
+
+    api = Api()
+    window = webview.create_window(f"StreamClipper {app_version()}", url=UI, js_api=api, width=1200, height=800,
+                                   min_size=(1000, 680), background_color="#111113",
+                                   minimized="--minimized" in sys.argv)
+    api.window = window
+    add_log_hook(lambda line: api._js("onLog", line))
+    add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
+
+    def on_drop(e):
+        files = [f.get("pywebviewFullPath") for f in (e.get("dataTransfer") or {}).get("files", [])]
+        api.add_bgs([f for f in files if f])
+
+    started = {"v": False}
+
+    def on_loaded():
+        if started["v"]:
+            return
+        started["v"] = True
+        try:
+            window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
+            window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        except Exception as e:
+            log(f"Перетаскивание файлов недоступно: {e}")
+        threading.Thread(target=api.background_loops, daemon=True).start()
+
+    window.events.loaded += on_loaded
+    try:
+        webview.start(icon=ICON if os.path.exists(ICON) else None, private_mode=False,
+                      storage_path=os.path.join(WORK, "webview"))
+    except TypeError:
+        webview.start()
+
+
+if __name__ == "__main__":
+    try:
+        main()
     except Exception:
         err = traceback.format_exc()
         os.makedirs(WORK, exist_ok=True)
         with open(os.path.join(WORK, "crash.txt"), "w", encoding="utf-8") as f:
             f.write(err)
         try:
-            messagebox.showerror("StreamClipper", "Программа упала. Текст ошибки в temp\\crash.txt\n\n" + err[-800:])
+            import gui_classic
+            gui_classic.main()
         except Exception:
             pass
-
-
-if __name__ == "__main__":
-    main()

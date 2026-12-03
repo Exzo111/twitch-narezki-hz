@@ -8,3 +8,4 @@ nvidia-cudnn-cu12==9.*; sys_platform == "win32"
 customtkinter>=5.2
 tkinterdnd2
 pillow
+pywebview>=6.0

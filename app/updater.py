@@ -62,7 +62,7 @@ def apply(cfg):
             raise RuntimeError("В обновлении нет папки app")
 
         old_req = _read(os.path.join(APP_DIR, "requirements.txt"))
-        old_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.py"))
+        old_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.cs"))
         # заменяем файлы app
         for name in os.listdir(new_app):
             src = os.path.join(new_app, name)
@@ -81,8 +81,9 @@ def apply(cfg):
             log("Обновляю библиотеки…")
             subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q",
                             "-r", os.path.join(APP_DIR, "requirements.txt")], creationflags=NO_WINDOW)
-        new_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.py"))
-        if new_exe_src != old_exe_src and os.name == "nt":
+        new_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.cs"))
+        exe = os.path.join(ROOT, "StreamClipper.exe")
+        if os.name == "nt" and (new_exe_src != old_exe_src or not _is_csharp_exe(exe)):
             rebuild_exe()
         log(f"Обновлено до версии {app_version()}")
         return True
@@ -99,21 +100,61 @@ def _hash(p):
         return ""
 
 
-def rebuild_exe():
-    """Пересобирает StreamClipper.exe (новая иконка/запускалка)."""
-    log("Пересобираю StreamClipper.exe…")
-    py = sys.executable.replace("pythonw.exe", "python.exe")
-    build = os.path.join(ROOT, "temp", "build")
+def _is_csharp_exe(exe):
+    """Старый exe был от PyInstaller — его заменяем на маленький C#-запускатель."""
     try:
-        subprocess.run([py, "-m", "pip", "install", "-q", "pyinstaller"], creationflags=NO_WINDOW)
-        subprocess.run([py, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noconsole", "--name", "StreamClipper",
-                        "--icon", os.path.join(APP_DIR, "icon.ico"), "--distpath", ROOT, "--workpath", build,
-                        "--specpath", build, os.path.join(APP_DIR, "launcher.py")],
-                       creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # обновить кэш иконок, чтобы ярлык сразу сменил картинку
+        return os.path.getsize(exe) < 200_000
+    except OSError:
+        return False
+
+
+def csc_path():
+    win = os.environ.get("WINDIR", r"C:\Windows")
+    for fw in ("Framework64", "Framework"):
+        p = os.path.join(win, "Microsoft.NET", fw, "v4.0.30319", "csc.exe")
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def rebuild_exe():
+    """Собирает StreamClipper.exe из app/launcher.cs встроенным в Windows компилятором C# (с нашей иконкой)."""
+    csc = csc_path()
+    if not csc:
+        log("Компилятор C# не найден — exe не пересобран")
+        return False
+    exe = os.path.join(ROOT, "StreamClipper.exe")
+    tmp = exe + ".new"
+    try:
+        subprocess.run([csc, "/nologo", "/target:winexe", "/codepage:65001", "/optimize+",
+                        "/win32icon:" + os.path.join(APP_DIR, "icon.ico"), "/r:System.Windows.Forms.dll",
+                        "/out:" + tmp, os.path.join(APP_DIR, "launcher.cs")],
+                       creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        if os.path.exists(exe):
+            try:
+                os.replace(tmp, exe)
+            except OSError:
+                os.replace(exe, exe + ".old")
+                os.replace(tmp, exe)
+        else:
+            os.replace(tmp, exe)
+        make_shortcut()
         subprocess.run(["ie4uinit.exe", "-show"], creationflags=NO_WINDOW)
+        log("StreamClipper.exe обновлён")
+        return True
     except Exception as e:
-        log(f"exe не пересобрался ({e}) — иконка обновится после УСТАНОВКА.bat")
+        log(f"exe не пересобрался ({e})")
+        return False
+
+
+def make_shortcut():
+    """Ярлык на рабочем столе с нашей иконкой."""
+    exe = os.path.join(ROOT, "StreamClipper.exe")
+    ps = ("$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
+          "$d+'\\StreamClipper.lnk');$s.TargetPath=$env:TGT;$s.WorkingDirectory=$env:WD;"
+          "$s.IconLocation=$env:TGT+',0';$s.Save()")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=dict(os.environ, TGT=exe, WD=ROOT),
+                   creationflags=NO_WINDOW)
 
 
 def _read(p):
