@@ -665,37 +665,35 @@ def _file_logging():
 
 
 def _job_watchdog(api):
-    """Если нарезка 60 сек не пишет ничего нового — сохранить, где застряла, и показать в логе."""
-    import faulthandler
+    """Если нарезка 3 минуты не пишет ничего нового — показать, на каком шаге она сейчас (и сохранить в temp/hang.txt)."""
+    import traceback as tb
     last_seen = {"n": 0, "t": time.time(), "dumped": False}
     while True:
         time.sleep(5)
-        busy = api._job_thread is not None and api._job_thread.is_alive()
+        th = api._job_thread
+        busy = th is not None and th.is_alive()
         n = len(_LOG_COUNT)
-        if not busy:
+        if not busy or n != last_seen["n"]:
             last_seen.update(n=n, t=time.time(), dumped=False)
             continue
-        if n != last_seen["n"]:
-            last_seen.update(n=n, t=time.time(), dumped=False)
-            continue
-        if time.time() - last_seen["t"] > 60 and not last_seen["dumped"]:
+        idle = time.time() - last_seen["t"]
+        if idle > STUCK_SEC and not last_seen["dumped"]:
             last_seen["dumped"] = True
-            path = os.path.join(WORK, "hang.txt")
-            with open(path, "w", encoding="utf-8") as h:
-                h.write(f"Нарезка стоит без движения {int(time.time() - last_seen['t'])} сек. Версия {app_version()}\n\n")
-                h.flush()
-                faulthandler.dump_traceback(file=h, all_threads=True)
-            try:
-                with open(path, encoding="utf-8") as h:
-                    txt = h.read()
-                lines = [ln.strip() for ln in txt.splitlines() if 'File "' in ln and "app" in ln][-4:]
-            except Exception:
-                lines = []
-            log("⚠ Нарезка минуту стоит на месте. Где застряла: " + (" | ".join(lines) or "см. temp\\hang.txt")
-                + " — пришли Claude файл temp\\hang.txt")
+            frame = sys._current_frames().get(th.ident)
+            if frame is None:
+                continue
+            stack = tb.extract_stack(frame)
+            ours = [f for f in stack if os.path.dirname(os.path.abspath(f.filename)) == APP_DIR]
+            where = " → ".join(f"{os.path.basename(f.filename)}:{f.name}" for f in ours[-4:]) or "внутри библиотеки"
+            lib = os.path.basename(stack[-1].filename) if stack else "?"
+            with open(os.path.join(WORK, "hang.txt"), "w", encoding="utf-8") as h:
+                h.write(f"Нарезка {int(idle)} сек без новостей. Версия {app_version()}\n\n" + "".join(tb.format_list(stack)))
+            log(f"⏳ Нарезка уже {int(idle // 60)} мин на одном шаге: {where} (сейчас в {lib}). "
+                "Если так и не сдвинется — пришли Claude файл temp\\hang.txt")
 
 
 _LOG_COUNT = []
+STUCK_SEC = 180
 
 
 def _watchdog(api, logf):
