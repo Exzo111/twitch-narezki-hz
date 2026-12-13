@@ -51,6 +51,35 @@ def next_output_dir(channel):
     return d
 
 
+def pick_hook(src, src_start, peak, start, end, length, cuts):
+    """Самый громкий кусок рядом с пиком (смех, крик, панчлайн) — им ролик начнётся, как тизером."""
+    import numpy as np
+
+    import pauses
+    if peak is None or peak - start < 4 or end - start < 10:
+        return None
+    db = pauses._loudness(src)
+    if not len(db):
+        return None
+    hop = pauses.HOP
+    lo, hi = max(start + 2.0, peak - 8), min(end - length, peak + 3)
+    best, best_t = -1e9, None
+    t = lo
+    while t <= hi:
+        if not any(a - length < t < b for a, b in cuts):
+            a = int((t - src_start) / hop)
+            b = int((t + length - src_start) / hop)
+            seg = db[a:b]
+            if len(seg):
+                v = float(np.mean(np.sort(seg)[-max(1, len(seg) // 3):]))
+                if v > best:
+                    best, best_t = v, t
+        t += 0.2
+    if best_t is None:
+        return None
+    return [round(best_t, 2), round(best_t + length, 2)]
+
+
 def cleanup_projects(cfg):
     """Удаляет исходники для редактора старше N дней (сами ролики остаются)."""
     days = int(cfg.get("project_keep_days", 14))
@@ -144,7 +173,8 @@ def process(source, cfg):
     t1 = time.time()
     cands = []
     for i, m in enumerate(found, 1):
-        ws, we = max(0, m["peak"] - pick.PRE), min(duration, m["peak"] + pick.POST)
+        pre = pick.PRE_STORY if cfg.get("parts_enabled", True) else pick.PRE
+        ws, we = max(0, m["peak"] - pre), min(duration, m["peak"] + pick.POST)
         check_cancel()
         progress(0.25 + 0.3 * (i - 1) / len(found), "transcribe", f"Делаю субтитры: момент {i} из {len(found)}")
         log(f"Расшифровываю момент {i}/{len(found)} ({_fmt(m['peak'])})…")
@@ -152,7 +182,7 @@ def process(source, cfg):
         cands.append({**m, "win_start": ws, "words": words})
     timer["субтитры"] = time.time() - t1
 
-    chosen = pick.choose(cands, cfg)
+    chosen = pick.split_parts(pick.choose(cands, cfg), cfg)
     out_dir = next_output_dir(getattr(source, "channel", None) or cfg.get("channel") or "стримы")
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
 
@@ -173,6 +203,8 @@ def process(source, cfg):
         c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in ws
                       if c["src_start"] <= w["start"] <= c["src_end"]]
 
+    lag = float(cfg.get("chat_delay_seconds", 6))
+    chat_lagged = [(t - lag, nick, msg) for t, nick, msg in chat]
     t1 = time.time()
     results = {}
     lock = threading.Lock()
@@ -197,9 +229,20 @@ def process(source, cfg):
                     log(f"Ролик {i}: убрал паузы — {len(cuts)} шт., {cut_sec:.1f} сек")
             except Exception as e:
                 log(f"Паузы не обработаны: {e}")
+        hook = None
+        if cfg.get("hook_enabled", True) and c.get("peak") is not None:
+            try:
+                hook = pick_hook(os.path.join(proj_dir, "source.mp4"), c["src_start"], c["peak"], c["start"], c["end"],
+                                 float(cfg.get("hook_seconds", 1.6)), cuts)
+            except Exception as e:
+                log(f"Хук не выбран: {e}")
+        clip_chat = [[round(t, 2), nick, msg] for t, nick, msg in chat_lagged
+                     if c["src_start"] <= t <= c["src_end"] and len(msg) <= 40 and not msg.startswith("!")
+                     and "http" not in msg]
         proj = {"name": str(i), "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
                 "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
-                "bg": None, "why": c.get("why", "")}
+                "bg": None, "why": c.get("why", ""), "hook": hook, "chat": clip_chat, "part": c.get("part"),
+                "peak": c.get("peak")}
         with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
             json.dump(proj, f, ensure_ascii=False, indent=1)
         out = os.path.join(out_dir, f"{i}.mp4")

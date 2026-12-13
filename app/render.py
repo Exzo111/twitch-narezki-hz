@@ -47,7 +47,7 @@ def _clean(word, upper):
     return w.upper() if upper else w
 
 
-def write_ass(path, words, clip_start, clip_end, cfg, y):
+def write_ass(path, words, clip_start, clip_end, cfg, y, extra=None):
     col = cfg.get("subtitle_color", "FFFFFF").lstrip("#")
     col_ass = f"&H00{col[4:6]}{col[2:4]}{col[0:2]}"
     head = f"""[Script Info]
@@ -60,6 +60,10 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: W,{cfg.get('subtitle_font', 'Arial Black')},{cfg.get('subtitle_size', 92)},{col_ass},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,1
+Style: Chat,Arial,40,&H00FFFFFF,&H000000FF,&H8C000000,&H8C000000,-1,0,0,0,100,100,0,0,3,10,0,1,40,40,0,1
+Style: Badge,{cfg.get('subtitle_font', 'Arial Black')},46,&H00FFFFFF,&H000000FF,&H00E85C6C,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,7,40,40,0,1
+Style: Next,{cfg.get('subtitle_font', 'Arial Black')},58,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,40,40,0,1
+Style: Flash,Arial,10,&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -80,6 +84,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         txt = txt.replace("{", "(").replace("}", ")")
         anim = r"{\fscx118\fscy118\t(0,90,\fscx100\fscy100)" + rf"\pos(540,{y})}}"
         lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},W,,0,0,0,,{anim}{txt}")
+    lines += list(extra or [])
     with open(path, "w", encoding="utf-8") as f:
         f.write(head + "\n".join(lines) + "\n")
 
@@ -249,6 +254,52 @@ def video_bitrate(cfg, seconds):
     return int(min(10_000_000, max(1_800_000, v)))
 
 
+def _ass_esc(t):
+    return str(t).replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def overlay_lines(proj, segs, hook_len, total, top_h, cfg):
+    """Чат на экране, метка «Часть N», «продолжение в профиле» и вспышка после хука."""
+    out = []
+    if hook_len > 0:  # короткая белая вспышка: «а теперь с начала»
+        out.append(f"Dialogue: 2,{_ass_time(hook_len - 0.02)},{_ass_time(hook_len + 0.22)},Flash,,0,0,0,,"
+                   r"{\an7\pos(0,0)\alpha&H40&\fad(0,200)\p1}m 0 0 l 1080 0 1080 1920 0 1920{\p0}")
+    # сообщения чата: появляются слева в верхней половине, максимум 3 одновременно
+    if cfg.get("chat_overlay", True) and proj.get("chat"):
+        off = proj["source_offset"]
+        shown, slot_end = 0, [0.0, 0.0, 0.0]
+        colors = ["&H00FF8C8C&", "&H0066D9FF&", "&H00A8FF8C&", "&H00FFB48C&", "&H00F08CFF&"]
+        last_t = -9
+        for t, nick, msg in proj["chat"]:
+            o = to_output(segs, t - off)
+            if o is None:
+                continue
+            o += hook_len
+            if o - last_t < 0.45 or shown >= 14 or o > total - 0.8:
+                continue
+            free = [r for r in range(3) if slot_end[r] <= o]
+            if not free:
+                continue
+            row = free[0]
+            last_t = o
+            shown += 1
+            end = min(total, o + 2.6)
+            slot_end[row] = end
+            yy = top_h - 110 - row * 70
+            col = colors[sum(map(ord, str(nick))) % len(colors)]
+            out.append(f"Dialogue: 1,{_ass_time(o)},{_ass_time(end)},Chat,,0,0,0,,"
+                       f"{{\\an1\\pos(40,{yy})\\fad(120,250)\\c{col}}}{_ass_esc(nick)[:16]}: "
+                       f"{{\\c&H00FFFFFF&}}{_ass_esc(msg)[:40]}")
+    part = proj.get("part")
+    if part:
+        k, n = part
+        out.append(f"Dialogue: 3,{_ass_time(0)},{_ass_time(total)},Badge,,0,0,0,,{{\\an7\\pos(40,40)}}ЧАСТЬ {k}")
+        if k < n:
+            out.append(f"Dialogue: 3,{_ass_time(max(0, total - 2.8))},{_ass_time(total)},Next,,0,0,0,,"
+                       f"{{\\an5\\pos(540,{max(200, top_h // 3)})\\fad(200,0)}}ПРОДОЛЖЕНИЕ — В ПРОФИЛЕ")
+    return out
+
+
 def render_project(proj_dir, cfg, out_path, quality="final"):
     """Собирает ролик из проекта (исходник с запасом + границы + вырезы + слова + фон)."""
     import json
@@ -258,7 +309,11 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     segs = segments(proj)
     if not segs:
         raise RuntimeError("После вырезов ничего не осталось")
-    total = sum(y - x for x, y in segs)
+    off = proj["source_offset"]
+    hook = proj.get("hook") if cfg.get("hook_enabled", True) else None
+    hook_seg = (hook[0] - off, hook[1] - off) if hook else None
+    hook_len = (hook_seg[1] - hook_seg[0]) if hook_seg else 0.0
+    total = sum(y - x for x, y in segs) + hook_len
 
     top_h = int(cfg.get("top_height", 960))
     top_h -= top_h % 2
@@ -287,7 +342,8 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(scan, f)
         os.replace(tmp, scan_path)
-    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"])
+    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"],
+                           speed=int(cfg.get("speaker_speed", 5)), switch=bool(cfg.get("speaker_switch", True)))
 
     # фон снизу: тот же, что был (с новой длиной), или подобрать
     bg = proj.get("bg") or {}
@@ -303,15 +359,20 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
         json.dump(proj, f, ensure_ascii=False, indent=1)
 
-    words_out = output_words(proj, segs)
+    words_out = [{**w, "start": w["start"] + hook_len, "end": w["end"] + hook_len} for w in output_words(proj, segs)]
+    if hook_seg:  # слова хука — в самом начале ролика
+        hw = output_words({**proj, "start": hook[0], "end": hook[1], "cuts": []}, [hook_seg])
+        words_out = hw + words_out
+    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg)
     ass = os.path.join(proj_dir, "subs.ass")
     pos = cfg.get("subtitle_position", "middle")
     y = top_h if pos == "middle" else (top_h + bot_h // 2 if pos == "bottom" else top_h // 2)
-    write_ass(ass, words_out, 0.0, total, cfg, y)
+    write_ass(ass, words_out, 0.0, total, cfg, y, extra)
 
     parts = []
     labels = []
-    for i, (x, y2) in enumerate(segs):
+    all_segs = ([hook_seg] if hook_seg else []) + segs
+    for i, (x, y2) in enumerate(all_segs):
         kk = _keys_for(keys, x, y2)
         parts.append(
             f"[0:v]trim=start={x:.3f}:end={y2:.3f},setpts=PTS-STARTPTS,"
@@ -327,7 +388,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
     graph = (
         "".join(parts) +
-        f"{''.join(labels)}concat=n={len(segs)}:v=1:a=1[top][acat];"
+        f"{''.join(labels)}concat=n={len(all_segs)}:v=1:a=1[top][acat];"
         f"[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},setsar=1,fps=30[bot];"
         f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"

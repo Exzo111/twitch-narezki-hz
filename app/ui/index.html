@@ -10,11 +10,11 @@
 @font-face{font-family:'Unbounded';font-weight:500 700;src:url(fonts/unbounded-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:'Unbounded';font-weight:500 700;src:url(fonts/unbounded-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F}
 :root{color-scheme:dark;--bg:#111113;--side:#141416;--card:#1b1b1f;--card2:#222227;--line:#2c2c32;--ink:#ededef;--mute:#9a9aa1;--dim:#6d6d75;
---violet:#8c7cff;--violet2:#6c5ce7;--pink:#ff5c8a;--amber:#ffb240;--mint:#40d6aa;--red:#ff6b6b;
+--violet:#9e8cff;--violet2:#6c5ce7;--glow:0 0 0 1px #b3a8ff55,0 10px 30px -8px #7c6cff99;--pink:#ff5c8a;--amber:#ffb240;--mint:#40d6aa;--red:#ff6b6b;
 --silver:linear-gradient(180deg,#f6f6f8,#b2b2ba)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Manrope,system-ui,sans-serif;overflow:hidden;user-select:none}
+body{margin:0;background:radial-gradient(900px 500px at 75% -10%,#2a2450 0%,transparent 60%),var(--bg);color:var(--ink);font:15px/1.55 Manrope,system-ui,sans-serif;overflow:hidden;user-select:none}
 h1,h2,h3{font-family:Unbounded,Manrope,sans-serif;margin:0;line-height:1.15}
 h1{font-size:26px;font-weight:700;letter-spacing:-.01em}
 h2{font-size:17px;font-weight:500}
@@ -23,9 +23,9 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stro
 .app{display:grid;grid-template-columns:236px 1fr;height:100%}
 
 /* ---------- боковая панель ---------- */
-aside{background:var(--side);border-right:1px solid #ffffff0d;display:flex;flex-direction:column;padding:22px 14px 16px}
+aside{background:linear-gradient(180deg,#17161d,#121216);border-right:1px solid #ffffff0d;display:flex;flex-direction:column;padding:22px 14px 16px}
 .brand{display:flex;align-items:center;gap:12px;padding:0 8px 26px}
-.brand img{width:40px;height:40px;border-radius:11px;box-shadow:0 0 0 1px #ffffff14,0 8px 28px #6c5ce755}
+.brand img{width:44px;height:44px;border-radius:12px;box-shadow:0 0 0 1px #ffffff18,0 10px 30px #7c6cff66}
 .brand b{font:700 16px Unbounded,sans-serif;letter-spacing:-.01em}
 .brand small{display:block;color:var(--dim);font-size:12px;font-weight:600;margin-top:2px}
 nav{display:flex;flex-direction:column;gap:4px}
@@ -48,15 +48,15 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
 .head p{color:var(--mute);margin-top:6px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px}
+.card{background:linear-gradient(180deg,#1d1c23,#19191e);border:1px solid var(--line);border-radius:20px;padding:22px}
 .row{display:flex;align-items:center;gap:12px}
 .grow{flex:1}
 .mute{color:var(--mute)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:42px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font-weight:700;cursor:pointer;transition:transform .15s,background .15s,opacity .15s;white-space:nowrap}
 .btn:hover{background:#ffffff0d;transform:translateY(-1px)}
 .btn:active{transform:none}
-.btn.main{background:var(--silver);border-color:#d0d0d6;color:#111113}
-.btn.main:hover{background:linear-gradient(180deg,#fff,#c6c6cc)}
+.btn.main{background:linear-gradient(180deg,#b3a6ff,#7466ee);border-color:#c4baff;color:#fff;box-shadow:var(--glow)}
+.btn.main:hover{background:linear-gradient(180deg,#c3b8ff,#8072f5)}
 .btn.big{height:52px;padding:0 30px;font-size:16px}
 .btn.danger{background:#ff6b6b1f;border-color:#ff6b6b55;color:#ffb3b3}
 .btn.sm{height:34px;padding:0 14px;font-size:13px}
@@ -65,7 +65,9 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 .icon-btn:hover{color:var(--ink);background:#ffffff12}
 input[type=text],input[type=password]{width:100%;height:52px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:#0e0e10;color:var(--ink);font:inherit;outline:none;transition:border .15s}
 input[type=text]:focus,input[type=password]:focus{border-color:#8c7cff99;box-shadow:0 0 0 4px #8c7cff1f}
-input::placeholder{color:var(--dim)}
+input::placeholder,textarea::placeholder{color:var(--dim)}
+textarea{width:100%;min-height:84px;padding:12px 16px;border-radius:16px;border:1px solid var(--line);background:#0e0e10;color:var(--ink);font:inherit;outline:none;resize:vertical}
+textarea:focus{border-color:#9e8cff99;box-shadow:0 0 0 4px #9e8cff1f}
 
 /* герой */
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:22px;padding:26px 28px}
@@ -133,8 +135,8 @@ details[open] summary::before{transform:rotate(90deg)}
 /* фоны */
 .seg{display:inline-flex;padding:4px;border-radius:99px;border:1px solid var(--line);background:#0e0e10}
 .seg button{height:38px;padding:0 18px;border:0;border-radius:99px;background:transparent;color:var(--mute);font-weight:700;cursor:pointer}
-.seg button.on{background:var(--silver);color:#111113}
-.anims{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.seg button.on{background:linear-gradient(180deg,#b3a6ff,#7466ee);color:#fff}
+.anims{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:18px}
 .anim{position:relative;display:flex;align-items:center;gap:14px;padding:14px;border-radius:16px;border:1px solid var(--line);background:#141417;cursor:pointer;transition:border .15s,background .15s}
 .anim:hover{background:#18181c}
 .anim.on{border-color:#8c7cff88;background:#8c7cff10}
@@ -196,7 +198,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .srcbox{position:relative;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9;max-height:300px;margin:0 auto 12px}
 .srcbox video{width:100%;height:100%;object-fit:contain;display:block}
 .srcbox .tag{position:absolute;left:12px;top:10px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:#000000a6}
-.tl-bar{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.tl-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .tl-bar .time{font:700 13px Unbounded,sans-serif;color:#d9d3ff}
 .tl{position:relative;height:84px;border-radius:14px;overflow:hidden;background:#0c0c0e;border:1px solid var(--line);cursor:pointer;touch-action:none}
 .tl .strip{position:absolute;inset:0;background-size:100% 100%;opacity:.55}
@@ -209,6 +211,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .tl .cut .ce{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize}
 .tl .cut .ce.l{left:-6px}.tl .cut .ce.r{right:-6px}
 .tl .cut .x{position:absolute;top:4px;left:50%;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;background:#ff6b6b;color:#fff;font-size:13px;line-height:20px;text-align:center;font-weight:700;cursor:pointer}
+.tl .hook{position:absolute;top:0;bottom:0;background:#ffb24033;border-left:2px solid #ffb240;border-right:2px solid #ffb240;z-index:2;pointer-events:none}
+.tl .hook span{position:absolute;top:3px;left:4px;font-size:10px;font-weight:800;color:#ffd08a}
 .tl .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ff5c8a;z-index:4;pointer-events:none}
 .tl-legend{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:6px}
 .words{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto;padding:2px}
@@ -277,6 +281,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     <div class="grow" style="position:relative;z-index:1">
       <h2 id="chan">канал</h2>
       <div class="st"><span class="dot" id="dot"></span><span id="stat">проверяю…</span></div>
+      <div class="row" id="chans" style="gap:6px;margin-top:10px;flex-wrap:wrap"></div>
     </div>
     <label class="tog"><input type="checkbox" id="watch"><i></i><span>Следить за стримами<small>режет каждый новый стрим сам</small></span></label>
   </div>
@@ -299,9 +304,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   <div class="head"><div><h1>Фоны</h1><p>Что будет в нижней половине ролика</p></div>
     <div class="seg" id="mode"><button data-m="mix">Всё вместе</button><button data-m="generated">Анимации</button><button data-m="folder">Мои видео</button></div></div>
   <div class="anims" id="anims">
-    <div class="anim" data-a="rings"><canvas width="128" height="128"></canvas><div><b>Шарик в кольцах</b><small>ломает кольца по одному</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="strings"><canvas width="128" height="128"></canvas><div><b>Нитки</b><small>каждый удар — новая нить</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="multiply"><canvas width="128" height="128"></canvas><div><b>Размножение</b><small>шарики делятся при ударе</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="rings"><canvas width="128" height="128" data-anim="rings"></canvas><div><b>Шарик в кольцах</b><small>ломает кольца по одному</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="strings"><canvas width="128" height="128" data-anim="strings"></canvas><div><b>Нитки</b><small>каждый удар — новая нить</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="multiply"><canvas width="128" height="128" data-anim="multiply"></canvas><div><b>Размножение</b><small>шарики делятся при ударе</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="hexagon"><canvas width="128" height="128" data-anim="hexagon"></canvas><div><b>Шестиугольник</b><small>шарик растёт в крутящейся фигуре</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="plinko"><canvas width="128" height="128" data-anim="plinko"></canvas><div><b>Плинко</b><small>шарики падают сквозь штырьки</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="painter"><canvas width="128" height="128" data-anim="painter"></canvas><div><b>Кисть</b><small>рисует радужный след</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="race"><canvas width="128" height="128" data-anim="race"></canvas><div><b>Гонка</b><small>кто первым вылетит из круга</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+  </div>
+  <div class="card" style="margin-top:18px;padding:16px 18px">
+    <div class="row"><svg class="i" style="color:#ff6b6b"><use href="#i-film"/></svg><b style="font-size:14px">Фон по ссылке с YouTube</b><span class="mute" style="font-size:12px">скачается без звука, до 1080p, первые 10 минут</span></div>
+    <div class="row" style="margin-top:10px"><input type="text" id="ytUrl" style="height:44px" placeholder="https://www.youtube.com/watch?v=…"><button class="btn" id="ytAdd">Добавить</button></div>
+    <div class="bar" id="ytBar" style="margin-top:10px;display:none"><i></i></div>
   </div>
   <div class="drop" id="drop"><div class="ic"><svg class="i"><use href="#i-up"/></svg></div><b>Перетащи ASMR-видео сюда</b><p>мытьё ковров, резка мыла, паркур в Майнкрафте… или нажми, чтобы выбрать</p></div>
   <div class="sec" style="margin-top:8px"><h2>Мои видео</h2><button class="btn sm" data-dir="bg"><svg class="i"><use href="#i-folder"/></svg>Папка фонов</button></div>
@@ -329,6 +343,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
         <button class="btn sm" id="edPlay"><svg class="i"><use href="#i-play"/></svg><span>Смотреть обрезку</span></button>
         <button class="btn sm" id="edCut"><svg class="i"><use href="#i-cut"/></svg>Вырезать кусок</button>
         <button class="btn sm" id="edPauses" title="Пересчитать паузы для текущих границ">Убрать паузы</button>
+        <button class="btn sm" id="edHook" title="Начать ролик с этого момента как тизером">Хук отсюда</button>
+        <button class="btn sm" id="edNoHook" style="display:none">Без хука</button>
         <span class="grow"></span><span class="mute" style="font-size:13px">длина ролика</span><span class="time" id="edLen">0:00</span>
       </div>
       <div class="tl" id="tl"><div class="strip" id="tlStrip"></div><svg class="wave" id="tlWave" preserveAspectRatio="none"></svg>
@@ -359,7 +375,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   <div class="head"><div><h1>Настройки</h1><p>Сохраняются для всех следующих нарезок</p></div></div>
   <div class="sets">
     <div class="card"><h2>Канал и ролики</h2>
-      <div class="field"><div class="lb">Канал на Twitch</div><input type="text" id="s-channel" style="height:44px"></div>
+      <div class="field"><div class="lb">Главный канал на Twitch</div><input type="text" id="s-channel" style="height:44px"></div>
+      <div class="field"><div class="lb"><div>Ещё стримеры <span>· по одному в строке, можно ссылкой</span></div></div><textarea id="s-channels" placeholder="evacry&#10;escort&#10;shesterni"></textarea></div>
       <div class="field" data-r="clips_per_stream" data-min="3" data-max="15" data-step="1"><div class="lb">Роликов со стрима<output></output></div></div>
       <div class="field" data-r="min_clip_seconds" data-min="8" data-max="30" data-step="1" data-u=" сек"><div class="lb">Минимальная длина<output></output></div></div>
       <div class="field" data-r="max_clip_seconds" data-min="20" data-max="90" data-step="1" data-u=" сек"><div class="lb">Максимальная длина<output></output></div></div>
@@ -375,6 +392,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       <div class="field"><label class="tog"><input type="checkbox" id="s-upper"><i></i><span>Субтитры ЗАГЛАВНЫМИ</span></label></div>
     </div>
 
+
+    <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
+      <div class="sets" style="gap:0 28px">
+        <div class="field"><label class="tog"><input type="checkbox" id="s-hook"><i></i><span>Хук в начале<small>ролик открывается 1–2 сек самого яркого момента</small></span></label></div>
+        <div class="field"><label class="tog"><input type="checkbox" id="s-chat"><i></i><span>Сообщения чата на экране<small>реакции зрителей всплывают слева</small></span></label></div>
+        <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
+        <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
+        <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
+        <div class="field"><div class="lb">Качество субтитров</div><div class="seg" id="s-quality"><button data-v="fast">Быстро</button><button data-v="good">Хорошо</button><button data-v="best">Максимум</button></div></div>
+        <div class="field" style="grid-column:1/-1"><div class="lb"><div>Словарь для субтитров <span>· ники, имена, сленг — через запятую, чтобы Whisper их узнавал</span></div></div><textarea id="s-dict" placeholder="whyousolonely, Мелстрой, кринж, донат"></textarea></div>
+      </div>
+    </div>
     <div class="card" style="grid-column:1/-1"><h2>Telegram-бот</h2>
       <p class="mute" style="font-size:13px;margin:6px 0 0">Готовые ролики будут приходить тебе в личку — заливай в TikTok прямо с телефона.</p>
       <ol class="steps-help">
@@ -385,6 +414,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       </ol>
       <div class="row"><input type="password" id="tgToken" style="height:44px" placeholder="123456789:AAH…"><button class="btn" id="tgCheck">Проверить</button></div>
       <div class="row" style="margin-top:12px"><label class="tog"><input type="checkbox" id="tgOn"><i></i><span>Присылать ролики в Telegram</span></label><span class="grow"></span><span id="tgStatus"></span></div>
+      <div class="row" style="margin-top:10px"><label class="tog"><input type="checkbox" id="s-tgcmd"><i></i><span>Управление с телефона<small>напиши боту /cut, /status, /stop, /last, /channels</small></span></label></div>
     </div>
 
     <div class="card" style="grid-column:1/-1"><h2>Черновики TikTok</h2>
@@ -481,6 +511,13 @@ const app = window.app = {
     dot.className = 'dot ' + (live === true ? 'live' : 'off');
     $('#stat').textContent = live === true ? 'Сейчас в эфире' : live === false ? 'Офлайн' : 'Не удалось проверить статус';
   },
+  onChannels(st){
+    const names = Object.keys(st || {}); const live = names.filter(n => st[n]);
+    $('#chan').textContent = names[0] || 'канал'; $('#ava').textContent = (names[0] || '?')[0].toUpperCase();
+    $('#dot').className = 'dot ' + (live.length ? 'live' : 'off');
+    $('#stat').textContent = live.length ? 'В эфире: ' + live.join(', ') : (names.length > 1 ? `Все ${names.length} офлайн` : 'Офлайн');
+    $('#chans').innerHTML = names.length > 1 ? names.map(n => `<span class="chip" style="${st[n] ? 'color:#ffb3c1;background:#ff4d6d22' : ''}">${st[n] ? '● ' : ''}${esc(n)}</span>`).join('') : '';
+  },
   onAutoStart(url){ toast('Нашёл новый стрим — начинаю нарезку', 'info'); start(url); },
   onUpdate(v){ $('#updV').textContent = 'Версия ' + v; $('#upd').classList.add('show'); },
   onUpdated(){ ask('Обновление установлено', 'Перезапустить программу, чтобы оно заработало?', 'Перезапустить').then(y => { if (y) api().restart(); }); $('#updBtn').lastChild.textContent = 'Перезапусти программу'; },
@@ -557,31 +594,48 @@ async function loadBgs(){
   b.querySelectorAll('[data-del]').forEach(x => x.onclick = async e => { e.stopPropagation(); if (await ask('Удалить фон?', 'Удалится копия из папки фонов. Исходный файл останется.', 'Удалить')) { await api().delete_bg(x.dataset.del); loadBgs(); } });
 }
 
-/* мини-анимации на карточках */
-(function anims(){
-  const cs = $$('.anim canvas'); let t = 0;
-  function frame(){
-    t += 1/60;
-    cs.forEach((c, i) => { const g = c.getContext('2d'), W = c.width, C = W/2; g.clearRect(0,0,W,W);
-      if (i === 0) { ['#ff5c8a','#ffb240','#40d6aa','#8c7cff'].forEach((col, k) => { const r = 18 + k*13, a = t*(k%2 ? -1.2 : 1.5) + k; g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.arc(C, C, r, a + .9, a + Math.PI*2); g.stroke(); });
-        const bx = C + Math.sin(t*3.1)*10, by = C + Math.cos(t*2.3)*10; g.fillStyle = '#fff'; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); }
-      if (i === 1) { g.strokeStyle = '#ededef'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, 52, 0, 7); g.stroke();
-        const bx = C + Math.sin(t*1.7)*30, by = C + Math.abs(Math.sin(t*2.6))*34 - 4;
-        for (let k = 0; k < 14; k++) { const a = k*0.9 + 0.3; g.strokeStyle = `hsl(${(k*26 + t*40)%360} 85% 65%)`; g.lineWidth = 1.5; g.beginPath(); g.moveTo(C + Math.cos(a)*52, C + Math.sin(a)*52); g.lineTo(bx, by); g.stroke(); }
-        g.fillStyle = '#ff5c8a'; g.beginPath(); g.arc(bx, by, 8, 0, 7); g.fill(); }
-      if (i === 2) { g.strokeStyle = '#ededef'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, 52, 0, 7); g.stroke();
-        const n = 4 + Math.floor((t*6) % 26); for (let k = 0; k < n; k++) { const a = k*2.39 + t*(0.6 + (k%3)*0.3), r = 10 + (k*7)%38; g.fillStyle = `hsl(${(k*37)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.cos(a)*r, C + Math.sin(a)*r, 4.5, 0, 7); g.fill(); } }
-    });
-    requestAnimationFrame(frame);
-  }
-  frame();
-})();
+/* мини-анимации: одна функция для карточек фонов и редактора */
+function drawMini(c, kind, t){
+  const g = c.getContext('2d'), W = c.width, C = W/2; g.clearRect(0,0,W,W);
+  const ring = r => { g.strokeStyle = '#ededef'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, r, 0, 7); g.stroke(); };
+  if (kind === 'rings') { ['#ff5c8a','#ffb240','#40d6aa','#9e8cff'].forEach((col, k) => { const r = 18 + k*13, a = t*(k%2 ? -1.2 : 1.5) + k; g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.arc(C, C, r, a + .9, a + 6.28); g.stroke(); });
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(C + Math.sin(t*3.1)*10, C + Math.cos(t*2.3)*10, 5, 0, 7); g.fill(); }
+  else if (kind === 'strings') { ring(52); const bx = C + Math.sin(t*1.7)*30, by = C + Math.abs(Math.sin(t*2.6))*34 - 4;
+    for (let k = 0; k < 14; k++) { const a = k*0.9 + 0.3; g.strokeStyle = `hsl(${(k*26 + t*40)%360} 85% 65%)`; g.lineWidth = 1.5; g.beginPath(); g.moveTo(C + Math.cos(a)*52, C + Math.sin(a)*52); g.lineTo(bx, by); g.stroke(); }
+    g.fillStyle = '#ff5c8a'; g.beginPath(); g.arc(bx, by, 8, 0, 7); g.fill(); }
+  else if (kind === 'multiply') { ring(52); const n = 4 + Math.floor((t*6) % 26); for (let k = 0; k < n; k++) { const a = k*2.39 + t*(0.6 + (k%3)*0.3), r = 10 + (k*7)%38; g.fillStyle = `hsl(${(k*37)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.cos(a)*r, C + Math.sin(a)*r, 4.5, 0, 7); g.fill(); } }
+  else if (kind === 'hexagon') { g.strokeStyle = '#9e8cff'; g.lineWidth = 3; g.beginPath(); for (let k = 0; k <= 6; k++) { const a = t*0.8 + k*Math.PI/3; g.lineTo(C + Math.cos(a)*50, C + Math.sin(a)*50); } g.stroke();
+    const r = 6 + (t*4 % 20); g.fillStyle = `hsl(${(t*60)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.sin(t*2.2)*20, C + Math.cos(t*3.1)*20, r, 0, 7); g.fill(); }
+  else if (kind === 'plinko') { g.fillStyle = '#d6d6dc'; for (let r = 0; r < 6; r++) for (let k = 0; k < 7 - (r%2); k++) { g.beginPath(); g.arc(14 + k*17 + (r%2)*8.5, 18 + r*15, 2, 0, 7); g.fill(); }
+    for (let k = 0; k < 6; k++) { const ph = (t*0.7 + k/6) % 1; g.fillStyle = `hsl(${(k*50)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.sin(ph*20 + k)*30*ph, 8 + ph*100, 4, 0, 7); g.fill(); }
+    for (let k = 0; k < 7; k++) { const h = 4 + ((k*13 + Math.floor(t*3)) % 14); g.fillStyle = `hsl(${(k*40+200)%360} 70% 60%)`; g.fillRect(6 + k*17, W - 6 - h, 13, h); } }
+  else if (kind === 'painter') { ring(52); for (let k = 0; k < 40; k++) { const tt = t - k*0.03; g.strokeStyle = `hsl(${(tt*90)%360} 85% 65%)`; g.lineWidth = 9; g.beginPath(); g.arc(C + Math.sin(tt*2.1)*30, C + Math.sin(tt*3.3)*30, 1, 0, 7); g.stroke(); } }
+  else if (kind === 'race') { g.strokeStyle = '#ededef'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, 50, t + .5, t + 6.28); g.stroke();
+    g.fillStyle = '#ffb240'; g.beginPath(); g.arc(C + Math.sin(t*2.3)*28, C + Math.cos(t*1.9)*28, 7 + (t*3%8), 0, 7); g.fill();
+    g.fillStyle = '#4da3ff'; g.beginPath(); g.arc(C + Math.cos(t*2.7)*28, C + Math.sin(t*2.1)*28, 7 + ((t*3+4)%8), 0, 7); g.fill(); }
+}
+const MINI = [];
+(function mini(){ let t = 0; function f(){ t += 1/60; $$('.anim canvas').forEach(c => drawMini(c, c.dataset.anim, t)); MINI.forEach(c => { if (c.isConnected) drawMini(c, c.dataset.anim, t); }); requestAnimationFrame(f); } f(); })();
+
+$('#ytAdd').onclick = async () => { const u = $('#ytUrl').value.trim(); if (!u) return toast('Вставь ссылку на видео', 'warn');
+  const r = await api().add_bg_url(u); if (!r.ok) return toast(r.error, 'error');
+  $('#ytBar').style.display = ''; $('#ytBar i').style.width = '3%'; $('#ytAdd').disabled = true; toast('Скачиваю фон…', 'info'); };
+app.onBgProgress = p => { $('#ytBar').style.display = ''; $('#ytBar i').style.width = Math.max(3, p) + '%'; };
+app.onBgUrlDone = r => { $('#ytAdd').disabled = false; $('#ytBar').style.display = 'none';
+  if (!r.ok) return toast('Не скачалось: ' + r.error, 'error');
+  $('#ytUrl').value = ''; loadBgs();
+  if (r.cc) toast('Фон добавлен ✓ Лицензия Creative Commons — можно использовать', 'ok');
+  else toast('Фон добавлен. ⚠ Автор не разрешал переиспользование — TikTok может урезать охваты за чужое видео', 'warn'); };
 
 /* настройки */
 function fillSettings(){
   const s = state.settings;
   $('#s-channel').value = s.channel || ''; $('#s-key').value = s.anthropic_api_key || ''; $('#s-upper').checked = !!s.subtitle_uppercase;
-  $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
+  $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false;
+  $('#s-channels').value = (s.channels || []).join('\n'); $('#s-hook').checked = s.hook_enabled !== false; $('#s-chat').checked = s.chat_overlay !== false;
+  $('#s-parts').checked = s.parts_enabled !== false; $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
+  $('#s-tgcmd').checked = s.telegram_commands !== false;
+  $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
   $$('[data-r]').forEach(f => {
     let r = f.querySelector('input'); const k = f.dataset.r;
@@ -591,10 +645,14 @@ function fillSettings(){
 }
 function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.setProperty('--p', p + '%'); const st = parseFloat(f.dataset.step); const dec = st < 0.1 ? 2 : st < 1 ? 1 : 0; f.querySelector('output').textContent = (+r.value).toFixed(dec) + (f.dataset.u || ''); }
 $$('#s-pos button').forEach(b => b.onclick = () => $$('#s-pos button').forEach(x => x.classList.toggle('on', x === b)));
+$$('#s-quality button').forEach(b => b.onclick = () => $$('#s-quality button').forEach(x => x.classList.toggle('on', x === b)));
 $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.target.checked); e.target.checked = on; toast(on ? 'Будет запускаться вместе с Windows' : 'Автозапуск выключен', 'info'); };
 $('#saveBtn').onclick = async () => {
   const d = {channel: $('#s-channel').value, anthropic_api_key: $('#s-key').value, subtitle_uppercase: $('#s-upper').checked,
-             mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
+             mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
+             channels: $('#s-channels').value, hook_enabled: $('#s-hook').checked, chat_overlay: $('#s-chat').checked,
+             parts_enabled: $('#s-parts').checked, speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
+             telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle'};
   $$('[data-r]').forEach(f => d[f.dataset.r] = parseFloat(f.querySelector('input').value));
   const r = await api().save_settings(d); state.settings = r.settings; $('#chan').textContent = r.channel; $('#ava').textContent = (r.channel||'?')[0].toUpperCase(); fillSettings(); toast('Сохранено', 'ok');
@@ -603,15 +661,15 @@ $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastCh
 
 
 /* ===================== РЕДАКТОР ===================== */
-const ED = {d:null, start:0, end:0, cuts:[], words:[], bg:'keep', playing:false, back:'clips'};
+const ED = {d:null, start:0, end:0, cuts:[], words:[], bg:'keep', playing:false, back:'clips', hook:null};
 const fmt1 = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0') + '.' + Math.floor((s%1)*10); };
 function showPage(id){ $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id)); $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === id)); }
 async function openEditor(clip){
   ED.back = $('#p-cut').classList.contains('on') ? 'cut' : 'clips';
   showPage('edit'); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
   let d; try { d = await api().editor_open(clip); } catch (e) { toast('Не открылся проект: ' + e, 'error'); showPage(ED.back); return; }
-  ED.d = d; ED.start = d.start; ED.end = d.end; ED.cuts = d.cuts.map(c => c.slice()); ED.words = d.words.map(w => ({...w})); ED.bg = 'keep';
-  $('#edTitle').textContent = 'Ролик ' + clipNum(d.name); $('#edRange').textContent = d.range;
+  ED.d = d; ED.start = d.start; ED.end = d.end; ED.cuts = d.cuts.map(c => c.slice()); ED.words = d.words.map(w => ({...w})); ED.bg = 'keep'; ED.hook = d.hook ? d.hook.slice() : null;
+  $('#edTitle').textContent = 'Ролик ' + clipNum(d.name) + (d.part ? ` · часть ${d.part[0]} из ${d.part[1]}` : ''); $('#edRange').textContent = d.range;
   $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.remove('show');
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
   drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none'; $('#edTt').style.display = d.tiktok ? '' : 'none';
@@ -624,13 +682,15 @@ function drawWave(w){
   svg.innerHTML = `<path d="${path}" stroke="#8c7cff" stroke-opacity=".75" stroke-width=".8"/>`;
 }
 const pct = t => (t / ED.d.src_len * 100) + '%';
-function keptLen(){ let L = ED.end - ED.start; ED.cuts.forEach(([a,b]) => { const x = Math.max(a, ED.start), y = Math.min(b, ED.end); if (y > x) L -= y - x; }); return Math.max(0, L); }
+function keptLen(){ let L = ED.end - ED.start + (ED.hook ? ED.hook[1] - ED.hook[0] : 0); ED.cuts.forEach(([a,b]) => { const x = Math.max(a, ED.start), y = Math.min(b, ED.end); if (y > x) L -= y - x; }); return Math.max(0, L); }
 function renderTl(){
   $('#dimL').style.left = '0'; $('#dimL').style.width = pct(ED.start);
   $('#dimR').style.left = pct(ED.end); $('#dimR').style.right = '0';
   $('#tlSel').style.left = pct(ED.start); $('#tlSel').style.width = `calc(${pct(ED.end - ED.start)})`;
   $('#hS').style.left = pct(ED.start); $('#hE').style.left = pct(ED.end);
-  $$('#tl .cut').forEach(c => c.remove());
+  $$('#tl .cut, #tl .hook').forEach(c => c.remove());
+  if (ED.hook) { const h = document.createElement('div'); h.className = 'hook'; h.style.left = pct(ED.hook[0]); h.style.width = pct(ED.hook[1] - ED.hook[0]); h.innerHTML = '<span>ХУК</span>'; $('#tl').append(h); }
+  $('#edNoHook').style.display = ED.hook ? '' : 'none';
   ED.cuts.forEach((c, i) => {
     const el = document.createElement('div'); el.className = 'cut'; el.style.left = pct(c[0]); el.style.width = pct(c[1] - c[0]);
     el.innerHTML = '<div class="ce l"></div><div class="ce r"></div><div class="x" title="Вернуть кусок">×</div>';
@@ -667,6 +727,8 @@ $('#edPlay').onclick = () => { const v = $('#edSrc'); if (ED.playing) return sto
 $('#edPauses').onclick = async () => { if (!ED.d) return; const before = keptLen();
   const auto = await api().editor_pauses(ED.d.clip, ED.start, ED.end); ED.cuts = auto; renderTl(); renderWords();
   toast(auto.length ? `Пауз вырезано: ${auto.length}, ролик короче на ${Math.max(0, before - keptLen()).toFixed(1)} сек` : 'Длинных пауз нет', 'info'); };
+$('#edHook').onclick = () => { if (!ED.d) return; const t = $('#edSrc').currentTime; ED.hook = [Math.max(0, t - 0.2), Math.min(ED.d.src_len, t + 1.4)]; renderTl(); toast('Ролик начнётся с этого момента (1.6 сек), потом пойдёт с начала', 'info'); };
+$('#edNoHook').onclick = () => { ED.hook = null; renderTl(); };
 $('#edCut').onclick = () => { if (!ED.d) return; let t = $('#edSrc').currentTime; if (t < ED.start || t > ED.end - 0.5) t = (ED.start + ED.end) / 2;
   ED.cuts.push([t, Math.min(ED.end, t + 1.5)]); renderTl(); renderWords(); toast('Добавил вырез — подвинь его края на полосе', 'info'); };
 function inCut(t){ return ED.cuts.some(([a, b]) => t >= a && t < b); }
@@ -699,7 +761,7 @@ $('#edDel').onclick = async () => { if (!ED.d) return; stopPreview();
 $('#edBack').onclick = () => { stopPreview(); $('#edClip').pause(); showPage(ED.back); if (ED.back === 'clips') loadClips(); else loadRecent(); };
 $('#edRender').onclick = async () => {
   if (!ED.d) return; stopPreview();
-  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg});
+  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg});
   if (!ok) return toast('Уже пересобираю — подожди', 'warn');
   $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Пересобираю ролик…'; $('#edRender').disabled = true;
 };
@@ -708,14 +770,6 @@ app.onEditorStatus = t => { $('#edBusyT').textContent = t; };
 app.onEditorDone = (ok, val) => { $('#edBusy').classList.remove('show'); $('#edRender').disabled = false;
   if (ok) { $('#edClip').src = val; $('#edClip').play().catch(() => {}); ED.bg = 'keep'; toast('Ролик пересобран', 'ok'); renderBgs(); }
   else toast('Не получилось пересобрать: ' + val, 'error'); };
-
-/* мини-превью анимаций в выборе фона */
-const MINI = [];
-(function mini(){ let t = 0; function f(){ t += 1/60; MINI.forEach(c => { if (!c.isConnected) return; const g = c.getContext('2d'), W = c.width, C = W/2; g.clearRect(0,0,W,W);
-  if (c.dataset.anim === 'rings') { ['#ff5c8a','#ffb240','#40d6aa'].forEach((col, k) => { const r = 18 + k*14, a = t*(k%2 ? -1.3 : 1.6) + k; g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.arc(C, C, r, a + .9, a + 6.28); g.stroke(); }); }
-  else if (c.dataset.anim === 'strings') { const bx = C + Math.sin(t*1.7)*24, by = C + Math.abs(Math.sin(t*2.6))*28 - 4; for (let k = 0; k < 12; k++) { const a = k*0.9; g.strokeStyle = `hsl(${(k*30 + t*40)%360} 85% 65%)`; g.lineWidth = 1.5; g.beginPath(); g.moveTo(C + Math.cos(a)*48, C + Math.sin(a)*48); g.lineTo(bx, by); g.stroke(); } }
-  else { const n = 4 + Math.floor((t*6) % 20); for (let k = 0; k < n; k++) { const a = k*2.39 + t, r = 8 + (k*7)%34; g.fillStyle = `hsl(${(k*37)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.cos(a)*r, C + Math.sin(a)*r, 4.5, 0, 7); g.fill(); } } });
-  requestAnimationFrame(f); } f(); })();
 
 /* ===================== Telegram и Twitch в настройках ===================== */
 function tgStatus(st){ const el = $('#tgStatus'); el.className = st.connected ? 'status-ok' : 'status-bad'; el.textContent = st.connected ? 'бот подключён ✓' : 'бот не подключён'; $('#tgOn').checked = !!st.enabled; }

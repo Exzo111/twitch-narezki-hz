@@ -25,7 +25,9 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
                 "subtitle_position", "anthropic_api_key", "watch_interval_minutes", "mute_swears",
-                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause"]
+                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
+                "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
+                "chat_overlay", "parts_enabled", "channels", "telegram_commands"]
 
 
 def to_trash(path):
@@ -130,6 +132,13 @@ class Api:
     # ---------- общее ----------
     def init(self):
         self._cfg = load_config()
+        if not self._cfg.get("anims_v2"):  # новые залипалки включаем один раз после обновления
+            anims = list(self._cfg.get("animations") or [])
+            for k in ("hexagon", "plinko", "painter", "race"):
+                if k not in anims:
+                    anims.append(k)
+            save_config({"animations": anims, "anims_v2": True})
+            self._cfg = load_config()
         self._last_poll = time.time()
         if not self._started:
             self._started = True
@@ -148,6 +157,8 @@ class Api:
                          "connected": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id"))},
             "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
             "tiktok": self.tiktok_info(),
+            "channels": self._channels(),
+            "chan_status": self.channel_status(),
         }
 
     def open(self, path):
@@ -168,6 +179,8 @@ class Api:
             return False
         CANCEL.clear()
         self._cfg = load_config()
+        self._started_at = time.time()
+        self._progress = (0, "audio", "Запускаю")
         self._job_thread = threading.Thread(target=self._job, args=((url or "").strip() or None,), daemon=True)
         self._job_thread.start()
         return True
@@ -194,7 +207,7 @@ class Api:
             else:
                 if not url:
                     log("Ищу последний стрим…")
-                    url = src_mod.latest_vod_url(cfg["channel"])
+                    url = src_mod.latest_vod_url((self._channels() or [cfg["channel"]])[0])
                     if not url:
                         log("У канала нет записей стримов (скрыты или удалены).")
                         return
@@ -307,6 +320,8 @@ class Api:
             "clip": clip, "name": proj.get("name"), "src_len": round(src_len, 2), "offset": off,
             "start": round(proj["start"] - off, 2), "end": round(proj["end"] - off, 2),
             "cuts": [[round(a - off, 2), round(b - off, 2)] for a, b in proj.get("cuts") or []],
+            "hook": [round(proj["hook"][0] - off, 2), round(proj["hook"][1] - off, 2)] if proj.get("hook") else None,
+            "part": proj.get("part"),
             "words": words, "bg_note": bg.get("note", ""), "bg_path": bg.get("path", ""),
             "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
             "strip": strip, "wave": wave, "bgs": self._bg_choices(),
@@ -393,6 +408,9 @@ class Api:
             proj["start"] = off + float(edit["start"])
             proj["end"] = off + float(edit["end"])
             proj["cuts"] = [[off + float(a), off + float(b)] for a, b in edit.get("cuts", []) if float(b) - float(a) > 0.1]
+            if "hook" in edit:
+                h = edit.get("hook")
+                proj["hook"] = [off + float(h[0]), off + float(h[1])] if h else None
             for w in edit.get("words", []):
                 i = int(w["i"])
                 if 0 <= i < len(proj["words"]):
@@ -569,6 +587,49 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return len(files)
 
+    def add_bg_url(self, url):
+        """Фон по ссылке (YouTube и т.п.): видео без звука, до 1080p, первые 10 минут."""
+        url = (url or "").strip()
+        if not url.startswith("http"):
+            return {"ok": False, "error": "Вставь ссылку вида https://www.youtube.com/watch?v=…"}
+
+        def work():
+            import re as _re
+            import yt_dlp
+            from yt_dlp.utils import download_range_func
+            last = {"p": -1}
+
+            def hook(d):
+                if d.get("status") == "downloading":
+                    tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                    p = int(d.get("downloaded_bytes", 0) * 100 / tot) if tot else -1
+                    if p >= 0 and p // 10 != last["p"] // 10:
+                        last["p"] = p
+                        self._js("onBgProgress", p)
+            try:
+                self._js("onBgProgress", 0)
+                base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30,
+                        "noplaylist": True}
+                with yt_dlp.YoutubeDL(base) as y:
+                    info = y.extract_info(url, download=False)
+                title = info.get("title") or "фон"
+                lic = info.get("license") or ""
+                cc = "creative commons" in lic.lower()
+                name = _re.sub(r'[<>:"/\\|?*]+', "", title)[:70].strip() or "фон"
+                opts = dict(base, format="bv*[height<=1080][ext=mp4]/bv*[height<=1080]/b[height<=1080]",
+                            outtmpl=os.path.join(BACKGROUNDS, name + ".%(ext)s"), progress_hooks=[hook],
+                            ffmpeg_location=os.path.dirname(ffmpeg_bin()))
+                if (info.get("duration") or 0) > 660:
+                    opts["download_ranges"] = download_range_func(None, [(0, 600)])
+                    opts["force_keyframes_at_cuts"] = False
+                with yt_dlp.YoutubeDL(opts) as y:
+                    y.download([url])
+                self._js("onBgUrlDone", {"ok": True, "title": title, "cc": cc, "license": lic})
+            except Exception as e:
+                self._js("onBgUrlDone", {"ok": False, "error": str(e)[:300]})
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True}
+
     def delete_bg(self, path):
         if os.path.dirname(os.path.abspath(path)).startswith(os.path.abspath(BACKGROUNDS)):
             try:
@@ -587,7 +648,7 @@ class Api:
     def save_settings(self, data):
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
-                "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb"}
+                "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed"}
         floats = {"end_padding_seconds", "top_zoom", "max_pause"}
         for k in SETTING_KEYS:
             if k not in data:
@@ -598,8 +659,17 @@ class Api:
                     v = int(round(float(v)))
                 elif k in floats:
                     v = round(float(v), 2)
-                elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses"):
+                elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses",
+                           "speaker_switch", "hook_enabled", "chat_overlay", "parts_enabled", "telegram_commands"):
                     v = bool(v)
+                elif k == "channels":
+                    import re as _re
+                    raw = v if isinstance(v, list) else _re.split(r"[\s,;]+", str(v))
+                    v = []
+                    for c in raw:
+                        c = str(c).strip().lower().rstrip("/").split("/")[-1].lstrip("@")
+                        if c and c not in v:
+                            v.append(c)
                 else:
                     v = str(v).strip()
             except (TypeError, ValueError):
@@ -688,6 +758,11 @@ class Api:
         if new:
             self._js("onUpdate", new)
         import source as src_mod
+        try:
+            import tgbot
+            threading.Thread(target=tgbot.loop, args=(self,), daemon=True).start()
+        except Exception as e:
+            log(f"Telegram-команды не запустились: {e}")
         while True:
             try:
                 import tiktok
@@ -695,26 +770,59 @@ class Api:
                     self._js("toast", "Новый ролик в черновиках TikTok", "ok")
             except Exception as e:
                 log(f"TikTok: {e}")
-            ch = self._cfg.get("channel", "")
-            try:
-                live = src_mod.is_live(ch)
-                self._live = live
-                self._js("onStatus", live)
-                busy = self._job_thread and self._job_thread.is_alive()
-                every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
-                if self._cfg.get("watch_enabled") and not live and not busy \
-                        and time.time() - self._lwc > every:
-                    self._lwc = time.time()
-                    import main
-                    url = src_mod.latest_vod_url(ch)
-                    vid = src_mod.vod_id_from(url) if url else None
-                    if vid and vid not in main._state():
-                        log(f"Нашёл новый стрим: {url}")
-                        self._js("onAutoStart", url)
-            except Exception as e:
-                self._js("onStatus", None)
-                log(f"Проверка канала: {e}")
+            self._cfg = load_config()
+            chans = self._channels()
+            status = {}
+            for ch in chans:
+                try:
+                    status[ch] = bool(src_mod.is_live(ch))
+                except Exception:
+                    status[ch] = None
+            self._chan_status = status
+            self._live = status.get(chans[0]) if chans else None
+            self._js("onChannels", status)
+            busy = self._job_thread is not None and self._job_thread.is_alive()
+            every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
+            if self._cfg.get("watch_enabled") and not busy and time.time() - self._lwc > every:
+                self._lwc = time.time()
+                import main
+                for ch in chans:
+                    if status.get(ch):
+                        continue  # стрим ещё идёт
+                    try:
+                        url = src_mod.latest_vod_url(ch)
+                        vid = src_mod.vod_id_from(url) if url else None
+                        if vid and vid not in main._state():
+                            log(f"Новый стрим у {ch}: {url}")
+                            self.start(url)
+                            break  # по одному стриму за раз, остальные — на следующей проверке
+                    except Exception as e:
+                        log(f"Проверка канала {ch}: {e}")
             time.sleep(120)
+
+    # ---------- для команд бота и окна ----------
+    def _channels(self):
+        chans = [c.strip().lower() for c in (self._cfg.get("channels") or []) if str(c).strip()]
+        main_ch = (self._cfg.get("channel") or "").strip().lower()
+        if main_ch and main_ch not in chans:
+            chans.insert(0, main_ch)
+        return chans
+
+    def channel_status(self):
+        return dict(getattr(self, "_chan_status", {}) or {ch: None for ch in self._channels()})
+
+    def busy(self):
+        return self._job_thread is not None and self._job_thread.is_alive()
+
+    def status_text(self):
+        if not self.busy():
+            return "😴 Сейчас ничего не режется. Отправь /cut, чтобы нарезать последний стрим."
+        f, st, t = getattr(self, "_progress", (0, "", ""))
+        eta = ""
+        if 0.03 < f < 1 and getattr(self, "_started_at", None):
+            left = (time.time() - self._started_at) * (1 - f) / f
+            eta = f", осталось ≈ {max(1, int(left // 60))} мин"
+        return f"⏳ {t or 'Работаю'} — {int(f * 100)}%{eta}"
 
 
 def _windows_taskbar_identity():
@@ -815,6 +923,7 @@ def main():
     api._window = window
     add_log_hook(lambda line: api._js("onLog", line))
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))
+    add_progress_hook(lambda f, st, t: setattr(api, "_progress", (f, st, t)) if st != "clip" else None)
     threading.Thread(target=_watchdog, args=(api, logf), daemon=True).start()
     threading.Thread(target=_job_watchdog, args=(api,), daemon=True).start()
     add_log_hook(lambda line: _LOG_COUNT.append(1) if len(_LOG_COUNT) < 10**6 else None)

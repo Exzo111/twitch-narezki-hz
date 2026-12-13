@@ -1,0 +1,134 @@
+"""Управление программой с телефона через твоего Telegram-бота.
+
+Команды (работают только из твоего чата, который подключён в Настройках):
+  /cut [ссылка]  — нарезать последний стрим или стрим по ссылке  (или текстом: «нарезать»)
+  /status        — что сейчас делает программа                    («статус»)
+  /stop          — остановить нарезку                             («стоп»)
+  /last          — прислать ролики последнего стрима              («последние»)
+  /channels      — кто из стримеров сейчас в эфире                («каналы»)
+"""
+import glob
+import json
+import os
+import time
+
+from util import OUTPUT, WORK, load_config, log
+
+OFFSET_FILE = os.path.join(WORK, "tg_offset.json")
+HELP = ("✂️ StreamClipper на связи. Команды:\n"
+        "/cut — нарезать последний стрим (можно добавить ссылку)\n"
+        "/status — что сейчас происходит\n"
+        "/stop — остановить нарезку\n"
+        "/last — прислать ролики последнего стрима\n"
+        "/channels — кто сейчас в эфире")
+
+
+def _offset():
+    try:
+        with open(OFFSET_FILE, encoding="utf-8") as f:
+            return int(json.load(f).get("offset", 0))
+    except Exception:
+        return 0
+
+
+def _save_offset(v):
+    os.makedirs(WORK, exist_ok=True)
+    with open(OFFSET_FILE, "w", encoding="utf-8") as f:
+        json.dump({"offset": v}, f)
+
+
+def _cmd(text):
+    t = (text or "").strip()
+    low = t.lower()
+    word = low.split()[0] if low else ""
+    word = word.split("@")[0]
+    arg = t.split(maxsplit=1)[1] if len(t.split(maxsplit=1)) > 1 else ""
+    table = {"/start": "help", "/help": "help", "помощь": "help", "/cut": "cut", "нарезать": "cut", "нарежь": "cut",
+             "/status": "status", "статус": "status", "/stop": "stop", "стоп": "stop", "/last": "last",
+             "последние": "last", "/channels": "channels", "каналы": "channels"}
+    if word.startswith("https://") and "twitch.tv" in word:
+        return "cut", t
+    return table.get(word), arg
+
+
+def loop(api):
+    """Длинный опрос getUpdates. api — объект окна (start/cancel/статус)."""
+    import notify
+    _set_commands_done = set()
+    while True:
+        cfg = load_config()
+        token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
+        if not (token and chat and cfg.get("telegram_commands", True)):
+            time.sleep(30)
+            continue
+        if token not in _set_commands_done:
+            try:
+                notify._tg(token, "setMyCommands", data={"commands": json.dumps([
+                    {"command": "cut", "description": "Нарезать последний стрим"},
+                    {"command": "status", "description": "Что сейчас происходит"},
+                    {"command": "stop", "description": "Остановить нарезку"},
+                    {"command": "last", "description": "Прислать ролики последнего стрима"},
+                    {"command": "channels", "description": "Кто сейчас в эфире"}])})
+            except Exception:
+                pass
+            _set_commands_done.add(token)
+        try:
+            updates = notify._tg(token, "getUpdates", timeout=40,
+                                 data={"offset": _offset(), "timeout": 25, "allowed_updates": json.dumps(["message"])})
+        except Exception as e:
+            log(f"Telegram-команды: {str(e)[:120]}")
+            time.sleep(20)
+            continue
+        for u in updates:
+            _save_offset(u["update_id"] + 1)
+            msg = u.get("message") or {}
+            if (msg.get("chat") or {}).get("id") != chat:
+                continue  # чужим командам не подчиняемся
+            what, arg = _cmd(msg.get("text"))
+            if not what:
+                continue
+            try:
+                reply = handle(api, what, arg, cfg)
+            except Exception as e:
+                reply = f"Ошибка: {e}"
+            if reply:
+                try:
+                    notify._tg(token, "sendMessage", data={"chat_id": chat, "text": reply})
+                except Exception:
+                    pass
+
+
+def handle(api, what, arg, cfg):
+    import notify
+    if what == "help":
+        return HELP
+    if what == "status":
+        return api.status_text()
+    if what == "stop":
+        if not api.busy():
+            return "Сейчас ничего не режется."
+        api.cancel()
+        return "⏹ Останавливаю нарезку. Уже готовые ролики останутся."
+    if what == "cut":
+        if api.busy():
+            return "Уже режу стрим. " + api.status_text()
+        ok = api.start(arg.strip() or None)
+        return ("▶️ Начинаю нарезку " + ("стрима по ссылке" if arg.strip() else "последнего стрима") +
+                ". Пришлю ролики, когда будут готовы.") if ok else "Не получилось запустить нарезку."
+    if what == "last":
+        dirs = [d for _, d in api._stream_dirs()]
+        if not dirs:
+            return "Готовых роликов пока нет."
+        files = sorted(glob.glob(os.path.join(dirs[0], "*.mp4")),
+                       key=lambda p: int(os.path.splitext(os.path.basename(p))[0])
+                       if os.path.splitext(os.path.basename(p))[0].isdigit() else 999)
+        n = notify.telegram_batch(dict(cfg, telegram_enabled=True), files)
+        return None if n else "Не получилось отправить ролики."
+    if what == "channels":
+        st = api.channel_status()
+        lines = [("🔴 " if v else "⚫ ") + ch + (" — в эфире" if v else "") for ch, v in st.items()]
+        return "\n".join(lines) or "Каналы не заданы."
+    return None
+
+
+_ = OUTPUT

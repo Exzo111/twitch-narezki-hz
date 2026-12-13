@@ -5,6 +5,7 @@ import re
 from util import log
 
 PRE = 32   # сколько секунд до пика смотрим
+PRE_STORY = 48  # если включены части — смотрим дальше назад, чтобы поймать историю целиком
 POST = 30  # и после (с запасом, чтобы реакция успела доиграть)
 
 
@@ -37,7 +38,7 @@ def natural_end(words, min_end, limit, pad):
     return min(after[-1]["end"] + pad, limit)
 
 
-def auto_bounds(peak, words, cfg, burst_end=None):
+def auto_bounds(peak, words, cfg, burst_end=None, allow_story=False):
     mn, mx = cfg["min_clip_seconds"], cfg["max_clip_seconds"]
     pad = float(cfg.get("end_padding_seconds", 1.5))
     sents = sentences(words)
@@ -47,6 +48,21 @@ def auto_bounds(peak, words, cfg, burst_end=None):
     # конец не раньше, чем чат/звук успокоились, и не на полуслове
     min_end = max(peak + 4, (burst_end or peak) - 2)
     end = natural_end(words, min_end, peak + POST, pad)
+    # история: стример говорит без длинных пауз с самого начала — берём её целиком (потом поделим на части)
+    if allow_story and cfg.get("parts_enabled", True) and words:
+        ws = sorted(words, key=lambda w: w["start"])
+        story = None
+        for i in range(len(ws) - 1, -1, -1):
+            w = ws[i]
+            if w["start"] > peak:
+                continue
+            if i > 0 and w["start"] - ws[i - 1]["end"] > 1.6:
+                story = w["start"]
+                break
+            story = w["start"]
+        if story is not None and end - story > mx * 1.15:
+            start = max(story, end - 2 * mx)
+            return max(0.0, start - 0.15), end
     if end - start > mx:
         later = [s for s in starts if end - s <= mx]
         start = later[0] if later else end - mx
@@ -72,6 +88,8 @@ def ai_bounds(cands, cfg):
         f"Для каждого реши, получится ли цепляющий клип {cfg['min_clip_seconds']}-{cfg['max_clip_seconds']} секунд: "
         "смешно, кринжово, неожиданно, яркая реакция, сильная фраза. Начало — сразу с сути, без раскачки, "
         "но так, чтобы был понятен контекст. Конец — только когда реакция полностью доиграла (смех, ответ собеседника, итоговая фраза), не обрывай на полуслове и не обрезай слишком рано; лучше на 2 секунды позже, чем раньше. "
+        + (f"Если это цельная история, которая не влезает в {cfg['max_clip_seconds']} сек, можно взять до "
+           f"{cfg['max_clip_seconds'] * 2} секунд — её поделят на части. " if cfg.get("parts_enabled", True) else "") +
         "Ответь ТОЛЬКО JSON-массивом вида "
         '[{"id": 0, "score": 1-10, "start": секунда, "end": секунда, "why": "коротко"}] '
         "для всех моментов; start/end в секундах того же отсчёта, что в расшифровке.\n\n" + "\n\n".join(parts)
@@ -109,14 +127,48 @@ def choose(cands, cfg):
             for i, (s, e, sc, why) in ranked:
                 if sc < 4 or len(chosen) >= want:
                     continue
-                s = max(s, e - cfg["max_clip_seconds"])  # длинно — режем начало, а не концовку
-                chosen.append({"start": s, "end": e, "words": cands[i]["words"], "why": why, "score": sc})
+                limit = cfg["max_clip_seconds"] * (2 if cfg.get("parts_enabled", True) else 1)
+                s = max(s, e - limit)  # длинно — режем начало, а не концовку
+                chosen.append({"start": s, "end": e, "words": cands[i]["words"], "why": why, "score": sc,
+                               "peak": cands[i]["peak"]})
         except Exception as ex:
             log(f"Claude недоступен ({str(ex)[:150]}) — выбираю сам по чату и звуку")
             chosen = []
     if not chosen:
+        stories = 0
         for c in sorted(cands, key=lambda c: -c["score"])[:want]:
-            s, e = auto_bounds(c["peak"], c["words"], cfg, c.get("burst_end"))
-            chosen.append({"start": s, "end": e, "words": c["words"], "why": "", "score": c["score"]})
+            s, e = auto_bounds(c["peak"], c["words"], cfg, c.get("burst_end"), allow_story=stories < 1)
+            if e - s > cfg["max_clip_seconds"] * 1.1:
+                stories += 1  # без ИИ — не больше одной истории частями на стрим
+            chosen.append({"start": s, "end": e, "words": c["words"], "why": "", "score": c["score"],
+                           "peak": c["peak"]})
     chosen.sort(key=lambda c: c["start"])
     return chosen
+
+
+def split_parts(chosen, cfg):
+    """Длинные моменты (истории) делим на части не длиннее максимума — по паузам между фразами."""
+    mx = cfg["max_clip_seconds"]
+    mn = cfg["min_clip_seconds"]
+    out = []
+    for c in chosen:
+        L = c["end"] - c["start"]
+        if not cfg.get("parts_enabled", True) or L <= mx * 1.1:
+            out.append(c)
+            continue
+        n = int(-(-L // mx))
+        sents = sentences([w for w in c["words"] if c["start"] <= w["start"] <= c["end"]])
+        cuts = []
+        for k in range(1, n):
+            target = c["start"] + L * k / n
+            ends = [s["end"] for s in sents if c["start"] + mn < s["end"] < c["end"] - mn]
+            cuts.append(min(ends, key=lambda e: abs(e - target)) + 0.25 if ends else target)
+        bounds = [c["start"]] + sorted(set(cuts)) + [c["end"]]
+        n = len(bounds) - 1
+        for k in range(n):
+            part = dict(c, start=bounds[k], end=bounds[k + 1], part=[k + 1, n])
+            if k > 0:
+                part["peak"] = None  # хук — только в первой части
+            out.append(part)
+        log(f"Длинная история ({L:.0f} сек) поделена на {n} части")
+    return out

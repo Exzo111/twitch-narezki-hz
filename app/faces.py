@@ -209,7 +209,8 @@ def _speech_mask(n, words, t0):
     return m
 
 
-def camera(scan_data, crop_w, crop_h, words=None, t0=0.0):
+def camera(scan_data, crop_w, crop_h, words=None, t0=0.0, speed=5, switch=True):
+    """speed 1..10: 1 — камера переключается неохотно и плавно, 10 — сразу; switch=False — без переключений."""
     """Ключевые точки кадра (t, left, top) по времени исходника + список моментов переключения."""
     sw, sh = scan_data["w"], scan_data["h"]
     frames = scan_data["frames"]
@@ -250,6 +251,11 @@ def camera(scan_data, crop_w, crop_h, words=None, t0=0.0):
         base = np.median(p) if len(p) else 0
         act_s[ti] = act_s[ti] - 0.5 * base
     speech = _speech_mask(n, words, t0) if words else np.ones(n, bool)
+    speed = int(min(10, max(1, speed)))
+    confirm = int(FPS * [1.6, 1.3, 1.0, 0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2][speed - 1])  # сколько ждать
+    min_shot = int(FPS * [3.0, 2.5, 2.0, 1.6, 1.2, 1.0, 0.8, 0.6, 0.5, 0.4][speed - 1])  # минимум на одном лице
+    ratio = [1.7, 1.6, 1.5, 1.4, 1.3, 1.25, 1.2, 1.15, 1.1, 1.05][speed - 1]  # насколько активнее должен быть второй
+    follow = [0.12, 0.15, 0.2, 0.27, 0.35, 0.42, 0.5, 0.6, 0.7, 0.8][speed - 1]  # как быстро камера ведёт лицо
 
     # выбор, кого показывать
     def visible_main(fi):
@@ -284,17 +290,17 @@ def camera(scan_data, crop_w, crop_h, words=None, t0=0.0):
                 talking = speech[fi] and act_s[alt, fi] > 0.6
                 if (talking and lost_for >= int(FPS * 1.0)) or lost_for >= int(FPS * 2.5):
                     cur, shot_start, pending = alt, fi, None
-        elif speech[fi]:
+        elif speech[fi] and switch:
             others = [ti for ti in range(T) if ti != cur and present[ti, fi]]
             if others:
                 best = max(others, key=lambda ti: act_s[ti, fi])
-                if act_s[best, fi] > 1.3 * max(act_s[cur, fi], 0) + 0.5:
+                if act_s[best, fi] > ratio * max(act_s[cur, fi], 0) + 0.5:
                     if pending != best:
                         pending, pending_since = best, fi
-                    elif fi - pending_since >= int(FPS * 0.6) and fi - shot_start >= int(FPS * 1.2):
+                    elif fi - pending_since >= confirm and fi - shot_start >= min_shot:
                         # склейку ставим туда, где второй начал говорить (с поправкой на сглаживание),
                         # а не туда, где мы в этом убедились
-                        back = max(shot_start + int(FPS * 1.2), pending_since - int(FPS * 0.4))
+                        back = max(shot_start + min_shot, pending_since - int(FPS * 0.4))
                         who[back:fi] = best
                         cur, shot_start, pending = best, back, None
                 else:
@@ -337,8 +343,8 @@ def camera(scan_data, crop_w, crop_h, words=None, t0=0.0):
             camx, camy = xs[fi], ys[fi]
         else:
             if abs(xs[fi] - camx) > dz:
-                camx += (xs[fi] - camx - np.sign(xs[fi] - camx) * dz) * 0.35
-            camy += (ys[fi] - camy) * 0.2
+                camx += (xs[fi] - camx - np.sign(xs[fi] - camx) * dz) * follow
+            camy += (ys[fi] - camy) * follow * 0.6
         left = min(max(camx - crop_w / 2, 0), sw - crop_w)
         top = min(max(camy - crop_h * 0.42, 0), sh - crop_h)
         keys.append((t, left, top))
