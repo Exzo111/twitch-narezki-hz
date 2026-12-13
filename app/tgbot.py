@@ -55,6 +55,7 @@ def loop(api):
     """Длинный опрос getUpdates. api — объект окна (start/cancel/статус)."""
     import notify
     _set_commands_done = set()
+    fails = 0
     while True:
         cfg = load_config()
         token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
@@ -69,16 +70,22 @@ def loop(api):
                     {"command": "stop", "description": "Остановить нарезку"},
                     {"command": "last", "description": "Прислать ролики последнего стрима"},
                     {"command": "channels", "description": "Кто сейчас в эфире"}])})
+                _set_commands_done.add(token)
             except Exception:
-                pass
-            _set_commands_done.add(token)
+                pass  # попробуем ещё раз на следующем круге
         try:
             updates = notify._tg(token, "getUpdates", timeout=40,
                                  data={"offset": _offset(), "timeout": 25, "allowed_updates": json.dumps(["message"])})
         except Exception as e:
-            log(f"Telegram-команды: {str(e)[:120]}")
-            time.sleep(20)
+            fails += 1
+            # короткие обрывы связи — обычное дело, пишем в лог только если не проходит ~5 минут
+            if fails == 6:
+                log(f"Telegram-команды: {notify.hide_token(e, token)[:120]}. Пробую дальше.")
+            time.sleep(min(60, 10 * fails))
             continue
+        if fails >= 6:
+            log("Telegram-команды: связь снова есть")
+        fails = 0
         for u in updates:
             _save_offset(u["update_id"] + 1)
             msg = u.get("message") or {}

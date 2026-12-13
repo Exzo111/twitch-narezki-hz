@@ -1,3 +1,4 @@
+import re
 """Уведомления: Telegram-бот (ролики прямо в личку) и всплывающее уведомление Windows."""
 import os
 import time
@@ -8,9 +9,21 @@ API = "https://api.telegram.org/bot{token}/{method}"
 TG_LIMIT = 49 * 1024 * 1024  # Telegram-боты отправляют файлы до 50 МБ
 
 
+def hide_token(text, token=None):
+    """Убирает токен бота из текста ошибки, чтобы он не попал в лог или на скриншот."""
+    text = str(text)
+    if token:
+        text = text.replace(token, "<токен>")
+    return re.sub(r"bot\d+:[\w-]+", "bot<токен>", text)
+
+
 def _tg(token, method, timeout=30, **kw):
     import requests
-    r = requests.post(API.format(token=token, method=method), timeout=timeout, **kw)
+    try:
+        r = requests.post(API.format(token=token, method=method), timeout=timeout, **kw)
+    except requests.RequestException as e:
+        kind = "нет связи с Telegram" if isinstance(e, requests.ConnectionError) else "Telegram не ответил вовремя"
+        raise RuntimeError(f"{kind} ({type(e).__name__})") from None
     data = r.json()
     if not data.get("ok"):
         raise RuntimeError(data.get("description") or f"HTTP {r.status_code}")
