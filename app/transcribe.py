@@ -59,16 +59,50 @@ def _prompt(cfg):
     return base + (" " + ", ".join(words[:40]) + "." if words else "")
 
 
+def _batched(m):
+    """Пакетный режим: куски по 30 сек расшифровываются на видеокарте одновременно — в 2–4 раза быстрее."""
+    b = getattr(m, "_sc_batched", None)
+    if b is None:
+        from faster_whisper import BatchedInferencePipeline
+        b = BatchedInferencePipeline(model=m)
+        try:
+            m._sc_batched = b
+        except Exception:
+            pass
+    return b
+
+
 def _run(m, audio, cfg, p, vad):
     kw = dict(language=cfg.get("language") or None, word_timestamps=True, beam_size=p["beam"],
               condition_on_previous_text=False, initial_prompt=_prompt(cfg),
               # защита от зацикливания на шуме: меньше повторных попыток и ограничение длины ответа
               temperature=[0.0, 0.3, 0.6], max_new_tokens=200, repetition_penalty=1.05,
               no_repeat_ngram_size=4, hallucination_silence_threshold=2.0)
-    if vad:
-        kw["vad_filter"] = True
-        kw["vad_parameters"] = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
-    segments, _ = m.transcribe(audio, **kw)
+    vad_p = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
+    on_gpu = "cuda" in str(getattr(getattr(m, "model", None), "device", "")).lower()
+    segments = None
+    if on_gpu:
+        try:
+            bkw = dict(kw, batch_size=8)
+            if vad:
+                bkw.update(vad_filter=True, vad_parameters=vad_p)
+            else:
+                dur = len(audio) / 16000
+                bkw["clip_timestamps"] = [{"start": a, "end": min(dur, a + 28.0)}
+                                          for a in np.arange(0, dur, 28.0) if dur - a > 0.3]
+            segments, _ = _batched(m).transcribe(audio, **bkw)
+            segments = list(segments)
+        except Exception as e:
+            msg = str(e).lower()
+            if "out of memory" not in msg and any(x in msg for x in ("cudnn", "cublas", "cuda driver")):
+                raise
+            log(f"Пакетный режим Whisper не сработал ({str(e)[:80]}), работаю обычным")
+            segments = None
+    if segments is None:
+        if vad:
+            kw["vad_filter"] = True
+            kw["vad_parameters"] = vad_p
+        segments, _ = m.transcribe(audio, **kw)
     out = []
     for seg in segments:
         if _HALLUCINATIONS.search(seg.text or ""):
