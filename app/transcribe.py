@@ -1,5 +1,6 @@
 """Расшифровка речи (Whisper) с точным временем каждого слова."""
 import re
+import threading
 import wave
 
 import numpy as np
@@ -60,7 +61,10 @@ def _prompt(cfg):
 
 def _run(m, audio, cfg, p, vad):
     kw = dict(language=cfg.get("language") or None, word_timestamps=True, beam_size=p["beam"],
-              condition_on_previous_text=False, initial_prompt=_prompt(cfg))
+              condition_on_previous_text=False, initial_prompt=_prompt(cfg),
+              # защита от зацикливания на шуме: меньше повторных попыток и ограничение длины ответа
+              temperature=[0.0, 0.3, 0.6], max_new_tokens=200, repetition_penalty=1.05,
+              no_repeat_ngram_size=4, hallucination_silence_threshold=2.0)
     if vad:
         kw["vad_filter"] = True
         kw["vad_parameters"] = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
@@ -78,6 +82,30 @@ def _run(m, audio, cfg, p, vad):
     return out
 
 
+def _run_limited(m, audio, cfg, p, vad):
+    """Тот же _run, но если Whisper завис на куске (бывает на шуме) — бросаем этот кусок, а не всю нарезку."""
+    seconds = len(audio) / 16000
+    limit = 45 + 3 * seconds
+    box = {}
+
+    def work():
+        try:
+            box["words"] = _run(m, audio, cfg, p, vad)
+        except BaseException as e:  # noqa
+            box["err"] = e
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(limit)
+    if t.is_alive():
+        log(f"⚠ Whisper завис на куске {seconds:.0f} сек — пропускаю его и перезапускаю модель")
+        _MODELS.clear()  # следующий кусок пойдёт на свежей модели, зависшая не мешает
+        raise TimeoutError("whisper stuck")
+    if "err" in box:
+        raise box["err"]
+    return box["words"]
+
+
 def transcribe(wav_path, start, end, cfg):
     """Слова в отрезке [start, end] со временем относительно начала стрима."""
     pad = 1.0  # чуть шире, чтобы не обрезать слова на краях
@@ -88,12 +116,17 @@ def transcribe(wav_path, start, end, cfg):
     p = _preset(cfg)
     m = _model(p["model"])
     try:
-        words = _run(m, audio, cfg, p, vad=True)
+        words = _run_limited(m, audio, cfg, p, vad=True)
         # шумный IRL: если слов подозрительно мало — пробуем без фильтра тишины и берём лучший вариант
         if len(words) < (end - start) * 0.6:
-            alt = _run(m, audio, cfg, p, vad=False)
+            try:
+                alt = _run_limited(_model(p["model"]), audio, cfg, p, vad=False)
+            except TimeoutError:
+                alt = []
             if len(alt) > len(words) * 1.3:
                 words = alt
+    except TimeoutError:
+        return []
     except Exception as e:
         if any(x in str(e).lower() for x in ("cuda", "cudnn", "cublas")):
             log("Ошибка CUDA, переключаюсь на процессор")
