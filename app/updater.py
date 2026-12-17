@@ -36,10 +36,16 @@ def check(cfg):
     if not repo:
         return None
     try:
-        # ?t=… — чтобы GitHub не отдавал старую версию из своего кэша
-        remote = _get(f"https://raw.githubusercontent.com/{repo}/main/app/version.txt?t={int(time.time())}", 8).decode().strip()
+        # через API — там версия свежая сразу после выхода (raw-ссылки GitHub кэширует минут на 5)
+        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/contents/app/version.txt?ref=main",
+                                     headers={**UA, "Accept": "application/vnd.github.raw"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            remote = r.read().decode().strip()
     except Exception:
-        return None
+        try:
+            remote = _get(f"https://raw.githubusercontent.com/{repo}/main/app/version.txt?t={int(time.time())}", 8).decode().strip()
+        except Exception:
+            return None
     return remote if _ver(remote) > _ver(app_version()) else None
 
 
