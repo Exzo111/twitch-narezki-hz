@@ -29,11 +29,10 @@
     "strings",
     "multiply",
     "hexagon",
-    "painter",
-    "race",
     "glass",
     "spiral",
-    "saw"
+    "painter",
+    "race"
   ],
   "anims_v2": true,
   "anims_v3": true
