@@ -29,9 +29,12 @@
     "strings",
     "multiply",
     "hexagon",
-    "plinko",
     "painter",
-    "race"
+    "race",
+    "glass",
+    "spiral",
+    "saw"
   ],
-  "anims_v2": true
+  "anims_v2": true,
+  "anims_v3": true
 }

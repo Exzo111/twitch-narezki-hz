@@ -144,6 +144,13 @@ class Api:
                     anims.append(k)
             save_config({"animations": anims, "anims_v2": True})
             self._cfg = load_config()
+        if not self._cfg.get("anims_v3"):  # плинко → стекло, плюс спираль
+            anims = [a for a in (self._cfg.get("animations") or []) if a not in ("plinko", "saw")]
+            for k in ("glass", "spiral"):
+                if k not in anims:
+                    anims.append(k)
+            save_config({"animations": anims, "anims_v3": True})
+            self._cfg = load_config()
         self._last_poll = time.time()
         if not self._started:
             self._started = True

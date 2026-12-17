@@ -161,6 +161,16 @@ def prefill_animations(cfg):
         return
     with _anim_lock:
         os.makedirs(ANIM_CACHE, exist_ok=True)
+        # переделанные анимации: старые готовые файлы этих видов выбрасываем один раз
+        mark = os.path.join(ANIM_CACHE, "v3.txt")
+        if not os.path.exists(mark):
+            for k in ("multiply", "hexagon", "rings", "plinko", "glass"):
+                for f in _cached(k):
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
+            open(mark, "w").close()
         kinds = [k for k in (cfg.get("animations") or []) if k in generators.GENERATORS]
         for k in kinds:
             files = _cached(k)

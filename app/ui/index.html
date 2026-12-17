@@ -338,11 +338,12 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
   <div class="head"><div><h1>Фоны</h1><p>Что будет в нижней половине ролика</p></div>
     <div class="seg" id="mode"><button data-m="mix">Всё вместе</button><button data-m="generated">Анимации</button><button data-m="folder">Мои видео</button></div></div>
   <div class="anims" id="anims">
-    <div class="anim" data-a="rings"><canvas width="128" height="128" data-anim="rings"></canvas><div><b>Шарик в кольцах</b><small>ломает кольца по одному</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="rings"><canvas width="128" height="128" data-anim="rings"></canvas><div><b>Шарик в кольцах</b><small>кольца и спираль из колец</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
     <div class="anim" data-a="strings"><canvas width="128" height="128" data-anim="strings"></canvas><div><b>Нитки</b><small>каждый удар — новая нить</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="multiply"><canvas width="128" height="128" data-anim="multiply"></canvas><div><b>Размножение</b><small>шарики делятся при ударе</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="hexagon"><canvas width="128" height="128" data-anim="hexagon"></canvas><div><b>Шестиугольник</b><small>шарик растёт в крутящейся фигуре</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="plinko"><canvas width="128" height="128" data-anim="plinko"></canvas><div><b>Плинко</b><small>шарики падают сквозь штырьки</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="multiply"><canvas width="128" height="128" data-anim="multiply"></canvas><div><b>Размножение</b><small>набивается до отказа и лопается</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="hexagon"><canvas width="128" height="128" data-anim="hexagon"></canvas><div><b>Шарик в фигуре</b><small>растёт, пока не взорвёт фигуру</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="glass"><canvas width="128" height="128" data-anim="glass"></canvas><div><b>Стекло</b><small>шарики размножаются и крошат стекло</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="spiral"><canvas width="128" height="128" data-anim="spiral"></canvas><div><b>Спираль</b><small>белые шары выедают набитую спираль</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
     <div class="anim" data-a="painter"><canvas width="128" height="128" data-anim="painter"></canvas><div><b>Кисть</b><small>рисует радужный след</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
     <div class="anim" data-a="race"><canvas width="128" height="128" data-anim="race"></canvas><div><b>Гонка</b><small>кто первым вылетит из круга</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
   </div>
@@ -680,9 +681,17 @@ function drawMini(c, kind, t){
   else if (kind === 'multiply') { ring(52); const n = 4 + Math.floor((t*6) % 26); for (let k = 0; k < n; k++) { const a = k*2.39 + t*(0.6 + (k%3)*0.3), r = 10 + (k*7)%38; g.fillStyle = `hsl(${(k*37)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.cos(a)*r, C + Math.sin(a)*r, 4.5, 0, 7); g.fill(); } }
   else if (kind === 'hexagon') { g.strokeStyle = '#9e8cff'; g.lineWidth = 3; g.beginPath(); for (let k = 0; k <= 6; k++) { const a = t*0.8 + k*Math.PI/3; g.lineTo(C + Math.cos(a)*50, C + Math.sin(a)*50); } g.stroke();
     const r = 6 + (t*4 % 20); g.fillStyle = `hsl(${(t*60)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.sin(t*2.2)*20, C + Math.cos(t*3.1)*20, r, 0, 7); g.fill(); }
-  else if (kind === 'plinko') { g.fillStyle = '#d6d6dc'; for (let r = 0; r < 6; r++) for (let k = 0; k < 7 - (r%2); k++) { g.beginPath(); g.arc(14 + k*17 + (r%2)*8.5, 18 + r*15, 2, 0, 7); g.fill(); }
-    for (let k = 0; k < 6; k++) { const ph = (t*0.7 + k/6) % 1; g.fillStyle = `hsl(${(k*50)%360} 85% 65%)`; g.beginPath(); g.arc(C + Math.sin(ph*20 + k)*30*ph, 8 + ph*100, 4, 0, 7); g.fill(); }
-    for (let k = 0; k < 7; k++) { const h = 4 + ((k*13 + Math.floor(t*3)) % 14); g.fillStyle = `hsl(${(k*40+200)%360} 70% 60%)`; g.fillRect(6 + k*17, W - 6 - h, 13, h); } }
+  else if (kind === 'glass') { const e = 1 - ((t*0.12) % 1);
+    g.save(); g.beginPath(); g.arc(C, C, 52, -Math.PI/2, Math.PI/2); g.closePath(); g.clip();
+    const gr = g.createLinearGradient(C, 10, W, W); gr.addColorStop(0, '#7b4fd6'); gr.addColorStop(1, '#2f9e6b'); g.fillStyle = gr;
+    g.beginPath(); g.moveTo(C + 52, 0); for (let y = 0; y <= W; y += 8) g.lineTo(C + (1 - e)*48 + Math.sin(y*0.7 + t)*3, y); g.lineTo(W, W); g.lineTo(W, 0); g.fill(); g.restore();
+    for (let k = 0; k < 4; k++) { g.strokeStyle = `hsl(${k*50 + 120} 80% 65%)`; g.lineWidth = 2; g.beginPath(); g.arc(C, C, 16 + k*9, 0, Math.PI); g.stroke(); }
+    ring(52); g.font = 'bold 9px Arial'; g.fillStyle = '#fff'; g.fillText('x' + (2 + Math.floor(t)%9), C + 18, C + 26);
+    for (let k = 0; k < 5; k++) { g.fillStyle = `hsl(${k*70} 85% 65%)`; g.beginPath(); g.arc(C - 20 + Math.sin(t*2 + k)*22, C - 10 + Math.cos(t*2.6 + k*2)*30, 3.5, 0, 7); g.fill(); } }
+  else if (kind === 'spiral') { const eat = (t*0.15) % 1; g.lineWidth = 2;
+    for (let a = 0.6; a < 24; a += 0.07) { const r = 6 + a*1.95, s = a/24; if (s < eat) continue; g.fillStyle = '#2a8f9a'; g.beginPath(); g.arc(C + Math.cos(a)*(r + 4), C + Math.sin(a)*(r + 4), 2, 0, 7); g.fill(); }
+    g.strokeStyle = '#4fc3dc'; g.beginPath(); for (let a = 0; a < 24; a += 0.1) { const r = 6 + a*1.95; g.lineTo(C + Math.cos(a)*r, C + Math.sin(a)*r); } g.stroke();
+    g.fillStyle = '#fff'; for (let k = 0; k < 2; k++) { const a = 24*(1 - eat) - k*3, r = 10 + a*1.95; g.beginPath(); g.arc(C + Math.cos(a)*r, C + Math.sin(a)*r, 5, 0, 7); g.fill(); } }
   else if (kind === 'painter') { ring(52); for (let k = 0; k < 40; k++) { const tt = t - k*0.03; g.strokeStyle = `hsl(${(tt*90)%360} 85% 65%)`; g.lineWidth = 9; g.beginPath(); g.arc(C + Math.sin(tt*2.1)*30, C + Math.sin(tt*3.3)*30, 1, 0, 7); g.stroke(); } }
   else if (kind === 'race') { g.strokeStyle = '#ededef'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, 50, t + .5, t + 6.28); g.stroke();
     g.fillStyle = '#ffb240'; g.beginPath(); g.arc(C + Math.sin(t*2.3)*28, C + Math.cos(t*1.9)*28, 7 + (t*3%8), 0, 7); g.fill();
