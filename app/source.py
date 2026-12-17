@@ -5,7 +5,9 @@ import os
 import re
 import subprocess
 
-from util import NO_WINDOW, chat_tool, ffmpeg_bin, log, probe_duration, run, video_encoder_args
+import threading
+
+from util import CANCEL, NO_WINDOW, Cancelled, chat_tool, ffmpeg_bin, log, probe_duration, run, video_encoder_args
 
 
 def _ydl(opts=None):
@@ -97,6 +99,8 @@ class TwitchSource:
         last = {"p": -1}
 
         def hook(d):
+            if CANCEL.is_set():
+                raise Cancelled()
             if d.get("status") == "downloading":
                 tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
                 frag = (d.get("fragment_index"), d.get("fragment_count"))
@@ -105,9 +109,26 @@ class TwitchSource:
                 if p != last["p"]:
                     last["p"] = p
                     progress(0.02 + 0.12 * pct, "audio", f"Скачиваю звук стрима: {p}%")
-        with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8, "progress_hooks": [hook],
-                   "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
-            ydl.download([self.url])
+        box = {}
+
+        def dl():
+            try:
+                with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8, "progress_hooks": [hook],
+                           "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
+                    ydl.download([self.url])
+            except BaseException as e:  # noqa
+                box["err"] = e
+
+        t = threading.Thread(target=dl, daemon=True)
+        t.start()
+        while t.is_alive():  # «Остановить» срабатывает сразу, даже если yt-dlp сейчас ждёт сеть
+            t.join(0.5)
+            if CANCEL.is_set():
+                raise Cancelled()
+        if "err" in box:
+            if CANCEL.is_set():
+                raise Cancelled()
+            raise box["err"]
         src = [p for p in glob.glob(os.path.join(self.work, "audio_src.*")) if not p.endswith(".part")][0]
         log("Готовлю звук для анализа…")
         run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000",

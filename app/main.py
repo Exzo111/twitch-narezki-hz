@@ -121,10 +121,14 @@ def _fmt(t):
     return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
 
 
+CURRENT = {"out": None, "work": None}  # что сейчас нарезается — чтобы «Отменить» могла всё убрать
+
+
 def process(source, cfg):
     name = source.name()
     work = os.path.join(WORK, name)
     os.makedirs(work, exist_ok=True)
+    CURRENT.update(out=None, work=work)
 
     timer = {}
     t0 = time.time()
@@ -187,6 +191,7 @@ def process(source, cfg):
 
     chosen = pick.split_parts(pick.choose(cands, cfg), cfg)
     out_dir = next_output_dir(getattr(source, "channel", None) or cfg.get("channel") or "стримы")
+    CURRENT["out"] = out_dir
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
 
     # слова для всего исходника с запасом (чтобы в редакторе можно было растянуть ролик)
@@ -333,6 +338,7 @@ def run_twitch(url, cfg):
     work = WORK
     s = src_mod.TwitchSource(url, cfg, work)
     s.work = os.path.join(WORK, s.name())
+    CURRENT.update(out=None, work=s.work)
     os.makedirs(s.work, exist_ok=True)
     res = process(s, cfg)
     if res:

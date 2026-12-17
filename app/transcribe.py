@@ -1,6 +1,7 @@
 """Расшифровка речи (Whisper) с точным временем каждого слова."""
 import re
 import threading
+import time
 import wave
 
 import numpy as np
@@ -155,7 +156,12 @@ def _run_limited(m, audio, cfg, p, vad):
 
     t = threading.Thread(target=work, daemon=True)
     t.start()
-    t.join(limit)
+    from util import CANCEL, Cancelled
+    t_end = time.time() + limit
+    while t.is_alive() and time.time() < t_end:
+        t.join(0.5)
+        if CANCEL.is_set():
+            raise Cancelled()  # Whisper дорешает кусок в фоне, нарезка уже остановлена
     if t.is_alive():
         log(f"⚠ Whisper завис на куске {seconds:.0f} сек — пропускаю его и перезапускаю модель")
         _MODELS.clear()  # следующий кусок пойдёт на свежей модели, зависшая не мешает

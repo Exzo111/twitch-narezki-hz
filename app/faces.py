@@ -98,7 +98,11 @@ def scan(path):
     prev_gray = None
     i = 0
     try:
+        from util import CANCEL, Cancelled
         while True:
+            if CANCEL.is_set():
+                proc.kill()
+                raise Cancelled()
             buf = proc.stdout.read(size)
             if len(buf) < size:
                 break

@@ -58,6 +58,14 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 .btn.main{background:linear-gradient(180deg,#b3a6ff,#7466ee);border-color:#c4baff;color:#fff;box-shadow:var(--glow)}
 .btn.main:hover{background:linear-gradient(180deg,#c3b8ff,#8072f5)}
 .btn.big{height:52px;padding:0 30px;font-size:16px}
+.stopb,.cancelb{display:none;padding:0 22px;flex:none}
+.busy-run .stopb,.busy-run .cancelb{display:inline-flex}.busy-run #goBtn{display:none}
+.stopb{background:linear-gradient(180deg,#2a2833,#1f1e26);border-color:#3a3845;color:var(--ink)}
+.stopb:hover{background:linear-gradient(180deg,#34313f,#27252f)}
+.stopb svg{color:var(--amber)}
+.cancelb{background:linear-gradient(180deg,#ff7676,#e04a57);border-color:#ff9a9a;color:#fff;box-shadow:0 0 0 1px #ff8a8a44,0 10px 28px -10px #ff4d5e99}
+.cancelb:hover{filter:brightness(1.08)}
+.stopb[disabled],.cancelb[disabled]{opacity:.5;pointer-events:none}
 .btn.danger{background:#ff6b6b1f;border-color:#ff6b6b55;color:#ffb3b3}
 .btn.sm{height:34px;padding:0 14px;font-size:13px}
 .btn.violet{background:linear-gradient(180deg,#9d8fff,#6c5ce7);border-color:#a99dff;color:#fff}
@@ -277,7 +285,8 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></symbol>
  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
- <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+ <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
 </svg>
 
@@ -311,6 +320,8 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
   <div class="go">
     <input type="text" id="url" placeholder="Ссылка на стрим — или оставь пустым, возьму последний">
     <button class="btn main big" id="goBtn"><svg class="i"><use href="#i-cut"/></svg><span>Нарезать</span></button>
+    <button class="btn big stopb" id="stopBtn" title="Остановить — готовые ролики останутся"><svg class="i"><use href="#i-stop"/></svg><span>Остановить</span></button>
+    <button class="btn big cancelb" id="abortBtn" title="Отменить — убрать всё, что нарезалось"><svg class="i"><use href="#i-x"/></svg><span>Отменить</span></button>
   </div>
   <div class="card prog">
     <div class="top"><div><h2 id="stage">Готов к работе</h2><div class="mute" id="eta" style="margin-top:4px;font-size:13px">Нажми «Нарезать», и через 15–30 минут ролики будут готовы</div></div><div class="pct" id="pct">0%</div></div>
@@ -557,7 +568,7 @@ const app = window.app = {
   onDone(ok, cancelled){
     setBusy(false);
     if (ok) { $('#stage').textContent = 'Готово!'; $('#eta').textContent = 'Ролики во вкладке «Ролики» и в папке'; $('#pct').textContent='100%'; $('#bar i').style.width='100%'; renderSteps('done'); toast('Ролики готовы', 'ok'); }
-    else if (cancelled) { $('#stage').textContent = 'Остановлено'; $('#eta').textContent = ''; }
+    else if (cancelled) { const ab = $('#stage').textContent.startsWith('Отменяю'); $('#stage').textContent = ab ? 'Нарезка отменена' : 'Остановлено'; $('#eta').textContent = ab ? 'Всё убрано' : 'Готовые ролики — во вкладке «Ролики»'; $('#bar i').style.width = '0'; $('#pct').textContent = ''; renderSteps(); }
     else { $('#stage').textContent = 'Не получилось'; $('#eta').textContent = 'Открой «Подробный лог» и пришли текст ошибки Claude'; document.querySelector('details').open = true; }
     loadRecent();
   },
@@ -598,8 +609,8 @@ function renderSteps(stage){
 }
 function setBusy(b){
   state.busy = b; $('#bar').classList.toggle('run', b);
-  const g = $('#goBtn'); g.classList.toggle('main', !b); g.classList.toggle('danger', b);
-  g.querySelector('use').setAttribute('href', b ? '#i-stop' : '#i-cut'); g.querySelector('span').textContent = b ? 'Остановить' : 'Нарезать';
+  $('#goBtn').parentElement.classList.toggle('busy-run', b);
+  $('#stopBtn').disabled = $('#abortBtn').disabled = false;
 }
 async function start(url){
   if (state.busy) return;
@@ -607,7 +618,15 @@ async function start(url){
   renderSteps('audio'); state.started = Date.now(); setBusy(true);
   const ok = await api().start(url || ''); if (!ok) setBusy(false);
 }
-$('#goBtn').onclick = async () => { if (state.busy) { if (await ask('Остановить нарезку?', 'Уже готовые ролики останутся в папке.', 'Остановить')) { api().cancel(); $('#stage').textContent = 'Останавливаю…'; } } else start($('#url').value.trim()); };
+$('#goBtn').onclick = () => { if (!state.busy) start($('#url').value.trim()); };
+$('#stopBtn').onclick = async () => {
+  if (!await ask('Остановить нарезку?', 'Готовые ролики останутся в папке. Остальные доделывать не буду.', 'Остановить')) return;
+  $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(false); $('#stage').textContent = 'Останавливаю…'; $('#eta').textContent = '';
+};
+$('#abortBtn').onclick = async () => {
+  if (!await ask('Отменить нарезку?', 'Всё, что успело нарезаться с этого стрима, уйдёт в Корзину, а временные файлы удалятся. Как будто нарезки не было.', 'Отменить нарезку')) return;
+  $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(true); $('#stage').textContent = 'Отменяю и убираю…'; $('#eta').textContent = '';
+};
 $('#url').onkeydown = e => { if (e.key === 'Enter' && !state.busy) start($('#url').value.trim()); };
 $('#watch').onchange = e => { api().set_watch(e.target.checked); toast(e.target.checked ? 'Слежу за стримами' : 'Слежка выключена', 'info'); };
 

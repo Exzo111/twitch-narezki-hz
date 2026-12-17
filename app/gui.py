@@ -110,6 +110,9 @@ class Api:
         self._job_thread = None
         self._cfg = load_config()
         self._lwc = 0
+        self._skip_urls = set()
+        self._discard = False
+        self._cur_url = None
         self._live = None
         self._events = []
         self._qlock = threading.Lock()
@@ -187,9 +190,28 @@ class Api:
         self._job_thread.start()
         return True
 
-    def cancel(self):
+    def cancel(self, discard=False):
+        """Остановить (готовые ролики остаются) или отменить (убрать всё, что успело нарезаться)."""
+        self._discard = bool(discard)
+        if getattr(self, "_cur_url", None):
+            self._skip_urls.add(self._cur_url)  # слежка не начнёт этот стрим заново сама
         CANCEL.set()
         return True
+
+    def _discard_job(self):
+        import shutil
+        import main
+        out, work = main.CURRENT.get("out"), main.CURRENT.get("work")
+        if out and os.path.isdir(out):
+            try:
+                to_trash(out)
+            except Exception as e:
+                log(f"Не смог убрать папку с роликами: {e}")
+        if work and os.path.isdir(work):
+            time.sleep(1.0)  # дать ffmpeg и загрузке отпустить файлы
+            shutil.rmtree(work, ignore_errors=True)
+        main.CURRENT.update(out=None, work=None)
+        log("Нарезка отменена: всё, что успело сделаться, убрано" + (" (папка с роликами — в Корзине)." if out else "."))
 
     def _job(self, url):
         log("Начинаю: загружаю модули нарезки…")
@@ -216,14 +238,20 @@ class Api:
                     if not url:
                         log("У канала нет записей стримов (скрыты или удалены).")
                         return
+                self._cur_url = url
                 ok = bool(main.run_twitch(url, cfg))
         except Cancelled:
-            log("Остановлено.")
+            if getattr(self, "_discard", False):
+                self._discard_job()
+            else:
+                log("Остановлено. Готовые ролики остались в папке.")
         except Exception as e:
             log("Ошибка: " + str(e))
             log(traceback.format_exc()[-1500:])
             log("Скопируй текст ошибки и пришли Claude.")
         finally:
+            self._cur_url = None
+            self._discard = False
             self._js("onDone", ok, CANCEL.is_set())
 
     def set_watch(self, on):
@@ -814,6 +842,8 @@ class Api:
                     try:
                         url = src_mod.latest_vod_url(ch)
                         vid = src_mod.vod_id_from(url) if url else None
+                        if url in self._skip_urls:
+                            continue
                         if vid and vid not in main._state():
                             log(f"Новый стрим у {ch}: {url}")
                             self.start(url)

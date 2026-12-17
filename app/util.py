@@ -204,14 +204,23 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 def run(cmd, cwd=None, quiet=True):
     """Запускает команду, при ошибке показывает хвост вывода."""
     check_cancel()
-    res = subprocess.run(cmd, cwd=cwd, creationflags=NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    p = subprocess.Popen(cmd, cwd=cwd, creationflags=NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          encoding="utf-8", errors="replace")
-    if res.returncode != 0:
-        tail = "\n".join(res.stdout.strip().splitlines()[-25:])
-        raise RuntimeError(f"Команда завершилась с ошибкой (код {res.returncode}):\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")
+    while True:  # ждём, но каждые полсекунды проверяем «Остановить»
+        try:
+            out, _ = p.communicate(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            if CANCEL.is_set():
+                p.kill()
+                p.communicate()
+                raise Cancelled()
+    if p.returncode != 0:
+        tail = "\n".join((out or "").strip().splitlines()[-25:])
+        raise RuntimeError(f"Команда завершилась с ошибкой (код {p.returncode}):\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")
     if not quiet:
-        print(res.stdout)
-    return res.stdout
+        print(out)
+    return out
 
 
 def probe_duration(path):
