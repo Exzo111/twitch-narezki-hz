@@ -151,6 +151,11 @@ details[open] summary::before{transform:rotate(90deg)}
 .anim canvas{width:64px;height:64px;border-radius:12px;background:#0b0b0d;flex:none}
 .anim b{display:block;font-size:14px}
 .anim small{color:var(--mute)}
+.anim .eye{position:absolute;bottom:10px;right:10px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:#0000004d;color:var(--mute);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .15s,color .15s,border-color .15s}
+.anim:hover .eye{opacity:1}.anim .eye:hover{color:#fff;border-color:var(--violet)}
+.modal.vmodal .card{width:min(760px,92vw);text-align:left;padding:18px}
+.vmodal video{width:100%;aspect-ratio:9/8;background:#000;border-radius:14px;display:block}
+.vmodal .vwait{aspect-ratio:9/8;border-radius:14px;background:#0b0b0d;display:grid;place-items:center;color:var(--mute);text-align:center}
 .anim .ck{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;color:transparent}
 .anim.on .ck{background:var(--violet);border-color:var(--violet);color:#fff}
 .drop{margin:18px 0;padding:34px;border-radius:22px;border:2px dashed #3a3a42;background:radial-gradient(ellipse at top,#8c7cff0f,transparent 70%);text-align:center;cursor:pointer;transition:border .2s,background .2s}
@@ -338,14 +343,14 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
   <div class="head"><div><h1>Фоны</h1><p>Что будет в нижней половине ролика</p></div>
     <div class="seg" id="mode"><button data-m="mix">Всё вместе</button><button data-m="generated">Анимации</button><button data-m="folder">Мои видео</button></div></div>
   <div class="anims" id="anims">
-    <div class="anim" data-a="rings"><canvas width="128" height="128" data-anim="rings"></canvas><div><b>Шарик в кольцах</b><small>кольца и спираль из колец</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="strings"><canvas width="128" height="128" data-anim="strings"></canvas><div><b>Нитки</b><small>каждый удар — новая нить</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="multiply"><canvas width="128" height="128" data-anim="multiply"></canvas><div><b>Размножение</b><small>набивается до отказа и лопается</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="hexagon"><canvas width="128" height="128" data-anim="hexagon"></canvas><div><b>Шарик в фигуре</b><small>растёт, пока не взорвёт фигуру</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="glass"><canvas width="128" height="128" data-anim="glass"></canvas><div><b>Стекло</b><small>шарики размножаются и крошат стекло</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="spiral"><canvas width="128" height="128" data-anim="spiral"></canvas><div><b>Спираль</b><small>белые шары выедают набитую спираль</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="painter"><canvas width="128" height="128" data-anim="painter"></canvas><div><b>Кисть</b><small>рисует радужный след</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
-    <div class="anim" data-a="race"><canvas width="128" height="128" data-anim="race"></canvas><div><b>Гонка</b><small>кто первым вылетит из круга</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="rings"><button class="eye" data-view="rings" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="rings"></canvas><div><b>Шарик в кольцах</b><small>кольца и спираль из колец</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="strings"><button class="eye" data-view="strings" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="strings"></canvas><div><b>Нитки</b><small>каждый удар — новая нить</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="multiply"><button class="eye" data-view="multiply" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="multiply"></canvas><div><b>Размножение</b><small>набивается до отказа и лопается</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="hexagon"><button class="eye" data-view="hexagon" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="hexagon"></canvas><div><b>Шарик в фигуре</b><small>растёт, пока не взорвёт фигуру</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="glass"><button class="eye" data-view="glass" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="glass"></canvas><div><b>Стекло</b><small>шарики размножаются и крошат стекло</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="spiral"><button class="eye" data-view="spiral" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="spiral"></canvas><div><b>Спираль</b><small>белые шары выедают набитую спираль</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="painter"><button class="eye" data-view="painter" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="painter"></canvas><div><b>Кисть</b><small>рисует радужный след</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+    <div class="anim" data-a="race"><button class="eye" data-view="race" title="Посмотреть анимацию"><svg class="i" style="width:15px;height:15px"><use href="#i-play"/></svg></button><canvas width="128" height="128" data-anim="race"></canvas><div><b>Гонка</b><small>кто первым вылетит из круга</small></div><span class="ck"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
   </div>
   <div class="card" style="margin-top:18px;padding:16px 18px">
     <div class="row"><svg class="i" style="color:#ff6b6b"><use href="#i-film"/></svg><b style="font-size:14px">Фон по ссылке с YouTube</b><span class="mute" style="font-size:12px">скачается без звука, до 1080p, первые 10 минут</span></div>
@@ -531,6 +536,11 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
 
 <div class="toasts" id="toasts"></div>
 <div class="pop" id="wPop"><input type="text" id="wTxt"><label class="tog" style="margin-bottom:12px"><input type="checkbox" id="wMute"><i></i><span>Тишина на этом слове</span></label><div class="row"><button class="btn sm grow" id="wNo">Отмена</button><button class="btn main sm grow" id="wOk">Готово</button></div></div>
+<div class="modal vmodal" id="vmodal"><div class="card">
+  <div class="row" style="margin-bottom:12px"><h2 id="vT" style="margin:0">Анимация</h2><span class="grow"></span><button class="btn sm" id="vNew" title="Нарисовать другой случайный вариант"><svg class="i"><use href="#i-refresh"/></svg>Другой вариант</button><button class="btn sm" id="vClose">Закрыть</button></div>
+  <video id="vVid" autoplay loop muted playsinline></video><div class="vwait" id="vWait"><div><div class="sp" style="margin:0 auto 12px"></div>Рисую пример — секунд 15–30…</div></div>
+  <p class="mute" style="font-size:12px;margin:10px 0 0">Так она будет выглядеть в нижней половине ролика. В каждом ролике — новый случайный вариант.</p>
+</div></div>
 <div class="modal" id="modal"><div class="card"><h2 id="mT"></h2><p id="mP"></p><div class="row" style="justify-content:center"><button class="btn" id="mNo">Отмена</button><button class="btn main" id="mYes">Да</button></div></div></div>
 
 <script>
@@ -657,6 +667,19 @@ async function loadClips(){
 function setMode(m, save=true){ state.mode = m; $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (save) api().bg_options(state.mode, state.anims); }
 $$('#mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 function setAnims(save=true){ $$('.anim').forEach(a => a.classList.toggle('on', state.anims.includes(a.dataset.a))); if (save) api().bg_options(state.mode, state.anims); }
+const VIEW = {kind: null};
+function showAnim(url){ $('#vWait').style.display = url ? 'none' : 'grid'; const v = $('#vVid'); v.style.display = url ? 'block' : 'none'; if (url) { v.src = url; v.play().catch(() => {}); } }
+async function viewAnim(kind, fresh=false){
+  VIEW.kind = kind; $('#vT').textContent = $(`.anim[data-a="${kind}"] b`).textContent; $('#vmodal').classList.add('show'); showAnim(null);
+  const r = await api().anim_preview(kind, fresh);
+  if (!r.ok) { toast(r.error || 'Не получилось', 'error'); $('#vmodal').classList.remove('show'); return; }
+  if (r.url) showAnim(r.url);
+}
+app.onAnimPreview = (kind, url, err) => { if (VIEW.kind !== kind || !$('#vmodal').classList.contains('show')) return; if (err) { toast('Не нарисовалась: ' + err, 'error'); $('#vmodal').classList.remove('show'); } else showAnim(url); };
+$('#vClose').onclick = () => { $('#vmodal').classList.remove('show'); $('#vVid').pause(); $('#vVid').removeAttribute('src'); VIEW.kind = null; };
+$('#vmodal').onclick = e => { if (e.target.id === 'vmodal') $('#vClose').click(); };
+$('#vNew').onclick = () => { if (VIEW.kind) viewAnim(VIEW.kind, true); };
+$$('.anim .eye').forEach(b => b.onclick = e => { e.stopPropagation(); viewAnim(b.dataset.view); });
 $$('.anim').forEach(a => a.onclick = () => { const k = a.dataset.a; state.anims = state.anims.includes(k) ? state.anims.filter(x => x !== k) : state.anims.concat(k); setAnims(); });
 $('#drop').onclick = () => api().add_bg_dialog();
 ['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));

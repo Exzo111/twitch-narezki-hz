@@ -407,6 +407,44 @@ class Api:
             json.dump(res, f)
         return res
 
+    # ---------- просмотр анимаций ----------
+    def anim_preview(self, kind, fresh=False):
+        """Показать анимацию: готовую из кэша сразу, иначе нарисовать короткий пример (~20 сек) в фоне."""
+        import media
+        import render
+        import generators
+        if kind not in generators.GENERATORS:
+            return {"ok": False, "error": "Нет такой анимации"}
+        if not fresh:
+            files = render._cached(kind)
+            if files:
+                f = files[-1]
+                return {"ok": True, "url": media.url(f, int(os.path.getmtime(f)))}
+        busy = getattr(self, "_preview_busy", set())
+        self._preview_busy = busy
+        if kind in busy:
+            return {"ok": True, "pending": True}
+        busy.add(kind)
+
+        def work():
+            import random
+            if not self.busy():
+                CANCEL.clear()  # после «Остановить» флаг мог остаться — превью он мешать не должен
+            d = os.path.join(WORK, "anim_preview")
+            os.makedirs(d, exist_ok=True)
+            out = os.path.join(d, f"{kind}.mp4")
+            tmp = os.path.join(d, f"_{kind}.mp4")
+            try:
+                generators.make(tmp, 20, 540, 480, random.randrange(1 << 30), kind)
+                os.replace(tmp, out)
+                self._js("onAnimPreview", kind, media.url(out, int(time.time())), None)
+            except Exception as e:
+                self._js("onAnimPreview", kind, None, str(e)[:200])
+            finally:
+                busy.discard(kind)
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True, "pending": True}
+
     def _bg_choices(self):
         import generators
         import render

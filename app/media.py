@@ -5,10 +5,11 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from util import BACKGROUNDS, OUTPUT
+from util import BACKGROUNDS, OUTPUT, WORK
 
 _SERVER = None
-ROOTS = [os.path.abspath(OUTPUT), os.path.abspath(BACKGROUNDS)]
+ROOTS = [os.path.abspath(OUTPUT), os.path.abspath(BACKGROUNDS), os.path.abspath(os.path.join(WORK, "anim_cache")),
+         os.path.abspath(os.path.join(WORK, "anim_preview"))]
 TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
          ".mkv": "video/x-matroska", ".jpg": "image/jpeg", ".png": "image/png"}
 
