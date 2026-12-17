@@ -958,6 +958,13 @@ GENERATORS = {"rings": rings, "strings": strings, "multiply": multiply, "hexagon
               "painter": painter, "race": race}
 
 
+# новые версии по примерам из TikTok (глянец, неон, свечение) заменяют старые
+import gen3  # noqa: E402
+
+GENERATORS.update({"rings": gen3.rings, "multiply": gen3.multiply, "hexagon": gen3.hexagon,
+                   "glass": gen3.glass, "spiral": gen3.spiral})
+
+
 def make(path, dur, W, H, seed, kind=None, allowed=None):
     rng = np.random.default_rng(seed)
     if kind is None:
