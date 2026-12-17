@@ -27,7 +27,9 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "subtitle_position", "anthropic_api_key", "watch_interval_minutes", "mute_swears",
                 "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
                 "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
-                "chat_overlay", "parts_enabled", "channels", "telegram_commands"]
+                "chat_overlay", "parts_enabled", "channels", "telegram_commands",
+                "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
+                "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max"]
 
 
 def to_trash(path):
@@ -205,6 +207,9 @@ class Api:
                 os.makedirs(s.work, exist_ok=True)
                 ok = bool(main.process(s, cfg))
             else:
+                if not url and not self._channels():
+                    log("Сначала впиши ник стримера: Настройки → «Канал и ролики».")
+                    return
                 if not url:
                     log("Ищу последний стрим…")
                     url = src_mod.latest_vod_url((self._channels() or [cfg["channel"]])[0])
@@ -322,6 +327,9 @@ class Api:
             "cuts": [[round(a - off, 2), round(b - off, 2)] for a, b in proj.get("cuts") or []],
             "hook": [round(proj["hook"][0] - off, 2), round(proj["hook"][1] - off, 2)] if proj.get("hook") else None,
             "part": proj.get("part"),
+            "chat": [{"i": i, "t": round(c[0] - off, 2), "nick": str(c[1])[:16], "msg": str(c[2])[:60],
+                      "off": i in set(proj.get("chat_off") or [])} for i, c in enumerate(proj.get("chat") or [])],
+            "chat_on": proj.get("chat_on") if proj.get("chat_on") is not None else bool(self._cfg.get("chat_overlay", True)),
             "words": words, "bg_note": bg.get("note", ""), "bg_path": bg.get("path", ""),
             "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
             "strip": strip, "wave": wave, "bgs": self._bg_choices(),
@@ -411,6 +419,10 @@ class Api:
             if "hook" in edit:
                 h = edit.get("hook")
                 proj["hook"] = [off + float(h[0]), off + float(h[1])] if h else None
+            if "chat_on" in edit:
+                proj["chat_on"] = bool(edit["chat_on"])
+            if "chat_off" in edit:
+                proj["chat_off"] = sorted({int(i) for i in edit["chat_off"]})
             for w in edit.get("words", []):
                 i = int(w["i"])
                 if 0 <= i < len(proj["words"]):
@@ -648,8 +660,9 @@ class Api:
     def save_settings(self, data):
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
-                "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed"}
-        floats = {"end_padding_seconds", "top_zoom", "max_pause"}
+                "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed",
+                "subtitle_words", "subtitle_offset", "subtitle_outline", "chat_size", "chat_rows", "chat_bg", "chat_max"}
+        floats = {"end_padding_seconds", "top_zoom", "max_pause", "chat_seconds"}
         for k in SETTING_KEYS:
             if k not in data:
                 continue
@@ -662,6 +675,15 @@ class Api:
                 elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses",
                            "speaker_switch", "hook_enabled", "chat_overlay", "parts_enabled", "telegram_commands"):
                     v = bool(v)
+                elif k in ("subtitle_color", "subtitle_highlight"):
+                    v = str(v).strip().lstrip("#").upper()
+                    if not __import__("re").fullmatch(r"[0-9A-F]{6}", v):
+                        continue
+                elif k == "chat_pos":
+                    if v not in ("lb", "rb", "lt", "rt"):
+                        continue
+                elif k == "channel":
+                    v = str(v).strip().lower().rstrip("/").split("/")[-1].lstrip("@")
                 elif k == "channels":
                     import re as _re
                     raw = v if isinstance(v, list) else _re.split(r"[\s,;]+", str(v))
@@ -919,7 +941,8 @@ def main():
     api = Api()
     window = webview.create_window(f"StreamClipper {app_version()}", url=UI, js_api=api, width=1200, height=800,
                                    min_size=(1000, 680), background_color="#111113",
-                                   minimized="--minimized" in sys.argv)
+                                   minimized="--minimized" in sys.argv,
+                                   maximized="--minimized" not in sys.argv)
     api._window = window
     add_log_hook(lambda line: api._js("onLog", line))
     add_progress_hook(lambda f, st, t: api._js("onProgress", f, st, t))

@@ -20,7 +20,7 @@ OUTPUT = os.path.join(ROOT, "готовые_ролики")
 WORK = os.path.join(ROOT, "temp")
 
 DEFAULTS = {
-    "channel": "whyousolonely",
+    "channel": "",
     "clips_per_stream": 8,
     "min_clip_seconds": 12,
     "max_clip_seconds": 45,
@@ -76,6 +76,16 @@ DEFAULTS = {
     "subtitle_quality": "good",
     "subtitle_dictionary": "",
     "max_pause": 0.5,
+    "subtitle_words": 1,
+    "subtitle_highlight": "FFE14D",
+    "subtitle_offset": 0,
+    "subtitle_outline": 8,
+    "chat_size": 40,
+    "chat_pos": "lb",
+    "chat_rows": 3,
+    "chat_seconds": 2.6,
+    "chat_bg": 55,
+    "chat_max": 14,
 }
 
 

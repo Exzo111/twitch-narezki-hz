@@ -47,9 +47,34 @@ def _clean(word, upper):
     return w.upper() if upper else w
 
 
+def _ass_col(hex_rgb, alpha=0):
+    c = (str(hex_rgb or "FFFFFF").lstrip("#") + "FFFFFF")[:6]
+    return f"&H{alpha:02X}{c[4:6]}{c[2:4]}{c[0:2]}"
+
+
+def _chunks(ws, n):
+    """Группы по n слов: новая группа и после паузы, и после конца фразы."""
+    groups, cur = [], []
+    for i, w in enumerate(ws):
+        if cur and (len(cur) >= n or w["start"] - cur[-1]["end"] > 0.6
+                    or re.search(r"[.!?…]$", cur[-1]["text"].strip())):
+            groups.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        groups.append(cur)
+    return groups
+
+
 def write_ass(path, words, clip_start, clip_end, cfg, y, extra=None):
-    col = cfg.get("subtitle_color", "FFFFFF").lstrip("#")
-    col_ass = f"&H00{col[4:6]}{col[2:4]}{col[0:2]}"
+    col = cfg.get("subtitle_color", "FFFFFF")
+    hl = cfg.get("subtitle_highlight", "FFE14D")
+    size = int(cfg.get("subtitle_size", 92))
+    n = max(1, min(3, int(cfg.get("subtitle_words", 1))))
+    outline = max(0, min(16, int(cfg.get("subtitle_outline", 8))))
+    chat_size = int(cfg.get("chat_size", 40))
+    chat_bg = int(255 * (1 - max(0, min(100, int(cfg.get("chat_bg", 55)))) / 100))
+    font = cfg.get("subtitle_font", "Arial Black")
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {OUT_W}
@@ -59,31 +84,51 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: W,{cfg.get('subtitle_font', 'Arial Black')},{cfg.get('subtitle_size', 92)},{col_ass},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,1
-Style: Chat,Arial,40,&H00FFFFFF,&H000000FF,&H8C000000,&H8C000000,-1,0,0,0,100,100,0,0,3,10,0,1,40,40,0,1
-Style: Badge,{cfg.get('subtitle_font', 'Arial Black')},46,&H00FFFFFF,&H000000FF,&H00E85C6C,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,7,40,40,0,1
-Style: Next,{cfg.get('subtitle_font', 'Arial Black')},58,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,40,40,0,1
+Style: W,{font},{size},{_ass_col(col)},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},3,5,40,40,0,1
+Style: Chat,Arial,{chat_size},&H00FFFFFF,&H000000FF,&H{chat_bg:02X}000000,&H{chat_bg:02X}000000,-1,0,0,0,100,100,0,0,3,{max(4, chat_size // 4)},0,1,40,40,0,1
+Style: Badge,{font},46,&H00FFFFFF,&H000000FF,&H00E85C6C,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,7,40,40,0,1
+Style: Next,{font},58,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,40,40,0,1
 Style: Flash,Arial,10,&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
-    ws = [w for w in words if w["end"] > clip_start and w["start"] < clip_end]
     upper = bool(cfg.get("subtitle_uppercase", True))
-    for i, w in enumerate(ws):
+    ws = []
+    for w in words:
+        if w["end"] <= clip_start or w["start"] >= clip_end:
+            continue
         txt = _clean(w["text"], upper)
         if w.get("mute"):
             txt = swears.mask(txt)
-        if not txt:
-            continue
-        s = w["start"] - clip_start
-        nxt = ws[i + 1]["start"] - clip_start if i + 1 < len(ws) else s + 1.0
-        e = min(nxt, (w["end"] - clip_start) + 0.5, s + 1.5)
-        e = max(e, s + 0.12)
-        txt = txt.replace("{", "(").replace("}", ")")
-        anim = r"{\fscx118\fscy118\t(0,90,\fscx100\fscy100)" + rf"\pos(540,{y})}}"
-        lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},W,,0,0,0,,{anim}{txt}")
+        txt = txt.replace("{", "(").replace("}", ")").replace("\\", "")
+        if txt:
+            ws.append({**w, "txt": txt, "j": len(ws)})
+    hl_tag = "\\c" + _ass_col(hl) + "&"
+    base_tag = "\\c" + _ass_col(col) + "&"
+    for g in _chunks(ws, n):
+        # ширина строки примерно; если не влезает в 1000 px — ужимаем
+        est = sum(len(w["txt"]) for w in g) * size * 0.66 + (len(g) - 1) * size * 0.3
+        sc = min(100, int(100 * 1000 / est)) if est > 0 else 100
+        for i, w in enumerate(g):
+            s = w["start"] - clip_start
+            nxt = g[i + 1]["start"] - clip_start if i + 1 < len(g) else None
+            if nxt is None:
+                e = min((w["end"] - clip_start) + 0.5, s + 1.5)
+                j = w["j"]
+                if j + 1 < len(ws):
+                    e = min(e, ws[j + 1]["start"] - clip_start)
+            else:
+                e = nxt
+            e = max(e, s + 0.12)
+            if len(g) == 1:
+                body = w["txt"]
+            else:
+                body = " ".join((("{" + hl_tag + "}") + x["txt"] + ("{" + base_tag + "}")) if k == i else x["txt"]
+                                for k, x in enumerate(g))
+            pop = r"\fscx118\fscy118\t(0,90,\fscx{0}\fscy{0})".format(sc) if i == 0 else rf"\fscx{sc}\fscy{sc}"
+            lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},W,,0,0,0,,{{{pop}\\pos(540,{y})}}{body}")
     lines += list(extra or [])
     with open(path, "w", encoding="utf-8") as f:
         f.write(head + "\n".join(lines) + "\n")
@@ -258,38 +303,70 @@ def _ass_esc(t):
     return str(t).replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
+def subtitle_y(cfg, top_h):
+    pos = cfg.get("subtitle_position", "middle")
+    bot_h = OUT_H - top_h
+    y = top_h if pos == "middle" else (top_h + bot_h // 2 if pos == "bottom" else top_h // 2)
+    return max(80, min(OUT_H - 80, y + int(cfg.get("subtitle_offset", 0))))
+
+
 def overlay_lines(proj, segs, hook_len, total, top_h, cfg):
     """Чат на экране, метка «Часть N», «продолжение в профиле» и вспышка после хука."""
     out = []
     if hook_len > 0:  # короткая белая вспышка: «а теперь с начала»
         out.append(f"Dialogue: 2,{_ass_time(hook_len - 0.02)},{_ass_time(hook_len + 0.22)},Flash,,0,0,0,,"
                    r"{\an7\pos(0,0)\alpha&H40&\fad(0,200)\p1}m 0 0 l 1080 0 1080 1920 0 1920{\p0}")
-    # сообщения чата: появляются слева в верхней половине, максимум 3 одновременно
-    if cfg.get("chat_overlay", True) and proj.get("chat"):
+    # сообщения чата: позиция, размер, число строк и время — из настроек; отдельные можно скрыть в редакторе
+    chat_on = proj.get("chat_on")
+    if chat_on is None:
+        chat_on = cfg.get("chat_overlay", True)
+    if chat_on and proj.get("chat"):
         off = proj["source_offset"]
-        shown, slot_end = 0, [0.0, 0.0, 0.0]
+        size = int(cfg.get("chat_size", 40))
+        rows = max(1, min(5, int(cfg.get("chat_rows", 3))))
+        stay = float(cfg.get("chat_seconds", 2.6))
+        limit = int(cfg.get("chat_max", 14))
+        where = cfg.get("chat_pos", "lb")
+        hidden = set(proj.get("chat_off") or [])
+        step = int(size * 1.75)
+        max_chars = max(14, int(880 / (0.55 * size)))
+        right = where.endswith("r") or where in ("rb", "rt")
+        top = where in ("lt", "rt")
+        x = OUT_W - 40 if right else 40
+        an = (9 if right else 7) if top else (3 if right else 1)
+        y0 = (130 if proj.get("part") else 50) if top else top_h - 60
+        sy, half = subtitle_y(cfg, top_h), int(cfg.get("subtitle_size", 92)) * 0.6 + 16
+        if not top and sy - half < y0 < sy + half + 200:
+            y0 = int(sy - half)  # чат не налезает на субтитры
+        if top and y0 - 20 < sy + half and sy - half < y0 + rows * step:
+            y0 = int(sy + half + 10)
+        shown, slot_end = 0, [0.0] * rows
         colors = ["&H00FF8C8C&", "&H0066D9FF&", "&H00A8FF8C&", "&H00FFB48C&", "&H00F08CFF&"]
         last_t = -9
-        for t, nick, msg in proj["chat"]:
+        for idx, (t, nick, msg) in enumerate(proj["chat"]):
+            if idx in hidden:
+                continue
             o = to_output(segs, t - off)
             if o is None:
                 continue
             o += hook_len
-            if o - last_t < 0.45 or shown >= 14 or o > total - 0.8:
+            if o - last_t < 0.45 or shown >= limit or o > total - 0.8:
                 continue
-            free = [r for r in range(3) if slot_end[r] <= o]
+            free = [r for r in range(rows) if slot_end[r] <= o]
             if not free:
                 continue
             row = free[0]
             last_t = o
             shown += 1
-            end = min(total, o + 2.6)
+            end = min(total, o + stay)
             slot_end[row] = end
-            yy = top_h - 110 - row * 70
+            yy = y0 + row * step if top else y0 - row * step
             col = colors[sum(map(ord, str(nick))) % len(colors)]
+            nick_s = _ass_esc(nick)[:16]
+            text = _ass_esc(msg)[:max(4, max_chars - len(nick_s) - 2)]
             out.append(f"Dialogue: 1,{_ass_time(o)},{_ass_time(end)},Chat,,0,0,0,,"
-                       f"{{\\an1\\pos(40,{yy})\\fad(120,250)\\c{col}}}{_ass_esc(nick)[:16]}: "
-                       f"{{\\c&H00FFFFFF&}}{_ass_esc(msg)[:40]}")
+                       f"{{\\an{an}\\pos({x},{yy})\\fad(120,250)\\c{col}}}{nick_s}: "
+                       f"{{\\c&H00FFFFFF&}}{text}")
     part = proj.get("part")
     if part:
         k, n = part
@@ -365,8 +442,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         words_out = hw + words_out
     extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg)
     ass = os.path.join(proj_dir, "subs.ass")
-    pos = cfg.get("subtitle_position", "middle")
-    y = top_h if pos == "middle" else (top_h + bot_h // 2 if pos == "bottom" else top_h // 2)
+    y = subtitle_y(cfg, top_h)
     write_ass(ass, words_out, 0.0, total, cfg, y, extra)
 
     parts = []

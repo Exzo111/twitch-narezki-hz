@@ -215,6 +215,29 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .tl .hook span{position:absolute;top:3px;left:4px;font-size:10px;font-weight:800;color:#ffd08a}
 .tl .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ff5c8a;z-index:4;pointer-events:none}
 .tl-legend{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:6px}
+.look{display:grid;grid-template-columns:1fr 1fr 250px;gap:0 32px;align-items:start}
+@media (max-width:1250px){.look{grid-template-columns:1fr 250px}.look>div:nth-child(2){grid-column:1}.pvwrap{grid-row:1/3;grid-column:2}}
+h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color:var(--violet);margin:14px 0 4px}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+#s-cpos{display:grid;grid-template-columns:1fr 1fr;border-radius:20px;gap:2px}
+#s-cpos button{white-space:nowrap}
+.sw button{width:30px;height:30px;border-radius:50%;border:2px solid #ffffff22;cursor:pointer;padding:0}
+.sw button.on{outline:2px solid var(--violet);outline-offset:3px;border-color:#fff}
+.pvwrap{position:sticky;top:10px;padding-top:14px}
+.pv{position:relative;width:234px;aspect-ratio:9/16;border-radius:22px;overflow:hidden;border:1px solid var(--line);background:#000;box-shadow:0 20px 50px -20px #7c6cff66}
+.pv-top{position:absolute;left:0;right:0;top:0;background:radial-gradient(120% 80% at 50% 35%,#3a3350,#16141d);overflow:hidden}
+.pv-face{position:absolute;left:30%;top:22%;width:26%;aspect-ratio:3/4;border-radius:45%;background:#d9b9a0;box-shadow:0 60px 0 30px #2d2a3a}
+.pv-face.two{left:62%;top:30%;width:20%;background:#c79b80;opacity:.8}
+.pv-bot{position:absolute;left:0;right:0;bottom:0;background:repeating-linear-gradient(115deg,#ff8fb1 0 14px,#ffd36e 14px 28px,#7ee0c3 28px 42px,#9e8cff 42px 56px);animation:pvslide 4s linear infinite;background-size:200% 100%}
+@keyframes pvslide{to{background-position:-112px 0}}
+.pv-sub{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%);font-family:'Arial Black',Arial,sans-serif;font-weight:900;white-space:nowrap;paint-order:stroke fill}
+.pv-chat{position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none}
+.pv-chat div{position:absolute;font:700 10px Arial,sans-serif;color:#fff;padding:1px 3px;white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis}
+.chatlist{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto;padding:2px}
+.cm{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:10px;background:#ffffff08;font-size:13px;cursor:pointer}
+.cm b{flex:none}.cm span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.cm em{font-style:normal;font-size:11px;color:var(--dim);flex:none}
+.cm.off{opacity:.35;text-decoration:line-through}
 .words{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto;padding:2px}
 .wd{padding:5px 11px;border-radius:99px;background:#ffffff0d;border:1px solid transparent;font-size:13px;font-weight:600;cursor:pointer}
 .wd:hover{border-color:#8c7cff88}
@@ -355,6 +378,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
         <div class="row" style="margin-bottom:10px"><h2 style="font-size:14px">Субтитры</h2><span class="mute" style="font-size:12px">нажми на слово, чтобы исправить или заглушить</span></div>
         <div class="words" id="edWords"></div>
       </div>
+      <div class="card" style="margin-top:12px;padding:16px" id="edChatCard">
+        <div class="row" style="margin-bottom:10px"><h2 style="font-size:14px">Чат на экране</h2><span class="mute" style="font-size:12px">нажми на сообщение, чтобы скрыть или вернуть</span><span class="grow"></span><label class="tog"><input type="checkbox" id="edChatOn"><i></i><span style="font-size:13px">в этом ролике</span></label></div>
+        <div class="chatlist" id="edChat"></div>
+      </div>
       <div class="card" style="margin-top:12px;padding:16px">
         <div class="row" style="margin-bottom:10px"><h2 style="font-size:14px">Фон снизу</h2><span class="mute" style="font-size:12px" id="edBgNote"></span></div>
         <div class="bgpick" id="edBgs"></div>
@@ -375,8 +402,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   <div class="head"><div><h1>Настройки</h1><p>Сохраняются для всех следующих нарезок</p></div></div>
   <div class="sets">
     <div class="card"><h2>Канал и ролики</h2>
-      <div class="field"><div class="lb">Главный канал на Twitch</div><input type="text" id="s-channel" style="height:44px"></div>
-      <div class="field"><div class="lb"><div>Ещё стримеры <span>· по одному в строке, можно ссылкой</span></div></div><textarea id="s-channels" placeholder="evacry&#10;escort&#10;shesterni"></textarea></div>
+      <div class="field"><div class="lb">Главный канал на Twitch</div><input type="text" id="s-channel" style="height:44px" placeholder="kawaii_cyka"></div>
+      <div class="field"><div class="lb"><div>Ещё стримеры <span>· по одному в строке, можно ссылкой</span></div></div><textarea id="s-channels" placeholder="kaneki_ken&#10;kai_angel"></textarea></div>
       <div class="field" data-r="clips_per_stream" data-min="3" data-max="15" data-step="1"><div class="lb">Роликов со стрима<output></output></div></div>
       <div class="field" data-r="min_clip_seconds" data-min="8" data-max="30" data-step="1" data-u=" сек"><div class="lb">Минимальная длина<output></output></div></div>
       <div class="field" data-r="max_clip_seconds" data-min="20" data-max="90" data-step="1" data-u=" сек"><div class="lb">Максимальная длина<output></output></div></div>
@@ -386,22 +413,49 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     <div class="card"><h2>Картинка</h2>
       <div class="field" data-r="top_height" data-min="700" data-max="1200" data-step="10" data-u=" px"><div class="lb"><div>Высота стримера <span>· из 1920</span></div><output></output></div></div>
       <div class="field" data-r="top_zoom" data-min="1" data-max="1.8" data-step="0.05" data-u="×"><div class="lb">Приближение лица<output></output></div></div>
-      <div class="field" data-r="subtitle_size" data-min="50" data-max="140" data-step="1"><div class="lb">Размер субтитров<output></output></div></div>
       <div class="field" data-r="target_mb" data-min="6" data-max="40" data-step="1" data-u=" МБ"><div class="lb"><div>Размер ролика <span>· примерно, для ~35 сек</span></div><output></output></div></div>
-      <div class="field"><div class="lb">Где субтитры</div><div class="seg" id="s-pos"><button data-v="middle">На стыке</button><button data-v="bottom">Внизу</button><button data-v="top">Вверху</button></div></div>
-      <div class="field"><label class="tog"><input type="checkbox" id="s-upper"><i></i><span>Субтитры ЗАГЛАВНЫМИ</span></label></div>
     </div>
 
 
+    <div class="card" style="grid-column:1/-1"><h2>Субтитры и чат на экране</h2>
+      <div class="look">
+        <div>
+          <h3 class="sub">Субтитры</h3>
+          <div class="field" data-r="subtitle_size" data-min="50" data-max="140" data-step="1"><div class="lb">Размер<output></output></div></div>
+          <div class="field"><div class="lb">Слов на экране</div><div class="seg" id="s-words"><button data-v="1">1 слово</button><button data-v="2">2 слова</button><button data-v="3">3 слова</button></div></div>
+          <div class="field"><div class="lb">Где</div><div class="seg" id="s-pos"><button data-v="middle">На стыке</button><button data-v="bottom">Внизу</button><button data-v="top">Вверху</button></div></div>
+          <div class="field" data-r="subtitle_offset" data-min="-400" data-max="400" data-step="10" data-u=" px"><div class="lb"><div>Сдвиг <span>· минус — выше, плюс — ниже</span></div><output></output></div></div>
+          <div class="field" data-r="subtitle_outline" data-min="0" data-max="16" data-step="1"><div class="lb">Обводка<output></output></div></div>
+          <div class="field"><div class="lb">Цвет</div><div class="sw" id="s-col"></div></div>
+          <div class="field" id="hlField"><div class="lb"><div>Цвет текущего слова <span>· когда слов больше одного</span></div></div><div class="sw" id="s-hl"></div></div>
+          <div class="field"><label class="tog"><input type="checkbox" id="s-upper"><i></i><span>ЗАГЛАВНЫМИ</span></label></div>
+          <div class="field"><div class="lb">Качество распознавания</div><div class="seg" id="s-quality"><button data-v="fast">Быстро</button><button data-v="good">Хорошо</button><button data-v="best">Максимум</button></div></div>
+          <div class="field"><div class="lb"><div>Словарь <span>· ники, имена, сленг через запятую — Whisper будет их узнавать и писать правильно</span></div></div><textarea id="s-dict" placeholder="kawaii_cyka, kaneki_ken, kai_angel, кринж, донат"></textarea></div>
+        </div>
+        <div>
+          <h3 class="sub">Чат</h3>
+          <div class="field"><label class="tog"><input type="checkbox" id="s-chat"><i></i><span>Показывать сообщения чата<small>в редакторе можно скрыть отдельные</small></span></label></div>
+          <div class="field"><div class="lb">Где</div><div class="seg" id="s-cpos"><button data-v="lb">Слева внизу</button><button data-v="rb">Справа внизу</button><button data-v="lt">Слева вверху</button><button data-v="rt">Справа вверху</button></div></div>
+          <div class="field" data-r="chat_size" data-min="28" data-max="64" data-step="1"><div class="lb">Размер<output></output></div></div>
+          <div class="field" data-r="chat_rows" data-min="1" data-max="5" data-step="1"><div class="lb">Сообщений одновременно<output></output></div></div>
+          <div class="field" data-r="chat_seconds" data-min="1.5" data-max="5" data-step="0.1" data-u=" сек"><div class="lb">Сколько висит сообщение<output></output></div></div>
+          <div class="field" data-r="chat_bg" data-min="0" data-max="100" data-step="5" data-u="%"><div class="lb">Плотность подложки<output></output></div></div>
+          <div class="field" data-r="chat_max" data-min="4" data-max="30" data-step="1"><div class="lb">Максимум сообщений за ролик<output></output></div></div>
+        </div>
+        <div class="pvwrap"><div class="pv" id="pv">
+          <div class="pv-top" id="pvTop"><div class="pv-face"></div><div class="pv-face two"></div></div>
+          <div class="pv-bot" id="pvBot"></div>
+          <div class="pv-chat" id="pvChat"></div>
+          <div class="pv-sub" id="pvSub"></div>
+        </div><p class="mute" style="font-size:12px;text-align:center;margin-top:8px">Так будет в ролике</p></div>
+      </div>
+    </div>
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
         <div class="field"><label class="tog"><input type="checkbox" id="s-hook"><i></i><span>Хук в начале<small>ролик открывается 1–2 сек самого яркого момента</small></span></label></div>
-        <div class="field"><label class="tog"><input type="checkbox" id="s-chat"><i></i><span>Сообщения чата на экране<small>реакции зрителей всплывают слева</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
         <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
-        <div class="field"><div class="lb">Качество субтитров</div><div class="seg" id="s-quality"><button data-v="fast">Быстро</button><button data-v="good">Хорошо</button><button data-v="best">Максимум</button></div></div>
-        <div class="field" style="grid-column:1/-1"><div class="lb"><div>Словарь для субтитров <span>· ники, имена, сленг — через запятую, чтобы Whisper их узнавал</span></div></div><textarea id="s-dict" placeholder="whyousolonely, Мелстрой, кринж, донат"></textarea></div>
       </div>
     </div>
     <div class="card" style="grid-column:1/-1"><h2>Telegram-бот</h2>
@@ -486,6 +540,7 @@ const app = window.app = {
     $('#watch').checked = d.watch; $('#s-auto').checked = d.autostart;
     if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
     fillSettings(); renderSteps(); setMode(state.mode, false); setAnims(false);
+    if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('set'); setTimeout(() => { $('#s-channel').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Сохранить»', 'info'); }, 300); }
     tgStatus(d.telegram || {}); if (d.tiktok) ttRender(d.tiktok); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
     if (d.busy) setBusy(true);
     loadRecent(); loadBgs();
@@ -637,15 +692,60 @@ function fillSettings(){
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
+  $$('#s-words button').forEach(b => b.classList.toggle('on', b.dataset.v === String(s.subtitle_words || 1)));
+  $$('#s-cpos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.chat_pos || 'lb')));
+  swatches('#s-col', s.subtitle_color || 'FFFFFF'); swatches('#s-hl', s.subtitle_highlight || 'FFE14D');
   $$('[data-r]').forEach(f => {
     let r = f.querySelector('input'); const k = f.dataset.r;
     if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => paint(f, r); }
     r.value = s[k] ?? f.dataset.min; paint(f, r);
   });
+  preview();
 }
+const COLORS = ['FFFFFF','FFE14D','FFB240','FF5C8A','9E8CFF','7CFFB2','6ED3FF'];
+function swatches(sel, cur){
+  const box = $(sel); box.innerHTML = '';
+  COLORS.forEach(c => { const b = document.createElement('button'); b.style.background = '#' + c; b.dataset.v = c; b.classList.toggle('on', c === cur.toUpperCase());
+    b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); preview(); }; box.append(b); });
+}
+const segv = (sel, def) => ($(sel + ' button.on') || {}).dataset?.v || def;
+const rv = k => { const i = $(`[data-r="${k}"] input`); return i ? parseFloat(i.value) : 0; };
+function preview(){
+  const pv = $('#pv'); if (!pv || !$('[data-r="subtitle_size"] input')) return;
+  const W = pv.clientWidth || 234, k = W / 1080, H = W * 1920 / 1080;
+  const top = rv('top_height') || 960;
+  $('#pvTop').style.height = top * k + 'px'; $('#pvBot').style.height = (1920 - top) * k + 'px';
+  const pos = segv('#s-pos', 'middle'); let y = pos === 'middle' ? top : pos === 'bottom' ? top + (1920 - top) / 2 : top / 2;
+  y = Math.max(80, Math.min(1840, y + rv('subtitle_offset')));
+  const n = +segv('#s-words', '1'), col = '#' + segv('#s-col', 'FFFFFF'), hl = '#' + segv('#s-hl', 'FFE14D');
+  $('#hlField').style.opacity = n > 1 ? 1 : .4;
+  const up = $('#s-upper').checked, words = ['ну', 'ты', 'видел'].slice(0, n).map(w => up ? w.toUpperCase() : w);
+  const size = rv('subtitle_size'), sub = $('#pvSub');
+  sub.style.top = y * k + 'px'; sub.style.fontSize = size * k + 'px'; sub.style.color = col;
+  sub.style.webkitTextStroke = (rv('subtitle_outline') * 2 * k) + 'px #000';
+  sub.innerHTML = words.map((w, i) => n > 1 && i === n - 1 ? `<span style="color:${hl}">${w}</span>` : w).join(' ');
+  const box = $('#pvChat'); box.innerHTML = '';
+  if (!$('#s-chat').checked) return;
+  const cp = segv('#s-cpos', 'lb'), cs = rv('chat_size'), rows = rv('chat_rows'), bg = rv('chat_bg') / 100;
+  const msgs = [['kawaii_cyka','АХАХАХ ну он даёт','#8c8cff'],['kaneki_ken','легенда','#ffd966'],['kai_angel','клип клип клип','#8cffa8'],['kawaii_cyka','это база','#8cb4ff'],['kai_angel','ору','#ff8cf0']];
+  const right = cp[0] === 'r', topSide = cp[1] === 't', step = cs * 1.75;
+  const half = size * 0.6 + 16; let y0 = topSide ? 50 : top - 60;
+  if (!topSide && y - half < y0 && y0 < y + half + 200) y0 = y - half;
+  if (topSide && y0 - 20 < y + half && y - half < y0 + rows * step) y0 = y + half + 10;
+  for (let r = 0; r < rows; r++) {
+    const [nick, msg, c] = msgs[r], d = document.createElement('div');
+    d.innerHTML = `<span style="color:${c}">${nick}:</span> ${msg}`;
+    d.style.fontSize = cs * k + 'px'; d.style.background = `rgba(0,0,0,${bg})`;
+    d.style[right ? 'right' : 'left'] = 40 * k + 'px';
+    if (topSide) d.style.top = (y0 + r * step) * k + 'px'; else d.style.top = (y0 - r * step - cs * 1.2) * k + 'px';
+    box.append(d);
+  }
+}
+$('#p-set').addEventListener('input', preview); $('#p-set').addEventListener('change', preview);
 function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.setProperty('--p', p + '%'); const st = parseFloat(f.dataset.step); const dec = st < 0.1 ? 2 : st < 1 ? 1 : 0; f.querySelector('output').textContent = (+r.value).toFixed(dec) + (f.dataset.u || ''); }
 $$('#s-pos button').forEach(b => b.onclick = () => $$('#s-pos button').forEach(x => x.classList.toggle('on', x === b)));
 $$('#s-quality button').forEach(b => b.onclick = () => $$('#s-quality button').forEach(x => x.classList.toggle('on', x === b)));
+['#s-words', '#s-cpos', '#s-pos'].forEach(sel => $$(sel + ' button').forEach(b => b.addEventListener('click', () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); preview(); })));
 $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.target.checked); e.target.checked = on; toast(on ? 'Будет запускаться вместе с Windows' : 'Автозапуск выключен', 'info'); };
 $('#saveBtn').onclick = async () => {
   const d = {channel: $('#s-channel').value, anthropic_api_key: $('#s-key').value, subtitle_uppercase: $('#s-upper').checked,
@@ -653,7 +753,9 @@ $('#saveBtn').onclick = async () => {
              channels: $('#s-channels').value, hook_enabled: $('#s-hook').checked, chat_overlay: $('#s-chat').checked,
              parts_enabled: $('#s-parts').checked, speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
              telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
-             subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle'};
+             subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
+             subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),
+             subtitle_color: segv('#s-col', 'FFFFFF'), subtitle_highlight: segv('#s-hl', 'FFE14D')};
   $$('[data-r]').forEach(f => d[f.dataset.r] = parseFloat(f.querySelector('input').value));
   const r = await api().save_settings(d); state.settings = r.settings; $('#chan').textContent = r.channel; $('#ava').textContent = (r.channel||'?')[0].toUpperCase(); fillSettings(); toast('Сохранено', 'ok');
 };
@@ -663,7 +765,7 @@ $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastCh
 /* ===================== РЕДАКТОР ===================== */
 const ED = {d:null, start:0, end:0, cuts:[], words:[], bg:'keep', playing:false, back:'clips', hook:null};
 const fmt1 = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0') + '.' + Math.floor((s%1)*10); };
-function showPage(id){ $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id)); $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === id)); }
+function showPage(id){ if (id === 'set') setTimeout(preview, 0); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id)); $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === id)); }
 async function openEditor(clip){
   ED.back = $('#p-cut').classList.contains('on') ? 'cut' : 'clips';
   showPage('edit'); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
@@ -674,8 +776,25 @@ async function openEditor(clip){
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
   drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none'; $('#edTt').style.display = d.tiktok ? '' : 'none';
   $('#edBgNote').textContent = d.bg_note ? 'сейчас: ' + d.bg_note : '';
-  renderBgs(); renderTl(); renderWords();
+  ED.chatOff = new Set((d.chat || []).filter(c => c.off).map(c => c.i)); ED.chatOn = !!d.chat_on;
+  renderBgs(); renderTl(); renderWords(); renderChat();
 }
+function renderChat(){
+  const list = (ED.d.chat || []).filter(c => c.t >= ED.start - 0.5 && c.t <= ED.end + 0.5);
+  $('#edChatCard').style.display = (ED.d.chat || []).length ? '' : 'none';
+  $('#edChatOn').checked = ED.chatOn;
+  const box = $('#edChat'); box.innerHTML = '';
+  box.style.opacity = ED.chatOn ? 1 : .4;
+  if (!list.length) { box.innerHTML = '<span class="mute" style="font-size:13px">В этом отрезке чат молчал</span>'; return; }
+  list.forEach(c => {
+    const el = document.createElement('div'); el.className = 'cm' + (ED.chatOff.has(c.i) ? ' off' : '');
+    el.innerHTML = `<em>${fmt1(c.t - ED.start)}</em><b></b><span></span>`;
+    el.querySelector('b').textContent = c.nick; el.querySelector('span').textContent = c.msg;
+    el.onclick = () => { ED.chatOff.has(c.i) ? ED.chatOff.delete(c.i) : ED.chatOff.add(c.i); el.classList.toggle('off'); };
+    box.append(el);
+  });
+}
+$('#edChatOn').onchange = e => { ED.chatOn = e.target.checked; renderChat(); };
 function drawWave(w){
   const svg = $('#tlWave'); const n = w.length || 1; svg.setAttribute('viewBox', `0 0 ${n} 100`);
   let path = ''; w.forEach((v, i) => { const h = Math.max(1, v*90); path += `M${i} ${100-h}V100`; });
@@ -761,7 +880,7 @@ $('#edDel').onclick = async () => { if (!ED.d) return; stopPreview();
 $('#edBack').onclick = () => { stopPreview(); $('#edClip').pause(); showPage(ED.back); if (ED.back === 'clips') loadClips(); else loadRecent(); };
 $('#edRender').onclick = async () => {
   if (!ED.d) return; stopPreview();
-  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg});
+  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg, chat_on: ED.chatOn, chat_off: [...ED.chatOff]});
   if (!ok) return toast('Уже пересобираю — подожди', 'warn');
   $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Пересобираю ролик…'; $('#edRender').disabled = true;
 };

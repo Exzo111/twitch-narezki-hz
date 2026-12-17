@@ -53,10 +53,34 @@ def read_wav(wav_path, start, end):
     return np.frombuffer(buf, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def _dict_words(cfg):
+    return [w.strip() for w in re.split(r"[,\n]", cfg.get("subtitle_dictionary", "") or "") if w.strip()]
+
+
+def fix_with_dictionary(words, cfg):
+    """Если Whisper написал слово почти как в словаре (кавайй → кавай) — ставим написание из словаря."""
+    import difflib
+    vocab = [w for w in _dict_words(cfg) if " " not in w and len(w) >= 4]
+    if not vocab:
+        return words
+    low = {v.lower(): v for v in vocab}
+    out = []
+    for s, e, txt in words:
+        m = re.match(r"^(\W*)(.*?)(\W*)$", txt)
+        pre, core, post = m.groups() if m else ("", txt, "")
+        k = core.lower()
+        if len(k) >= 4 and k not in low:
+            best = difflib.get_close_matches(k, low.keys(), n=1, cutoff=0.8)
+            if best:
+                core = low[best[0]]
+        out.append((s, e, pre + core + post))
+    return out
+
+
 def _prompt(cfg):
-    words = [w.strip() for w in re.split(r"[,\n]", cfg.get("subtitle_dictionary", "") or "") if w.strip()]
+    words = _dict_words(cfg)
     base = "Стрим на Twitch, стример общается с чатом и прохожими."
-    return base + (" " + ", ".join(words[:40]) + "." if words else "")
+    return base + (" " + ", ".join(words[:20]) + "." if words else "")
 
 
 def _batched(m):
@@ -75,9 +99,10 @@ def _batched(m):
 def _run(m, audio, cfg, p, vad):
     kw = dict(language=cfg.get("language") or None, word_timestamps=True, beam_size=p["beam"],
               condition_on_previous_text=False, initial_prompt=_prompt(cfg),
-              # защита от зацикливания на шуме: меньше повторных попыток и ограничение длины ответа
-              temperature=[0.0, 0.3, 0.6], max_new_tokens=200, repetition_penalty=1.05,
-              no_repeat_ngram_size=4, hallucination_silence_threshold=2.0)
+              # защита от зацикливания на шуме: меньше повторных попыток, штраф за повторы
+              temperature=[0.0, 0.3, 0.6], repetition_penalty=1.05,
+              no_repeat_ngram_size=6, hallucination_silence_threshold=2.0,
+              hotwords=", ".join(_dict_words(cfg)[:15]) or None)
     vad_p = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
     on_gpu = "cuda" in str(getattr(getattr(m, "model", None), "device", "")).lower()
     segments = None
@@ -171,6 +196,7 @@ def transcribe(wav_path, start, end, cfg):
             words = _run(m, audio, cfg, p, vad=True)
         else:
             raise
+    words = fix_with_dictionary(words, cfg)
     out = []
     for s, e, txt in words:
         s, e = a0 + s, a0 + e

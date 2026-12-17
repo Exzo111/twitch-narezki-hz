@@ -162,7 +162,7 @@ def process(source, cfg):
     clip_points = []
     if getattr(source, "vod_id", None):
         import twitch_api
-        clip_points = twitch_api.vod_clips(cfg, cfg["channel"], source.vod_id, getattr(source, "vod_start", None),
+        clip_points = twitch_api.vod_clips(cfg, getattr(source, "channel", None) or cfg["channel"], source.vod_id, getattr(source, "vod_start", None),
                                            duration)
     found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points)
     if not found:
@@ -342,6 +342,9 @@ def run_twitch(url, cfg):
 
 def watch(cfg):
     ch = cfg["channel"]
+    if not ch:
+        log("Сначала впиши ник стримера в программе: Настройки → «Канал и ролики».")
+        return
     every = max(5, int(cfg.get("watch_interval_minutes", 20)))
     log(f"Слежу за каналом {ch}. Проверка каждые {every} мин. Закрой окно, чтобы остановить.")
     while True:
@@ -390,6 +393,9 @@ def main():
             os.makedirs(s.work, exist_ok=True)
             process(s, cfg)
         else:
+            if not a.vod and not cfg.get("channel"):
+                log("Сначала впиши ник стримера в программе: Настройки → «Канал и ролики».")
+                return
             url = a.vod or src_mod.latest_vod_url(cfg["channel"])
             if not url:
                 log(f"У канала {cfg['channel']} нет записей стримов (может, они скрыты или удалены).")

@@ -90,4 +90,4 @@ echo   Запускай StreamClipper с рабочего стола.
 echo   При первой нарезке скачается модель Whisper (~1.5 ГБ).
 echo ============================================
 start "" "%TARGET%" %ARGS%
-pause
+if not defined SC_FROM_SETUP pause
