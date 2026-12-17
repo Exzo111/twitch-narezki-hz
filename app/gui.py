@@ -858,7 +858,16 @@ class Api:
             threading.Thread(target=tgbot.loop, args=(self,), daemon=True).start()
         except Exception as e:
             log(f"Telegram-команды не запустились: {e}")
+        last_upd = time.time()
         while True:
+            if time.time() - last_upd > 15 * 60:  # программа может быть открыта сутками — проверяем обновления сами
+                last_upd = time.time()
+                try:
+                    new = updater.check(self._cfg)
+                    if new:
+                        self._js("onUpdate", new)
+                except Exception:
+                    pass
             try:
                 import tiktok
                 if tiktok.tick(load_config()):
