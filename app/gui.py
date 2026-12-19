@@ -144,12 +144,9 @@ class Api:
                     anims.append(k)
             save_config({"animations": anims, "anims_v2": True})
             self._cfg = load_config()
-        if not self._cfg.get("anims_v3"):  # плинко → стекло, плюс спираль
-            anims = [a for a in (self._cfg.get("animations") or []) if a not in ("plinko", "saw")]
-            for k in ("glass", "spiral"):
-                if k not in anims:
-                    anims.append(k)
-            save_config({"animations": anims, "anims_v3": True})
+        if not self._cfg.get("anims_v4"):  # убраны анимации, которые не выходят 1 в 1 с примерами
+            anims = [a for a in (self._cfg.get("animations") or []) if a not in ("glass", "spiral", "multiply", "plinko", "saw")]
+            save_config({"animations": anims or ["rings"], "anims_v4": True, "anims_v3": True, "anims_v2": True})
             self._cfg = load_config()
         self._last_poll = time.time()
         if not self._started:
@@ -449,7 +446,7 @@ class Api:
         import generators
         import render
         out = [{"id": "keep", "label": "Как сейчас", "kind": "keep"}, {"id": "random", "label": "Случайный", "kind": "random"}]
-        names = {"rings": "Кольца", "strings": "Нитки", "multiply": "Шарики"}
+        names = {"rings": "Кольца", "strings": "Нитки", "hexagon": "Шарик в фигуре"}
         for k in generators.GENERATORS:
             if render._cached(k):
                 out.append({"id": "anim:" + k, "label": names.get(k, k), "kind": "anim", "anim": k})
