@@ -8,3 +8,5 @@
 StreamClipper.exe
 __pycache__/
 *.pyc
+/config.json.bak
+/config.broken.json

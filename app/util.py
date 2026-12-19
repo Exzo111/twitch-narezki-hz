@@ -145,28 +145,65 @@ def check_cancel():
         raise Cancelled()
 
 
-def load_config():
-    path = os.path.join(ROOT, "config.json")
-    cfg = dict(DEFAULTS)
-    if os.path.exists(path):
+_CFG_LOCK = threading.Lock()
+
+
+def read_json(path, default=None):
+    """Читает JSON; если файл пустой или битый — возвращает default, а не роняет программу."""
+    try:
         with open(path, encoding="utf-8-sig") as f:
-            user = json.load(f)
-        cfg.update({k: v for k, v in user.items() if not k.startswith("_")})
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, data):
+    """Пишет JSON надёжно: сначала во временный файл, потом подменяет — файл никогда не остаётся пустым."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _read_user_config():
+    path = os.path.join(ROOT, "config.json")
+    if not os.path.exists(path):
+        return {}
+    user = read_json(path)
+    if isinstance(user, dict):
+        return user
+    # файл настроек испорчен (например, компьютер выключился во время записи) — берём запасную копию
+    bak = read_json(path + ".bak")
+    try:
+        os.replace(path, os.path.join(ROOT, "config.broken.json"))
+    except OSError:
+        pass
+    if isinstance(bak, dict):
+        write_json(path, bak)
+        return bak
+    return {}
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    with _CFG_LOCK:
+        user = _read_user_config()
+    cfg.update({k: v for k, v in user.items() if not k.startswith("_")})
     return cfg
 
 
 def save_config(cfg):
     path = os.path.join(ROOT, "config.json")
-    data = {}
-    if os.path.exists(path):
+    with _CFG_LOCK:  # два потока не пишут настройки одновременно
+        data = _read_user_config()
+        data.update(cfg)
+        write_json(path, data)
         try:
-            with open(path, encoding="utf-8-sig") as f:
-                data = json.load(f)
-        except Exception:
-            data = {}
-    data.update(cfg)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+            write_json(path + ".bak", data)
+        except OSError:
+            pass
 
 
 def _tool(name):
