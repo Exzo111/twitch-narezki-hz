@@ -338,19 +338,13 @@ class App(BaseTk):
         top.grid(row=0, column=0, sticky="ew")
         ctk.CTkLabel(top, text="Что ставить в нижнюю половину", font=ctk.CTkFont(size=14, weight="bold")).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 6), columnspan=4)
-        modes = {"mix": "Анимации + мои фоны", "generated": "Только анимации", "folder": "Только мои фоны"}
+        modes = {"folder": "Мои фоны"}
         self.mode_names = modes
         self.mode_seg = ctk.CTkSegmentedButton(top, values=list(modes.values()), command=self._save_bg_opts,
                                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER)
         self.mode_seg.set(modes.get(self.cfg.get("background", "mix"), modes["mix"]))
         self.mode_seg.grid(row=1, column=0, columnspan=4, sticky="w", padx=16)
         self.anim_vars = {}
-        for i, (k, t) in enumerate((("rings", "Шарик в кольцах"), ("strings", "Нитки"),
-                                    ("hexagon", "Шарик в фигуре"))):
-            v = ctk.BooleanVar(value=k in self.cfg.get("animations", []))
-            ctk.CTkCheckBox(top, text=t, variable=v, command=self._save_bg_opts, fg_color=ACCENT).grid(
-                row=2, column=i, sticky="w", padx=16, pady=(10, 14))
-            self.anim_vars[k] = v
 
         self.drop = ctk.CTkFrame(pg, height=110, corner_radius=12, border_width=2,
                                  border_color=("gray70", "gray35"), fg_color=CARD2)

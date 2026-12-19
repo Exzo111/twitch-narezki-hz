@@ -158,7 +158,7 @@ class Api:
             "watch": bool(self._cfg.get("watch_enabled")),
             "autostart": self._autostart_on(),
             "settings": {k: self._cfg.get(k) for k in SETTING_KEYS},
-            "background": self._cfg.get("background", "mix"),
+            "background": "folder",
             "animations": self._cfg.get("animations", []),
             "busy": bool(self._job_thread and self._job_thread.is_alive()),
             "live": self._live,
@@ -404,52 +404,8 @@ class Api:
             json.dump(res, f)
         return res
 
-    # ---------- просмотр анимаций ----------
-    def anim_preview(self, kind, fresh=False):
-        """Показать анимацию: готовую из кэша сразу, иначе нарисовать короткий пример (~20 сек) в фоне."""
-        import media
-        import render
-        import generators
-        if kind not in generators.GENERATORS:
-            return {"ok": False, "error": "Нет такой анимации"}
-        if not fresh:
-            files = render._cached(kind)
-            if files:
-                f = files[-1]
-                return {"ok": True, "url": media.url(f, int(os.path.getmtime(f)))}
-        busy = getattr(self, "_preview_busy", set())
-        self._preview_busy = busy
-        if kind in busy:
-            return {"ok": True, "pending": True}
-        busy.add(kind)
-
-        def work():
-            import random
-            if not self.busy():
-                CANCEL.clear()  # после «Остановить» флаг мог остаться — превью он мешать не должен
-            d = os.path.join(WORK, "anim_preview")
-            os.makedirs(d, exist_ok=True)
-            out = os.path.join(d, f"{kind}.mp4")
-            tmp = os.path.join(d, f"_{kind}.mp4")
-            try:
-                generators.make(tmp, 20, 540, 480, random.randrange(1 << 30), kind)
-                os.replace(tmp, out)
-                self._js("onAnimPreview", kind, media.url(out, int(time.time())), None)
-            except Exception as e:
-                self._js("onAnimPreview", kind, None, str(e)[:200])
-            finally:
-                busy.discard(kind)
-        threading.Thread(target=work, daemon=True).start()
-        return {"ok": True, "pending": True}
-
     def _bg_choices(self):
-        import generators
-        import render
         out = [{"id": "keep", "label": "Как сейчас", "kind": "keep"}, {"id": "random", "label": "Случайный", "kind": "random"}]
-        names = {"rings": "Кольца", "strings": "Нитки", "hexagon": "Шарик в фигуре"}
-        for k in generators.GENERATORS:
-            if render._cached(k):
-                out.append({"id": "anim:" + k, "label": names.get(k, k), "kind": "anim", "anim": k})
         for f in self._bg_files()[:24]:
             out.append({"id": "file:" + f, "label": os.path.splitext(os.path.basename(f))[0], "kind": "file",
                         "thumb": thumb_data(f, 200, 3)})
@@ -501,10 +457,6 @@ class Api:
             choice = edit.get("bg", "keep")
             if choice == "random":
                 proj["bg"] = None
-            elif choice.startswith("anim:"):
-                files = render._cached(choice[5:])
-                if files:
-                    proj["bg"] = {"path": rnd.choice(files), "offset": 0.0, "note": "анимация: " + choice[5:]}
             elif choice.startswith("file:") and os.path.exists(choice[5:]):
                 f = choice[5:]
                 dur = max(1.0, duration(f) - (proj["end"] - proj["start"]) - 1)

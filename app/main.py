@@ -132,8 +132,9 @@ def process(source, cfg):
 
     timer = {}
     t0 = time.time()
-    # залипательные анимации готовятся заранее, пока качается стрим
-    threading.Thread(target=render.prefill_animations, args=(cfg,), daemon=True).start()
+    render.cleanup_animations()
+    if not render.folder_backgrounds():
+        log("⚠ В папке «фоны» пусто — снизу будет размытый стример. Добавь видео на вкладке «Фоны».")
 
     wav = os.path.join(work, "audio.wav")
     progress(0.02, "audio", "Скачиваю звук и чат")

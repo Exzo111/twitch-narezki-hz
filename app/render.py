@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 
 import faces
-import generators
 import swears
 from util import BACKGROUNDS, FONTS, NO_WINDOW, WORK, ffmpeg_bin, log, probe_duration, probe_size, run, video_encoder_args
 
@@ -144,82 +143,22 @@ def folder_backgrounds():
     return sorted(set(files))
 
 
-ANIM_CACHE = os.path.join(WORK, "anim_cache")
-ANIM_LEN = 80       # секунд в одном готовом файле анимации
-ANIM_KEEP = 3        # сколько файлов каждого вида держать
-_anim_lock = threading.Lock()
-
-
-def _cached(kind):
-    return sorted(glob.glob(os.path.join(ANIM_CACHE, f"{kind}_*.mp4")))
-
-
-def prefill_animations(cfg):
-    """Заранее рисует анимации (один раз), потом они берутся из кэша мгновенно.
-    Каждый запуск добавляет одну свежую, чтобы ролики не повторялись."""
-    if cfg.get("background") == "folder" and folder_backgrounds():
-        return
-    with _anim_lock:
-        os.makedirs(ANIM_CACHE, exist_ok=True)
-        # переделанные анимации: старые готовые файлы этих видов выбрасываем один раз
-        mark = os.path.join(ANIM_CACHE, "v6.txt")
-        if not os.path.exists(mark):
-            for k in ("multiply", "hexagon", "rings", "plinko", "glass", "spiral", "saw"):
-                for f in _cached(k):
-                    try:
-                        os.remove(f)
-                    except OSError:
-                        pass
-            open(mark, "w").close()
-        kinds = [k for k in (cfg.get("animations") or []) if k in generators.GENERATORS]
-        for k in kinds:
-            files = _cached(k)
-            need = 1 if len(files) < ANIM_KEEP else 0
-            for _ in range(need):
-                seed = random.randrange(1 << 30)
-                tmp = os.path.join(ANIM_CACHE, f"_{k}_{seed}.mp4")
-                try:
-                    generators.make(tmp, ANIM_LEN, OUT_W, 960, seed, k)
-                    os.replace(tmp, os.path.join(ANIM_CACHE, f"{k}_{seed}.mp4"))
-                except Exception as e:
-                    log(f"Анимация {k} не нарисовалась: {e}")
-                    try:
-                        os.remove(tmp)
-                    except OSError:
-                        pass
-                    break
-            files = _cached(k)
-            for old in sorted(files, key=os.path.getmtime)[:-ANIM_KEEP]:
-                try:
-                    os.remove(old)
-                except OSError:
-                    pass
+def cleanup_animations():
+    """Анимаций больше нет — удаляем их старые записи, чтобы не занимали место."""
+    import shutil
+    for d in ("anim_cache", "anim_preview"):
+        shutil.rmtree(os.path.join(WORK, d), ignore_errors=True)
 
 
 def pick_background(work, idx, dur, cfg, H):
-    """Путь к видео для низа и смещение начала."""
-    mode = cfg.get("background", "mix")
+    """Видео для низа из папки «фоны» и смещение начала. Папка пустая — None (низом будет размытый стример)."""
     files = folder_backgrounds()
-    if not cfg.get("animations"):
-        mode = "folder" if files else mode
-    use_folder = files and (mode == "folder" or (mode == "mix" and random.random() < 0.5))
-    if use_folder:
-        f = random.choice(files)
-        d = probe_duration(f)
-        off = random.uniform(0, max(0.0, d - dur - 1)) if d > dur + 2 else 0.0
-        return f, off, "фон: " + os.path.basename(f)
-    kinds = [k for k in (cfg.get("animations") or list(generators.GENERATORS)) if k in generators.GENERATORS]
-    ready = [(k, f) for k in kinds for f in _cached(k)]
-    if not ready:
-        with _anim_lock:  # анимации ещё рисуются заранее — дождёмся, это быстрее, чем рисовать каждую заново
-            ready = [(k, f) for k in kinds for f in _cached(k)]
-    if ready:
-        k, f = random.choice(ready)
-        off = random.uniform(0, max(0.0, ANIM_LEN - dur - 1))
-        return f, off, "анимация: " + k
-    path = os.path.join(work, f"anim_{idx:02d}.mp4")
-    kind = generators.make(path, dur + 0.5, OUT_W, H, seed=random.randrange(1 << 30), allowed=kinds)
-    return path, 0.0, "анимация: " + kind
+    if not files:
+        return None, 0.0, "без фона"
+    f = random.choice(files)
+    d = probe_duration(f)
+    off = random.uniform(0, max(0.0, d - dur - 1)) if d > dur + 2 else 0.0
+    return f, off, "фон: " + os.path.basename(f)
 
 
 # ---------- сборка ----------
@@ -434,10 +373,10 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
 
     # фон снизу: тот же, что был (с новой длиной), или подобрать
     bg = proj.get("bg") or {}
-    if not bg.get("path") or not os.path.exists(bg["path"]):
+    if not bg.get("path") or not os.path.exists(bg["path"]) or "anim_cache" in str(bg.get("path")):
         path, off, note = pick_background(proj_dir, 0, total, cfg, bot_h)
         bg = {"path": path, "offset": off, "note": note}
-    else:
+    elif bg.get("path"):
         d = probe_duration(bg["path"])
         if bg.get("offset", 0) + total > d - 0.5:
             bg["offset"] = max(0.0, random.uniform(0, max(0.0, d - total - 1)))
@@ -474,8 +413,12 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
     graph = (
         "".join(parts) +
-        f"{''.join(labels)}concat=n={len(all_segs)}:v=1:a=1[top][acat];"
-        f"[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},setsar=1,fps=30[bot];"
+        f"{''.join(labels)}concat=n={len(all_segs)}:v=1:a=1[top0][acat];" +
+        (f"[top0]null[top];[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+         f"setsar=1,fps=30[bot];" if bg.get("path") else
+         # фонов нет — снизу тот же стример, увеличенный и размытый
+         f"[top0]split[top][tb];[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+         f"boxblur=20:2,eq=brightness=-0.08,setsar=1[bot];") +
         f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     )
@@ -483,8 +426,9 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     with open(graph_file, "w", encoding="utf-8") as f:
         f.write(graph)
     tmp_out = out_path + ".part"
-    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src),
-           "-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"]),
+    bg_in = (["-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"])]
+             if bg.get("path") else [])
+    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src), *bg_in,
            "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
            *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", "30", "-c:a", "aac", "-b:a", "128k",
