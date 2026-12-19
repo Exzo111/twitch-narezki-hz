@@ -162,7 +162,7 @@ def prefill_animations(cfg):
     with _anim_lock:
         os.makedirs(ANIM_CACHE, exist_ok=True)
         # переделанные анимации: старые готовые файлы этих видов выбрасываем один раз
-        mark = os.path.join(ANIM_CACHE, "v4.txt")
+        mark = os.path.join(ANIM_CACHE, "v5.txt")
         if not os.path.exists(mark):
             for k in ("multiply", "hexagon", "rings", "plinko", "glass", "spiral", "saw"):
                 for f in _cached(k):

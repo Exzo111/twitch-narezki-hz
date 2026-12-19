@@ -151,7 +151,7 @@ def rings(path, dur, W, H, seed):
     cx, cy = W / 2, H / 2
     c = np.array([cx, cy])
     maxR = min(W, H) / 2 - 20
-    g = 900.0
+    g = 120.0  # в примере шарик почти парит
     glow = Glow(W, H)
     dust = Shards()
     w = _Writer(path, W, H)
@@ -159,22 +159,22 @@ def rings(path, dur, W, H, seed):
 
     def new_level():
         style = rng.choice(["teal", "violet", "teal"])
-        n = int(rng.integers(20, 27))
-        minR = maxR * rng.uniform(0.3, 0.38)
+        n = int(rng.integers(24, 31))
+        minR = maxR * rng.uniform(0.32, 0.38)
         step = (maxR - minR) / (n - 1)
         base = rng.uniform(0, 360)
         shift = rng.uniform(7, 13) * rng.choice([-1, 1])
-        spd = rng.uniform(40, 70) * rng.choice([-1, 1])
-        gap = rng.uniform(95, 135) if style == "teal" else rng.uniform(20, 32)
+        spd = rng.uniform(25, 45) * rng.choice([-1, 1])
+        gap = rng.uniform(85, 115) if style == "teal" else rng.uniform(20, 32)
         if style == "violet":
             shift = rng.uniform(15, 40) * rng.choice([-1, 1])
         st.update(style=style, rings=[{"r": minR + k * step, "rot": (base + k * shift) % 360, "alive": True}
                                       for k in range(n)],
-                  spd=spd, gap=gap, th=max(3, int(step * 0.55)), br=6.0, flash=0.4)
+                  spd=spd, gap=gap, th=max(3, int(step * 0.68)), br=6.0, flash=0.0)
 
     new_level()
     pos = c + rng.uniform(-20, 20, 2)
-    vel = np.array([rng.uniform(-250, 250), -150.0])
+    vel = np.array([rng.uniform(-250, 250), -250.0])
     trail = []
     t = 0.0
     for f in range(int(dur * FPS) + 2):
@@ -199,9 +199,10 @@ def rings(path, dur, W, H, seed):
                             ring["alive"] = False  # прошёл — кольцо рассыпается
                             st["br"] = min(16.0, st["br"] + 0.25)
                             col = (230, 225, 210) if st["style"] == "teal" else (255, 150, 150)
-                            for a in np.linspace(0, 2 * math.pi, 40, endpoint=False):
-                                dust.add(cx + ring["r"] * math.cos(a), cy + ring["r"] * math.sin(a), 2, col, rng,
-                                         (20, 140), (1.5, 3))
+                            if st["style"] != "teal":  # фиолетовые кольца рассыпаются пылью, бирюзовые просто исчезают
+                                for a in np.linspace(0, 2 * math.pi, 40, endpoint=False):
+                                    dust.add(cx + ring["r"] * math.cos(a), cy + ring["r"] * math.sin(a), 2, col, rng,
+                                             (20, 140), (1.5, 3))
                     else:
                         n = d / max(dist, 1e-6)
                         vn = vel @ n
@@ -209,12 +210,12 @@ def rings(path, dur, W, H, seed):
                             vel -= 2 * vn * n
                             vel += np.array([-n[1], n[0]]) * rng.uniform(-50, 50)
                             sp = float(np.hypot(*vel))
-                            vel *= min(max(sp, 520), 1000) / max(sp, 1e-6)
+                            vel *= min(max(sp, 330), 520) / max(sp, 1e-6)
                         pos = c + n * (inner - br - 0.5)
             elif dist > maxR + 60:
                 new_level()
                 pos = c.copy()
-                vel = np.array([rng.uniform(-250, 250), -200.0])
+                vel = np.array([rng.uniform(-250, 250), -250.0])
                 trail = []
             dust.step(dt, 60)
             st["flash"] = max(0.0, st["flash"] - dt * 2)
@@ -228,11 +229,13 @@ def rings(path, dur, W, H, seed):
             if st["style"] == "teal":
                 # у прорези — белое, дальше — бирюзовое (как в примере)
                 n = 14
+                nr = len(st["rings"])
+                inner = 1 - k / max(1, nr - 1)  # внутренние кольца белее
                 for i in range(n):
                     s0 = a0 + (a1 - a0) * i / n
                     s1 = a0 + (a1 - a0) * (i + 1) / n + 0.5
-                    kk = min(1.0, i / 5)
-                    col = (int(255 - 75 * kk), int(255 - 75 * kk), int(255 - 175 * kk))
+                    kk = min(1.0, max(0.0, i / n * 1.6 - inner * 0.9))
+                    col = (int(255 - 90 * kk), int(255 - 85 * kk), int(255 - 185 * kk))
                     cv2.ellipse(img, (int(cx), int(cy)), (int(r["r"]), int(r["r"])), 0, s0, s1, col, st["th"], cv2.LINE_AA)
             else:
                 col = (255, 120, 120)
@@ -244,6 +247,8 @@ def rings(path, dur, W, H, seed):
         trail.append(pos.copy())
         trail = trail[-12:]
         br = st["br"]
+        if st["style"] == "teal":
+            trail = trail[-1:]  # в бирюзовом примере у шарика нет хвоста
         for i in range(len(trail) - 1):  # хвост кометы: оранжевый → розовый
             k = (i + 1) / len(trail)
             col = (int(60 + 120 * k), int(150 - 40 * k), 255)
@@ -266,15 +271,15 @@ def multiply(path, dur, W, H, seed):
     cx, cy = W / 2, H / 2
     R = min(W, H) / 2 - 16
     c = np.array([cx, cy])
-    g = 750.0
-    br = 13.0
-    AW = 12.0
+    g = 0.0  # в примере шарики летают без тяжести и забивают круг равномерно
+    br = 11.0
+    AW = 11.0
     shards = Shards()
     w = _Writer(path, W, H)
     st = {}
 
     def new_round():
-        ra = R * rng.uniform(0.27, 0.33)
+        ra = R * rng.uniform(0.3, 0.36)
         shape = rng.choice(["S", "8", "CC"])
         if shape == "S":
             arcs = [((0, -ra), -150, 90, ra), ((0, ra), 30, 270, ra)]
@@ -288,7 +293,8 @@ def multiply(path, dur, W, H, seed):
         n = len(st["cols"])
         a = rng.uniform(0, 2 * math.pi, n)
         P = c + np.column_stack([np.cos(a), np.sin(a)]) * R * 0.7
-        V = rng.uniform(-300, 300, (n, 2))
+        a2 = rng.uniform(0, 2 * math.pi, n)
+        V = np.column_stack([np.cos(a2), np.sin(a2)]) * 380
         return P, V, np.arange(n), np.zeros(n)
 
     def geom():
@@ -318,7 +324,7 @@ def multiply(path, dur, W, H, seed):
                     o = hit & (vn > 0)
                     V[o] -= 2 * vn[o, None] * n[o]
                     sp = np.hypot(V[o, 0], V[o, 1]) + 1e-6
-                    V[o] *= (np.clip(sp, 450, 950) / sp)[:, None]
+                    V[o] *= (np.clip(sp, 260, 520) / sp)[:, None]
                     P[hit] = c + n[hit] * (R - br - 0.5)
                     idx = np.nonzero(o & (CD <= 0))[0][:5]  # раздвоение
                     if len(idx):
@@ -378,7 +384,7 @@ def multiply(path, dur, W, H, seed):
                         np.add.at(V, i[m], imp)
                         np.add.at(V, j[m], -imp)
                 sp = np.hypot(V[:, 0], V[:, 1]) + 1e-6
-                V *= (np.clip(sp, 0, 1100) / sp)[:, None]
+                V *= (np.clip(sp, 200, 600) / sp)[:, None]
                 if len(P) * br * br / (R * R) > st["full"]:
                     st["boom"] = t  # места нет — круг лопается
                     st["flash"] = 1.0
@@ -395,16 +401,25 @@ def multiply(path, dur, W, H, seed):
                 P, V, F, CD = new_round()
         img = np.zeros((H, W, 3), np.uint8)
         if st["boom"] is None:
-            cv2.circle(img, (int(cx), int(cy)), int(R), (245, 245, 245), 3, cv2.LINE_AA)
+            cv2.circle(img, (int(cx), int(cy)), int(R), (245, 245, 245), 2, cv2.LINE_AA)
         for (x, y), ff in zip(P, F):
             blit(img, ball_sprite(br, st["cols"][ff % len(st["cols"])]), x, y)
         if st["boom"] is None:
             for ac, a1, a2, ra in geom():
-                for col, th in (((120, 120, 122), int(AW * 2)), ((178, 178, 180), int(AW * 2) - 7)):
+                for col, th in (((105, 105, 108), int(AW * 2)), ((170, 170, 172), int(AW * 2) - 5)):
                     cv2.ellipse(img, (int(ac[0]), int(ac[1])), (int(ra), int(ra)), 0, math.degrees(a1),
                                 math.degrees(a2), col, th, cv2.LINE_AA)
-            cv2.circle(img, (int(cx), int(cy)), 16, (200, 200, 205), -1, cv2.LINE_AA)
-            cv2.circle(img, (int(cx), int(cy)), 6, (110, 110, 115), -1, cv2.LINE_AA)
+            gear = []  # шестерёнка на стыке дуг, как в примере
+            for k in range(32):
+                a = st["rot"] * 3 + k * math.pi / 16
+                rr = 30 if k % 2 == 0 else 23
+                gear.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+            cv2.fillPoly(img, [np.array(gear, np.int32)], (225, 225, 228), cv2.LINE_AA)
+            cv2.circle(img, (int(cx), int(cy)), 9, (150, 150, 155), -1, cv2.LINE_AA)
+            cv2.circle(img, (int(cx), int(cy)), 4, (90, 90, 95), -1, cv2.LINE_AA)
+            for k in range(6):
+                a = st["rot"] * 3 + k * math.pi / 3
+                cv2.circle(img, (int(cx + 16 * math.cos(a)), int(cy + 16 * math.sin(a))), 3, (150, 150, 155), -1, cv2.LINE_AA)
         shards.draw(img)
         flash(img, st["flash"])
         w.write(img)
@@ -532,8 +547,8 @@ def glass(path, dur, W, H, seed):
     glow = Glow(W, H)
     shards = Shards()
     w = _Writer(path, W, H)
-    rails = [R * k for k in (0.27, 0.40, 0.53, 0.66, 0.79)]
-    RW = 5
+    rails = [R * k for k in (0.30, 0.43, 0.56, 0.69, 0.82)]
+    RW = 3
     BG = (42, 12, 3)
     qW, qH = W // 4, H // 4
     st = {}
@@ -553,11 +568,12 @@ def glass(path, dur, W, H, seed):
                          "col": PALETTE[int(rng.integers(len(PALETTE)))]})
         rr = (rails[-1] + R) / 2
         toks.append({"p": c + np.array([10.0, rr]), "n": 2, "glow": 0.0, "col": PALETTE[1]})
-        cols = [_bgr(h, 0.62, 0.78) for h in (0.78, 0.5, 0.36, 0.9, 0.62)]  # фиолетовый, бирюза, зелень, розовый, синий
-        cols = [cols[i] for i in rng.permutation(len(cols))]
+        pairs = [((212, 85, 47), (122, 179, 63)), ((143, 64, 208), (208, 63, 106)), ((200, 70, 60), (90, 60, 200)),
+                 ((180, 150, 40), (210, 60, 150))]  # BGR: синий→зелёный, розовый→фиолетовый, …
+        cols = [pairs[i] for i in rng.permutation(len(pairs))]
         st.update(h0=h0, mask=mask, total=int((mask > 0).sum()), toks=toks, boom=None, flash=0.5, t0=now,
-                  bcols=cols, bc=[(rng.uniform(qW * 0.5, qW), rng.uniform(0, qH)) for _ in cols],
-                  bv=[rng.uniform(-6, 6, 2) for _ in cols], spawn=0.0)
+                  pairs=cols, spawn=0.0, ang=rng.uniform(0, math.pi))
+        st["bcols"] = [cols[0][0], cols[0][1]]
 
     new_round(0.0)
     P = np.zeros((0, 2))
@@ -640,7 +656,7 @@ def glass(path, dur, W, H, seed):
                             V[i] -= 2 * vn * nn
                         cp = P[i] - nn * (br + 2)
                         k = int(rng.integers(5, 9))
-                        rad = br * rng.uniform(0.9, 1.9, k)
+                        rad = br * rng.uniform(1.2, 2.8, k)
                         an = np.sort(rng.uniform(0, 2 * math.pi, k))
                         poly = (cp + np.column_stack([np.cos(an) * rad, np.sin(an) * rad])).astype(np.int32)
                         cv2.fillPoly(st["mask"], [poly], 0)
@@ -651,12 +667,12 @@ def glass(path, dur, W, H, seed):
                     for j, tk in enumerate(st["toks"]):
                         e = P - tk["p"]
                         de = np.hypot(e[:, 0], e[:, 1])
-                        near = np.nonzero((de < br + 27) & (CD[:, j] <= 0))[0]
+                        near = np.nonzero((de < br + 20) & (CD[:, j] <= 0))[0]
                         if not len(near):
                             continue
                         i = near[0]
                         CD[i, j] = 0.8
-                        m = min(tk["n"] - 1, max(0, 60 - len(P)))
+                        m = min(tk["n"] - 1, max(0, 8 - len(P)))
                         if m > 0:
                             a = rng.uniform(0, 2 * math.pi, m)
                             sp = rng.uniform(350, 650, m)
@@ -685,38 +701,41 @@ def glass(path, dur, W, H, seed):
                 P, V, COL, CD = np.zeros((0, 2)), np.zeros((0, 2)), [], np.zeros((0, 5))
         # ---- кадр ----
         img = np.full((H, W, 3), BG, np.uint8)
-        glow.clear()
-        for k in range(len(st["bc"])):  # пятна на стекле плавно плывут
-            st["bc"][k] = st["bc"][k] + st["bv"][k] / FPS
-            bx, by = st["bc"][k]
-            if not (qW * 0.45 < bx < qW * 1.05):
-                st["bv"][k][0] *= -1
-            if not (-10 < by < qH + 10):
-                st["bv"][k][1] *= -1
-        fill = cv2.resize(_blobs(qW, qH, st["bcols"], st["bc"], [qW * 0.22] * len(st["bc"])), (W, H))
+        # стекло: яркий двухцветный градиент, цвета медленно перетекают в следующую пару
+        ph = (t / 14.0) % len(st["pairs"])
+        i0p, kf = int(ph), ph - int(ph)
+        pa, pb = st["pairs"][i0p], st["pairs"][(i0p + 1) % len(st["pairs"])]
+        c1 = np.array(pa[0], float) * (1 - kf) + np.array(pb[0], float) * kf
+        c2 = np.array(pa[1], float) * (1 - kf) + np.array(pb[1], float) * kf
+        st["bcols"] = [tuple(int(v) for v in c1), tuple(int(v) for v in c2)]
+        ga = st["ang"] + t * 0.05
+        u = (np.cos(ga) * (np.arange(qW)[None, :] / qW) + np.sin(ga) * (np.arange(qH)[:, None] / qH))
+        u = ((u - u.min()) / (u.max() - u.min() + 1e-6))[..., None].astype(np.float32)
+        small = (c1[None, None, :] * (1 - u) + c2[None, None, :] * u).astype(np.uint8)
+        fill = cv2.resize(small, (W, H))
         m = st["mask"] > 0
-        img[m] = (img[m] * 0.15 + fill[m] * 0.85).astype(np.uint8)
+        img[m] = fill[m]
         edge = cv2.morphologyEx(st["mask"], cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0
-        img[edge] = (255, 205, 215)
-        for k, rr in enumerate(rails):  # неоновые полукольца: тёмная обводка + светлая серединка
-            h0 = st["h0"] + k * 0.11
-            neon_arc(img, glow, c, rr, 0, 180, h0, h0 + 0.35, th=RW + 1, sat=0.6)
-            neon_arc(img, None, c, rr, 0, 180, h0 + 0.05, h0 + 0.4, th=2, sat=0.25)
-            for ex in (cx - rr, cx + rr):
-                cv2.rectangle(img, (int(ex - 4), int(cy - 6)), (int(ex + 4), int(cy + 2)), BG, -1)
-        neon_arc(img, glow, c, R, 0, 360, st["h0"], st["h0"] + 1.0, th=4, sat=0.55, segs=72)
-        glow.apply(img, 0.6)
+        img[edge] = (250, 215, 225)
+        for k, rr in enumerate(rails):  # тонкие радужные полукольца
+            h0 = st["h0"] + k * 0.13
+            neon_arc(img, None, c, rr, 0, 180, h0, h0 + 0.45, th=RW, sat=0.6)
+            ex = cx + rr
+            cv2.rectangle(img, (int(ex - 5), int(cy - 10)), (int(ex + 5), int(cy)), (60, 40, 30), -1)
+            cv2.rectangle(img, (int(ex - 5), int(cy - 10)), (int(ex + 5), int(cy)), (200, 200, 220), 1)
+        neon_arc(img, None, c, R, 0, 360, st["h0"], st["h0"] + 1.0, th=3, sat=0.55, segs=72)
+        neon_arc(img, None, c, R * 1.08, -12, 105, st["h0"] + 0.5, st["h0"] + 0.9, th=3, sat=0.55)  # внешняя дуга справа
         tri = np.array([[cx - 13, cy - R - 2], [cx + 13, cy - R - 2], [cx, cy - R + 13]], np.int32)
         cv2.fillPoly(img, [tri], (230, 230, 80), cv2.LINE_AA)
         for tk in st["toks"]:
             p = (int(tk["p"][0]), int(tk["p"][1]))
-            rr = int(27 * (1 + 0.2 * tk["glow"]))
+            rr = int(20 * (1 + 0.2 * tk["glow"]))
             over = img.copy()
             cv2.circle(over, p, rr, tk["col"], -1, cv2.LINE_AA)
-            cv2.addWeighted(over, 0.55, img, 0.45, 0, dst=img)
-            cv2.circle(img, p, rr + 3, (90, 230, 250), 2, cv2.LINE_AA)
-            cv2.circle(img, p, rr + 7, (60, 170, 200), 1, cv2.LINE_AA)
-            text(img, f"x{tk['n']}", p, 0.6 if tk["n"] < 10 else 0.52, (70, 60, 60), 2, shadow=False)
+            cv2.addWeighted(over, 0.6, img, 0.4, 0, dst=img)
+            cv2.circle(img, p, rr + 2, (110, 235, 250), 2, cv2.LINE_AA)
+            cv2.circle(img, p, rr + 5, (60, 170, 210), 1, cv2.LINE_AA)
+            text(img, f"x{tk['n']}", p, 0.5 if tk["n"] < 10 else 0.42, (80, 70, 70), 1, shadow=False)
         shards.draw(img)
         for (x, y), col in zip(P, COL):
             cv2.circle(img, (int(x), int(y)), br, col, -1, cv2.LINE_AA)
@@ -747,83 +766,101 @@ def _octa(img, cx, cy, r, t):
 
 
 def spiral(path, dur, W, H, seed):
-    """Спираль, доверху набитая сотами. Белые шары залетают в неё снаружи и выедают соты витками —
-    крошки сыплются вниз. Пусто — новый раунд."""
+    """Как в примере: спираль медленно крутится и, как шнек, тянет соты к центру. В центре кристалл —
+    соты, доехавшие до него, разлетаются крошкой. Внешние витки пустеют первыми. Белые шары летают
+    снаружи и тоже крошат соты, до которых достают. Всё съедено — новый раунд."""
     rng = np.random.default_rng(seed)
-    SUB = 3
+    SUB = 2
     dt = 1.0 / (FPS * SUB)
     cx, cy = W / 2, H / 2
-    R = min(W, H) / 2 - 24
+    R = min(W, H) / 2 - 20
     c = np.array([cx, cy])
-    br = 19.0
+    br = 15.0
     shards = Shards()
     w = _Writer(path, W, H)
     WALL = (218, 184, 30)
+    FILL, EDGE = (96, 66, 34), (168, 128, 78)
+    RING = np.column_stack([np.cos(np.linspace(0, 2 * math.pi, 20, endpoint=False)),
+                            np.sin(np.linspace(0, 2 * math.pi, 20, endpoint=False))])
     st = {}
 
     def new_round(now):
-        turns = rng.uniform(3.9, 4.6)
-        a0 = R * 0.11
+        turns = rng.uniform(5.0, 5.6)
+        a0 = R * 0.1
         tmax = 2 * math.pi * turns
-        b = (R * 0.86 - a0) / tmax
-        end = rng.uniform(0, 2 * math.pi)  # где открытый конец
-        cr = 8.5
-        step = cr * 1.95
-        pts = []
-        for j, y in enumerate(np.arange(cy - R, cy + R, step * 0.87)):
-            off = step / 2 if j % 2 else 0
-            for x in np.arange(cx - R, cx + R, step) + off:
-                pts.append((x + rng.uniform(-1, 1), y + rng.uniform(-1, 1)))
-        pts = np.array(pts)
-        d = pts - c
-        rho = np.hypot(d[:, 0], d[:, 1])
-        phi = np.mod(np.arctan2(d[:, 1], d[:, 0]) - (end - tmax), 2 * math.pi)
-        kf = np.floor((rho - a0 - b * phi) / (2 * math.pi * b))
-        arm_in = a0 + b * (phi + 2 * math.pi * kf)
-        Rc = a0 + b * tmax + 2 * math.pi * b * 0.9  # соты заполняют весь круг, и за последним витком тоже
-        th_in = phi + 2 * math.pi * kf
-        th_out = th_in + 2 * math.pi
-        near_in = (kf >= 0) & (th_in <= tmax) & (rho - arm_in < cr + 3)
-        arm_out = a0 + b * th_out
-        near_out = (th_out <= tmax) & (arm_out - rho < cr + 3)
-        ok = (rho < Rc) & (rho > a0 + 30) & ~near_in & ~near_out
-        cells = pts[ok]
-        layer = np.zeros((H, W, 3), np.uint8)
-        polys = []
-        for (x, y) in cells:
-            a = math.atan2(y - cy, x - cx) + rng.uniform(-0.15, 0.15)
-            rr = cr * rng.uniform(0.92, 1.05)
-            poly = np.array([[x + rr * math.cos(a + k * math.pi / 3), y + rr * math.sin(a + k * math.pi / 3)]
-                             for k in range(6)], np.int32)
-            polys.append(poly)
-        for poly in polys:
-            cv2.fillPoly(layer, [poly], (99, 74, 44), cv2.LINE_AA)
-            cv2.polylines(layer, [poly], True, (175, 140, 95), 1, cv2.LINE_AA)
-        th = np.linspace(0, tmax, 1600)
-        ang = th + (end - tmax)
-        sp = np.column_stack([cx + (a0 + b * th) * np.cos(ang), cy + (a0 + b * th) * np.sin(ang)]).astype(np.int32)
-        st.update(a0=a0, b=b, tmax=tmax, off=end - tmax, cells=cells, polys=polys, alive=np.ones(len(cells), bool),
-                  total=len(cells), layer=layer, sp=sp, boom=None, flash=0.4, t0=now, last_change=now,
-                  last_n=len(cells), RB=Rc + 2 * br + 60, add=0.0)
-        n = int(rng.integers(2, 4))
+        b = (R * 0.93 - a0) / tmax
+        rows = 6
+        cells = []
+        # соты в координатах коридора: th — где вдоль спирали, l — поперёк (0 — внутренняя стенка, 1 — внешняя)
+        th = 0.9
+        k = 0
+        while th < tmax - 2 * math.pi - 0.05:
+            r_mid = a0 + b * (th + math.pi)
+            dth = (2 * math.pi * b / rows) / r_mid * 1.05
+            for j in range(rows):
+                l = (j + 0.5 + (0.5 if k % 2 else 0) * 0.0) / rows
+                cells.append((th + (dth / 2 if j % 2 else 0), l))
+            th += dth
+            k += 1
+        cells = np.array(cells)
+        st.update(a0=a0, b=b, tmax=tmax, rot=rng.uniform(0, 2 * math.pi), spin=2 * math.pi / rng.uniform(10, 14),
+                  th=cells[:, 0].copy(), l=cells[:, 1].copy(), total=len(cells), boom=None, flash=0.4, t0=now,
+                  rows=rows, add=0.0, RB=a0 + b * tmax + 2 * br + 34)
+        n = int(rng.integers(1, 3))
         an = rng.uniform(0, 2 * math.pi, n)
-        Pn = c + np.column_stack([np.cos(an), np.sin(an)]) * (st["RB"] - br - 8)
-        Vn = np.column_stack([-np.sin(an), np.cos(an)]) * 650 * rng.choice([-1, 1])
+        Pn = c + np.column_stack([np.cos(an), np.sin(an)]) * (st["RB"] - br - 6)
+        Vn = np.column_stack([-np.sin(an), np.cos(an)]) * 560
         return Pn, Vn
+
+    def world(th, l):
+        """Где сейчас сота: спираль повёрнута на rot, сота держит своё место в коридоре."""
+        rr = st["a0"] + st["b"] * th + l * 2 * math.pi * st["b"]
+        ang = th + st["rot"]
+        return np.column_stack([cx + rr * np.cos(ang), cy + rr * np.sin(ang)]), rr, ang
 
     P, V = new_round(0.0)
     t = 0.0
     for f in range(int(dur * FPS) + 2):
+        a0, b, tmax = st["a0"], st["b"], st["tmax"]
+        thl = np.linspace(0, tmax, 1500)
+        ang = thl + st["rot"]
+        sp = np.column_stack([cx + (a0 + b * thl) * np.cos(ang), cy + (a0 + b * thl) * np.sin(ang)]).astype(np.int32)
+        wall = np.zeros((H // 2, W // 2), np.uint8)  # стенки для шаров (в половинном размере — быстрее)
+        cv2.polylines(wall, [sp // 2], False, 255, 4)
         for _ in range(SUB):
             t += dt
             st["add"] += dt
-            if st["boom"] is None and st["add"] > 7 and len(P) < 6:
+            if st["boom"] is None:
+                dr = st["spin"] * dt
+                st["rot"] += dr
+                st["th"] -= dr  # шнек: сота стоит на месте, спираль крутится — сота едет к центру
+                gone = st["th"] < 0.6
+                if gone.any():
+                    pos, _, _ = world(st["th"][gone], st["l"][gone])
+                    for x, y in pos:
+                        shards.add(x, y, 3, (205, 170, 115), rng, (80, 420), (2.5, 5))
+                    keep = ~gone
+                    st["th"], st["l"] = st["th"][keep], st["l"][keep]
+            if st["add"] > 15 and len(P) < 3 and st["boom"] is None:
                 st["add"] = 0
                 an = rng.uniform(0, 2 * math.pi)
-                P = np.vstack([P, c + np.array([math.cos(an), math.sin(an)]) * (st["RB"] - br - 8)])
-                V = np.vstack([V, np.array([-math.sin(an), math.cos(an)]) * 650])
-            V[:, 1] += 450 * dt  # шары тяжёлые: падают на соты сверху и отскакивают
+                P = np.vstack([P, c + np.array([math.cos(an), math.sin(an)]) * (st["RB"] - br - 6)])
+                V = np.vstack([V, np.array([-math.sin(an), math.cos(an)]) * 560])
             P += V * dt
+            pts = ((P[:, None, :] + RING[None] * (br + 1)) / 2).astype(int)
+            pts[..., 0] = pts[..., 0].clip(0, W // 2 - 1)
+            pts[..., 1] = pts[..., 1].clip(0, H // 2 - 1)
+            touch = wall[pts[..., 1], pts[..., 0]] > 0
+            for i in np.nonzero(touch.any(1))[0]:
+                nn = -(RING[touch[i]].mean(0))
+                ln = math.hypot(*nn)
+                if ln < 1e-3:
+                    continue
+                nn /= ln
+                vn = V[i] @ nn
+                if vn < 0:
+                    V[i] -= 2 * vn * nn
+                P[i] += nn * 1.5
             d = P - c
             rho = np.hypot(d[:, 0], d[:, 1]) + 1e-6
             n = d / rho[:, None]
@@ -834,74 +871,55 @@ def spiral(path, dur, W, H, seed):
                 Vo[vn > 0] -= 2 * vn[vn > 0, None] * n[out][vn > 0]
                 V[out] = Vo
                 P[out] = c + n[out] * (st["RB"] - br - 0.5)
-            a0, b, tmax = st["a0"], st["b"], st["tmax"]
-            phi = np.mod(np.arctan2(d[:, 1], d[:, 0]) - st["off"], 2 * math.pi)
-            for dk in (-1, 0, 1):
-                kk = np.round((rho - a0 - b * phi) / (2 * math.pi * b)) + dk
-                th = phi + 2 * math.pi * kk
-                arm = a0 + b * th
-                valid = (th >= 0) & (th <= tmax)
-                gp = rho - arm
-                hit = valid & (np.abs(gp) < br + 3)
-                if hit.any():
-                    s = np.sign(gp[hit])
-                    s[s == 0] = 1
-                    nn = n[hit] * s[:, None]
-                    vn = (V[hit] * nn).sum(1)
-                    Vh = V[hit]
-                    Vh[vn < 0] -= 2 * vn[vn < 0, None] * nn[vn < 0]
-                    V[hit] = Vh
-                    P[hit] = c + n[hit] * (arm[hit] + s * (br + 3.5))[:, None]
-            inn = rho < a0 + br + 4
+            inn = rho < a0 + br
             if inn.any():
                 vn = (V[inn] * n[inn]).sum(1)
                 Vi = V[inn]
                 Vi[vn < 0] -= 2 * vn[vn < 0, None] * n[inn][vn < 0]
                 V[inn] = Vi
-                P[inn] = c + n[inn] * (a0 + br + 4.5)
-            sp = np.hypot(V[:, 0], V[:, 1]) + 1e-6
-            V *= (np.clip(sp, 600, 1000) / sp)[:, None]
-            if st["boom"] is None:
-                al = np.nonzero(st["alive"])[0]
-                if len(al):
-                    cc = st["cells"][al]
-                    for bi in range(len(P)):
-                        p = P[bi]
-                        e = cc - p
-                        hitc = np.hypot(e[:, 0], e[:, 1]) < br + 9
-                        if hitc.any():
-                            ids = al[hitc]
-                            nn = p - st["cells"][ids].mean(0)  # соты твёрдые: шар отскакивает
-                            ln = float(np.hypot(*nn))
-                            if ln > 1e-3:
-                                nn /= ln
-                                vn = V[bi] @ nn
-                                if vn < 0:
-                                    V[bi] -= 2 * vn * nn
-                            st["alive"][ids] = False
-                            for q in ids:
-                                cv2.fillPoly(st["layer"], [st["polys"][q]], (0, 0, 0), cv2.LINE_AA)
-                                cv2.polylines(st["layer"], [st["polys"][q]], True, (0, 0, 0), 2, cv2.LINE_AA)
-                                x, y = st["cells"][q]
-                                shards.add(x, y, 2, (200, 165, 110), rng, (30, 160), (2.5, 5))
-                alive_n = int(st["alive"].sum())
-                if alive_n != st["last_n"]:
-                    st["last_n"], st["last_change"] = alive_n, t
-                if alive_n < st["total"] * 0.1 or t - st["last_change"] > 9 or t - st["t0"] > 70:
-                    st["boom"] = t
-                    st["flash"] = 1.0
-                    for q in np.nonzero(st["alive"])[0][::3]:
-                        x, y = st["cells"][q]
-                        shards.add(x, y, 1, (200, 165, 110), rng, (100, 500), (3, 6))
-                    st["alive"][:] = False
-                    st["layer"][:] = 0
-            shards.step(dt, 520)
-            st["flash"] = max(0.0, st["flash"] - dt * 2.5)
+            sp_ = np.hypot(V[:, 0], V[:, 1]) + 1e-6
+            V *= (np.clip(sp_, 450, 650) / sp_)[:, None]
+            if st["boom"] is None and len(st["th"]):  # шар крошит соты, которых касается
+                pos, _, _ = world(st["th"], st["l"])
+                hit = np.zeros(len(pos), bool)
+                for p in P:
+                    e = pos - p
+                    hit |= np.hypot(e[:, 0], e[:, 1]) < br + 6
+                if hit.any():
+                    for x, y in pos[hit]:
+                        shards.add(x, y, 2, (205, 170, 115), rng, (40, 200), (2.5, 5))
+                    st["th"], st["l"] = st["th"][~hit], st["l"][~hit]
+            if st["boom"] is None and (len(st["th"]) < 6 or t - st["t0"] > 85):
+                st["boom"] = t
+                st["flash"] = 0.8
+                pos, _, _ = world(st["th"], st["l"])
+                for x, y in pos:
+                    shards.add(x, y, 1, (205, 170, 115), rng, (100, 400), (3, 6))
+                st["th"] = st["th"][:0]
+                st["l"] = st["l"][:0]
+            shards.step(dt, 420)
+            st["flash"] = max(0.0, st["flash"] - dt * 2.0)
             if st["boom"] is not None and t - st["boom"] > 1.6:
                 P, V = new_round(t)
-        img = st["layer"].copy()
-        cv2.polylines(img, [st["sp"]], False, WALL, 6, cv2.LINE_AA)
-        _octa(img, cx, cy, st["a0"] * 0.85, t)
+        # ---- кадр ----
+        img = np.zeros((H, W, 3), np.uint8)
+        if len(st["th"]):
+            pos, rr, angs = world(st["th"], st["l"])
+            hw = math.pi * b / st["rows"] * 0.86  # половина высоты соты поперёк коридора
+            for (x, y), r_, a_ in zip(pos, rr, angs):
+                hl = (2 * math.pi * b / st["rows"]) * 0.42  # половина длины вдоль коридора
+                ca, sa = math.cos(a_), math.sin(a_)
+                tx, ty = -sa, ca
+                poly = np.array([[x + ca * hw * 0.55 + tx * hl, y + sa * hw * 0.55 + ty * hl],
+                                 [x + ca * hw, y + sa * hw],
+                                 [x + ca * hw * 0.55 - tx * hl, y + sa * hw * 0.55 - ty * hl],
+                                 [x - ca * hw * 0.55 - tx * hl, y - sa * hw * 0.55 - ty * hl],
+                                 [x - ca * hw, y - sa * hw],
+                                 [x - ca * hw * 0.55 + tx * hl, y - sa * hw * 0.55 + ty * hl]], np.int32)
+                cv2.fillPoly(img, [poly], FILL)
+                cv2.polylines(img, [poly], True, EDGE, 1, cv2.LINE_AA)
+        cv2.polylines(img, [sp], False, WALL, 4, cv2.LINE_AA)
+        _octa(img, cx, cy, a0 * 0.85, t)
         shards.draw(img)
         spr = ball_sprite(br, (250, 250, 250))
         for x, y in P:
