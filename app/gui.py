@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from util import (APP_DIR, BACKGROUNDS, CANCEL, NO_WINDOW, OUTPUT, ROOT, WORK, Cancelled,  # noqa: E402
                   add_log_hook, add_progress_hook, app_version, ensure_dirs, ffmpeg_bin, load_config,
-                  log, probe_duration, save_config)
+                  log, probe_duration, remove_config_keys, save_config)
 
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 THUMBS = os.path.join(WORK, "thumbs")
@@ -144,6 +144,9 @@ class Api:
                     anims.append(k)
             save_config({"animations": anims, "anims_v2": True})
             self._cfg = load_config()
+        if any(k.startswith("tiktok_") for k in self._cfg_raw_keys()):  # черновики TikTok убраны — стираем их ключи
+            remove_config_keys([k for k in self._cfg_raw_keys() if k.startswith("tiktok_")])
+            self._cfg = load_config()
         if not self._cfg.get("anims_v4"):  # убраны анимации, которые не выходят 1 в 1 с примерами
             anims = [a for a in (self._cfg.get("animations") or []) if a not in ("glass", "spiral", "multiply", "plinko", "saw")]
             save_config({"animations": anims or ["rings"], "anims_v4": True, "anims_v3": True, "anims_v2": True})
@@ -165,7 +168,6 @@ class Api:
             "telegram": {"enabled": bool(self._cfg.get("telegram_enabled")),
                          "connected": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id"))},
             "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
-            "tiktok": self.tiktok_info(),
             "channels": self._channels(),
             "chan_status": self.channel_status(),
         }
@@ -366,7 +368,6 @@ class Api:
             "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
             "strip": strip, "wave": wave, "bgs": self._bg_choices(),
             "telegram": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id")),
-            "tiktok": bool(load_config().get("tiktok_access_token")),
             "range": self._fmt_range(off, proj.get("source_end", off + src_len)),
         }
 
@@ -403,6 +404,11 @@ class Api:
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(res, f)
         return res
+
+    @staticmethod
+    def _cfg_raw_keys():
+        from util import read_json
+        return list((read_json(os.path.join(ROOT, "config.json"), {}) or {}).keys())
 
     def _bg_choices(self):
         out = [{"id": "keep", "label": "Как сейчас", "kind": "keep"}, {"id": "random", "label": "Случайный", "kind": "random"}]
@@ -503,69 +509,6 @@ class Api:
             save_config({"twitch_client_id": cid.strip(), "twitch_client_secret": secret.strip()})
             self._cfg = load_config()
         return res
-
-    # ---------- черновики TikTok ----------
-    def tiktok_info(self):
-        import tiktok
-        cfg = load_config()
-        return {"logged": bool(cfg.get("tiktok_access_token")), "user": cfg.get("tiktok_user", ""),
-                "enabled": bool(cfg.get("tiktok_enabled")), "has_keys": bool(cfg.get("tiktok_client_key")),
-                "per_day": cfg.get("tiktok_per_day", 3), "gap": cfg.get("tiktok_gap_hours", 2), **tiktok.status()}
-
-    def tiktok_login(self, key, secret):
-        import tiktok
-        import webview
-        key, secret = (key or "").strip(), (secret or "").strip()
-        cfg = load_config()
-        key = key or cfg.get("tiktok_client_key", "")
-        secret = secret or cfg.get("tiktok_client_secret", "")
-        if not key or not secret:
-            return {"ok": False, "error": "Вставь Client key и Client secret из своего приложения на developers.tiktok.com"}
-        save_config({"tiktok_client_key": key, "tiktok_client_secret": secret})
-        sess = tiktok.start_login(key)
-        # отдельное чистое окно: там можно войти любым аккаунтом (не тем, что в браузере)
-        win = webview.create_window("Вход в TikTok — войди аккаунтом для черновиков", sess["url"], width=520, height=780)
-
-        def work():
-            try:
-                res = tiktok.finish_login(sess, key, secret)
-            except Exception as e:
-                res = {"ok": False, "error": str(e)}
-            try:
-                win.destroy()
-            except Exception:
-                pass
-            if res.get("ok"):
-                save_config({"tiktok_enabled": True})
-            self._js("onTikTok", res)
-        threading.Thread(target=work, daemon=True).start()
-        return {"ok": True, "pending": True}
-
-    def tiktok_logout(self):
-        import tiktok
-        tiktok.logout()
-        return self.tiktok_info()
-
-    def tiktok_options(self, enabled, per_day, gap):
-        save_config({"tiktok_enabled": bool(enabled), "tiktok_per_day": int(per_day), "tiktok_gap_hours": float(gap)})
-        self._cfg = load_config()
-        return self.tiktok_info()
-
-    def tiktok_send(self, clip):
-        def work():
-            import tiktok
-            try:
-                tiktok.enqueue([clip], front=True)
-                cfg = dict(load_config(), tiktok_enabled=True)
-                sent = tiktok.tick(cfg, ignore_gap=True)
-                if sent == clip:
-                    self._js("toast", "Отправил в черновики TikTok — проверь «Входящие» в приложении", "ok")
-                else:
-                    self._js("toast", "Поставил в очередь черновиков: лимит TikTok — 5 неопубликованных в сутки", "info")
-            except Exception as e:
-                self._js("toast", "TikTok: " + str(e), "error")
-        threading.Thread(target=work, daemon=True).start()
-        return True
 
     # ---------- фоны ----------
     def _bg_files(self):
@@ -817,12 +760,6 @@ class Api:
                         self._js("onUpdate", new)
                 except Exception:
                     pass
-            try:
-                import tiktok
-                if tiktok.tick(load_config()):
-                    self._js("toast", "Новый ролик в черновиках TikTok", "ok")
-            except Exception as e:
-                log(f"TikTok: {e}")
             self._cfg = load_config()
             chans = self._channels()
             status = {}

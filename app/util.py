@@ -54,16 +54,6 @@ DEFAULTS = {
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "use_viewer_clips": True,
-    "tiktok_client_key": "",
-    "tiktok_client_secret": "",
-    "tiktok_access_token": "",
-    "tiktok_refresh_token": "",
-    "tiktok_expires_at": 0,
-    "tiktok_open_id": "",
-    "tiktok_user": "",
-    "tiktok_enabled": False,
-    "tiktok_per_day": 3,
-    "tiktok_gap_hours": 2,
     "target_mb": 12,
     "cut_pauses": True,
     "speaker_switch": True,
@@ -199,6 +189,19 @@ def save_config(cfg):
     with _CFG_LOCK:  # два потока не пишут настройки одновременно
         data = _read_user_config()
         data.update(cfg)
+        write_json(path, data)
+        try:
+            write_json(path + ".bak", data)
+        except OSError:
+            pass
+
+
+def remove_config_keys(keys):
+    path = os.path.join(ROOT, "config.json")
+    with _CFG_LOCK:
+        data = _read_user_config()
+        for k in keys:
+            data.pop(k, None)
         write_json(path, data)
         try:
             write_json(path + ".bak", data)
