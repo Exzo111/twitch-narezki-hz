@@ -1,4 +1,5 @@
 """Расшифровка речи (Whisper) с точным временем каждого слова."""
+import os
 import re
 import threading
 import time
@@ -30,18 +31,32 @@ def _preset(cfg):
 def _model(name):
     if name in _MODELS:
         return _MODELS[name]
-    setup_cuda_dlls()
+    from util import has_nvidia
     from faster_whisper import WhisperModel
-    try:
-        m = WhisperModel(name, device="cuda", compute_type="float16")
-        log(f"Whisper ({name}) работает на видеокарте")
-    except Exception as e:
-        log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:200]}). Работаю на процессоре — "
-            "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку Claude.")
-        m = WhisperModel(name, device="cpu", compute_type="int8")
+    threads = max(1, (os.cpu_count() or 4) - 1)
+    if not has_nvidia():
+        log(f"Whisper ({name}) работает на процессоре ({threads} потоков): видеокарты NVIDIA нет. "
+            "Если субтитры долгие — поставь «Качество распознавания → Быстро».")
+        m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
+    else:
+        setup_cuda_dlls()
+        try:
+            m = WhisperModel(name, device="cuda", compute_type="float16")
+            log(f"Whisper ({name}) работает на видеокарте")
+        except Exception as e:
+            log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:200]}). Работаю на процессоре — "
+                "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку Claude.")
+            m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
     _MODELS.clear()
     _MODELS[name] = m
     return m
+
+
+def unload():
+    """Выгружает модель Whisper из памяти (и видеопамяти) — перед монтажом она уже не нужна."""
+    _MODELS.clear()
+    import gc
+    gc.collect()
 
 
 def read_wav(wav_path, start, end):
@@ -196,7 +211,7 @@ def transcribe(wav_path, start, end, cfg):
         if any(x in str(e).lower() for x in ("cuda", "cudnn", "cublas")):
             log("Ошибка CUDA, переключаюсь на процессор")
             from faster_whisper import WhisperModel
-            m = WhisperModel(p["model"], device="cpu", compute_type="int8")
+            m = WhisperModel(p["model"], device="cpu", compute_type="int8", cpu_threads=max(1, (os.cpu_count() or 4) - 1))
             _MODELS.clear()
             _MODELS[p["model"]] = m
             words = _run(m, audio, cfg, p, vad=True)

@@ -282,33 +282,87 @@ def probe_size(path):
 _ENCODER = None
 
 
-def video_encoder_args(quality="final", bitrate=None):
-    """NVENC на видеокарте NVIDIA, если работает, иначе x264 на процессоре."""
+def has_nvidia():
+    """Есть ли драйвер NVIDIA (без него библиотеки CUDA не нужны)."""
+    if os.name != "nt":
+        return False
+    return os.path.exists(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "nvcuda.dll"))
+
+
+_ENC_NAMES = {"h264_nvenc": "видеокарта NVIDIA (NVENC)", "h264_amf": "видеокарта AMD (AMF)",
+              "h264_qsv": "видеокарта Intel (Quick Sync)", "libx264": "процессор (x264)"}
+
+
+def _detect_encoder():
+    for enc in ("h264_nvenc", "h264_amf", "h264_qsv"):
+        extra = ["-pix_fmt", "nv12"] if enc == "h264_qsv" else []
+        try:
+            subprocess.run([ffmpeg_bin(), "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=0.2",
+                            "-c:v", enc, *extra, "-f", "null", "-"],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=20)
+            return enc
+        except Exception:
+            continue
+    return "libx264"
+
+
+def encoder():
     global _ENCODER
     if _ENCODER is None:
-        _ENCODER = "libx264"
-        try:
-            subprocess.run([ffmpeg_bin(), "-v", "error", "-f", "lavfi", "-i",
-                            "color=black:s=256x256:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           creationflags=NO_WINDOW)
-            _ENCODER = "h264_nvenc"
-        except Exception:
-            pass
-        log(f"Кодирование видео: {'видеокарта (NVENC)' if _ENCODER == 'h264_nvenc' else 'процессор (x264)'}")
+        _ENCODER = _detect_encoder()
+        log(f"Кодирование видео: {_ENC_NAMES[_ENCODER]}")
+    return _ENCODER
+
+
+def render_parallel():
+    """Сколько роликов монтировать одновременно: видеокарта тянет 3, процессор — по числу ядер."""
+    enc = encoder()
+    if enc == "h264_nvenc":
+        return 3
+    if enc in ("h264_amf", "h264_qsv"):
+        return 2
+    return max(1, min(3, (os.cpu_count() or 4) // 6))
+
+
+def video_encoder_args(quality="final", bitrate=None):
+    """Кодировщик видеокарты (NVIDIA, AMD или Intel), если он есть, иначе x264 на процессоре."""
+    enc = encoder()
+    cq = "19" if quality == "final" else "17"
     if bitrate:
         # готовый ролик под заданный размер: средний битрейт + потолок, чтобы файл не раздувался
         kb = int(bitrate // 1000)
         rate = ["-b:v", f"{kb}k", "-maxrate", f"{int(kb * 1.5)}k", "-bufsize", f"{kb * 2}k"]
-        if _ENCODER == "h264_nvenc":
+        if enc == "h264_nvenc":
             return ["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-multipass", "fullres",
                     "-spatial-aq", "1", "-temporal-aq", "1", *rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
+        if enc == "h264_amf":
+            return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak", *rate, "-profile:v", "high",
+                    "-pix_fmt", "yuv420p"]
+        if enc == "h264_qsv":
+            return ["-c:v", "h264_qsv", "-preset", "slower", *rate, "-profile:v", "high", "-pix_fmt", "nv12"]
         return ["-c:v", "libx264", "-preset", "medium", *rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
-    cq = "19" if quality == "final" else "17"
-    if _ENCODER == "h264_nvenc":
-        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0",
+    if enc == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0", "-pix_fmt", "yuv420p"]
+    if enc == "h264_amf":
+        return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", cq, "-qp_p", str(int(cq) + 2),
                 "-pix_fmt", "yuv420p"]
+    if enc == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", cq, "-pix_fmt", "nv12"]
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", cq, "-pix_fmt", "yuv420p"]
+
+
+def requirements_for_this_pc(path):
+    """requirements.txt без библиотек NVIDIA, если видеокарты NVIDIA нет (экономия ~2 ГБ)."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    if has_nvidia():
+        return path
+    out = os.path.join(WORK, "requirements_no_nvidia.txt")
+    os.makedirs(WORK, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(l for l in lines if not l.strip().lower().startswith("nvidia-")) + "\n")
+    return out
 
 
 def ensure_dirs():

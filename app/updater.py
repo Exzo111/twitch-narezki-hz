@@ -87,8 +87,10 @@ def apply(cfg):
         new_req = _read(os.path.join(APP_DIR, "requirements.txt"))
         if new_req != old_req:
             log("Обновляю библиотеки…")
+            from util import requirements_for_this_pc
             subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q",
-                            "-r", os.path.join(APP_DIR, "requirements.txt")], creationflags=NO_WINDOW)
+                            "--no-cache-dir", "-r", requirements_for_this_pc(os.path.join(APP_DIR, "requirements.txt"))],
+                           creationflags=NO_WINDOW)
         new_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.cs"))
         exe = os.path.join(ROOT, "StreamClipper.exe")
         if os.name == "nt" and (new_exe_src != old_exe_src or not _is_csharp_exe(exe)):

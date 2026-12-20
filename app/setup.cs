@@ -57,7 +57,7 @@ class Setup : Form
             using (var d = new FolderBrowserDialog { Description = "Папка для StreamClipper" })
                 if (d.ShowDialog() == DialogResult.OK) pathBox.Text = Path.Combine(d.SelectedPath, "StreamClipper");
         };
-        var hint = new Label { Text = "Всё ставится в эту папку — в Windows ничего не устанавливается. Нужно ~5 ГБ и интернет.", ForeColor = MUTE, Font = new Font("Segoe UI", 8.5f), AutoSize = true, Location = new Point(30, 126) };
+        var hint = new Label { Text = "Всё ставится в эту папку — в Windows ничего не устанавливается. Нужно 3–5 ГБ и интернет.", ForeColor = MUTE, Font = new Font("Segoe UI", 8.5f), AutoSize = true, Location = new Point(30, 126) };
         bar = new ProgressBar { Location = new Point(32, 162), Width = 536, Height = 10, Style = ProgressBarStyle.Continuous, Maximum = 1000 };
         status = new Label { Text = "", AutoSize = false, Width = 536, Height = 22, Location = new Point(30, 180), Font = new Font("Segoe UI Semibold", 10f) };
         detail = new Label { Text = "", ForeColor = MUTE, AutoSize = false, Width = 536, Height = 40, Location = new Point(30, 204), Font = new Font("Segoe UI", 8.5f) };
@@ -173,13 +173,25 @@ class Setup : Form
                 Run(pyExe, "\"" + gp + "\" --no-warn-script-location --disable-pip-version-check", null);
             }
 
-            // 3. библиотеки — самое долгое
-            Step("Скачиваю библиотеки: Whisper, OpenCV, видеокарта… (5–15 минут)", 0.11, 0.80);
-            try { PipInstall(pyExe, Path.Combine(dir, "app", "requirements.txt"), "raw"); }
+            // 3. библиотеки — самое долгое. Нет видеокарты NVIDIA — её библиотеки (~2 ГБ) не качаем
+            string req = Path.Combine(dir, "app", "requirements.txt");
+            bool nvidia = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "nvcuda.dll"));
+            if (!nvidia)
+            {
+                var keep = new List<string>();
+                foreach (var l in File.ReadAllLines(req))
+                    if (!l.Trim().StartsWith("nvidia-", StringComparison.OrdinalIgnoreCase)) keep.Add(l);
+                req = Path.Combine(tmp, "requirements.txt");
+                File.WriteAllLines(req, keep.ToArray());
+                Log("видеокарты NVIDIA нет — библиотеки CUDA пропускаю");
+            }
+            Step(nvidia ? "Скачиваю библиотеки: Whisper, OpenCV, CUDA для видеокарты… (5–15 минут)"
+                        : "Скачиваю библиотеки: Whisper, OpenCV… (3–8 минут)", 0.11, 0.80);
+            try { PipInstall(pyExe, req, "raw"); }
             catch (Exception ex)
             {
                 if (ex.Message.IndexOf("invalid choice", StringComparison.OrdinalIgnoreCase) < 0) throw;
-                PipInstall(pyExe, Path.Combine(dir, "app", "requirements.txt"), "off"); // старый pip без процентов
+                PipInstall(pyExe, req, "off"); // старый pip без процентов
             }
 
             // 4. FFmpeg

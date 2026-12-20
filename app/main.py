@@ -25,7 +25,7 @@ import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
 import transcribe  # noqa: E402
-from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, load_config, log, progress  # noqa: E402
+from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, load_config, log, progress, render_parallel  # noqa: E402
 
 STATE = os.path.join(WORK, "processed.json")
 PARALLEL = 3  # сколько роликов монтируется одновременно
@@ -218,6 +218,8 @@ def process(source, cfg):
     results = {}
     lock = threading.Lock()
     done = [0]
+    transcribe.unload()  # модель Whisper больше не нужна — освобождаем память под монтаж
+    PARALLEL = render_parallel()
     progress(0.55, "render", f"Монтирую {len(chosen)} роликов (по {PARALLEL} сразу)")
 
     def make_clip(i, c):
