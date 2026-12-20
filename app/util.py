@@ -148,14 +148,59 @@ def read_json(path, default=None):
         return default
 
 
+# ---------- порядок в папке программы: служебное прячем, на виду только нужное ----------
+VISIBLE_ITEMS = {"StreamClipper.exe", "готовые_ролики", "фоны", "ИНСТРУКЦИЯ.txt"}
+HIDDEN_ITEMS = [".venv", "app", "fonts", "python", "temp", "tools", "relay", "_setup_tmp", ".gitattributes",
+                ".gitignore", "config.json", "config.json.bak", "config.broken.json", "README.md", "setup.log",
+                "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat", "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat",
+                "StreamClipperSetup.exe"]
+
+
+def set_hidden(path, on=True):
+    """Скрытый файл/папка в Windows (как в Проводнике: Свойства → Скрытый)."""
+    if os.name != "nt" or not os.path.exists(path):
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        attrs = k.GetFileAttributesW(str(path))
+        if attrs == 0xFFFFFFFF:
+            return
+        new = (attrs | 0x2) if on else (attrs & ~0x2)
+        if new != attrs:
+            k.SetFileAttributesW(str(path), new)
+    except Exception:
+        pass
+
+
+def is_hidden(path):
+    if os.name != "nt" or not os.path.exists(path):
+        return False
+    try:
+        import ctypes
+        attrs = ctypes.windll.kernel32.GetFileAttributesW(str(path))
+        return attrs != 0xFFFFFFFF and bool(attrs & 0x2)
+    except Exception:
+        return False
+
+
+def tidy_root():
+    """Прячет служебные файлы и папки — в папке программы видно только exe, ролики, фоны и инструкцию."""
+    for name in HIDDEN_ITEMS:
+        set_hidden(os.path.join(ROOT, name), True)
+
+
 def write_json(path, data):
     """Пишет JSON надёжно: сначала во временный файл, потом подменяет — файл никогда не остаётся пустым."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    hidden = is_hidden(path)
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+    if hidden:
+        set_hidden(path, True)
 
 
 def _read_user_config():

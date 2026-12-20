@@ -139,7 +139,9 @@ class Setup : Form
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
             Directory.CreateDirectory(dir);
-            logFile = new StreamWriter(Path.Combine(dir, "setup.log"), false, new UTF8Encoding(false));
+            string logPath = Path.Combine(dir, "setup.log");
+            if (File.Exists(logPath)) File.SetAttributes(logPath, FileAttributes.Normal);
+            logFile = new StreamWriter(logPath, false, new UTF8Encoding(false));
             string tmp = Path.Combine(dir, "_setup_tmp");
             Directory.CreateDirectory(tmp);
 
@@ -247,6 +249,19 @@ class Setup : Form
             string exe = BuildLauncher();
             MakeShortcut(exe);
             try { Directory.Delete(tmp, true); } catch { }
+            // служебное прячем: в папке видно только StreamClipper.exe, ролики, фоны и инструкцию
+            foreach (var n in new[] { ".venv", "app", "fonts", "python", "temp", "tools", "relay", ".gitattributes", ".gitignore",
+                                      "config.json", "README.md", "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat",
+                                      "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat" })
+            {
+                string p = Path.Combine(dir, n);
+                try
+                {
+                    if (Directory.Exists(p)) new DirectoryInfo(p).Attributes |= FileAttributes.Hidden;
+                    else if (File.Exists(p)) File.SetAttributes(p, File.GetAttributes(p) | FileAttributes.Hidden);
+                }
+                catch { }
+            }
 
             Ui(delegate { bar.Value = 1000; status.Text = "Готово! StreamClipper на рабочем столе."; detail.Text = "При первой нарезке программа скачает модель распознавания речи (~1,5 ГБ)."; });
             Log("== готово");
@@ -333,6 +348,7 @@ class Setup : Form
                 if (rel.Equals("config.json", StringComparison.OrdinalIgnoreCase) && File.Exists(target)) continue; // свои настройки не трогаем
                 if (rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && rel.IndexOf(Path.DirectorySeparatorChar) < 0) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
+                if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal); // скрытый файл иначе не перезаписать
                 e.ExtractToFile(target, true);
             }
         }

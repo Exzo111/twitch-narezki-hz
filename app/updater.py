@@ -9,7 +9,7 @@ import time
 import urllib.request
 import zipfile
 
-from util import APP_DIR, NO_WINDOW, ROOT, app_version, log
+from util import APP_DIR, NO_WINDOW, ROOT, app_version, log, set_hidden, tidy_root
 
 UA = {"User-Agent": "StreamClipper-updater"}
 
@@ -83,7 +83,10 @@ def apply(cfg):
         # .bat и инструкция в корне
         for name in os.listdir(top):
             if name.lower().endswith((".bat", ".txt")) and os.path.isfile(os.path.join(top, name)):
-                shutil.copy2(os.path.join(top, name), os.path.join(ROOT, name))
+                dst = os.path.join(ROOT, name)
+                set_hidden(dst, False)  # в скрытый файл Windows писать не даёт — снимаем, потом спрячем снова
+                shutil.copy2(os.path.join(top, name), dst)
+        tidy_root()
         new_req = _read(os.path.join(APP_DIR, "requirements.txt"))
         if new_req != old_req:
             log("Обновляю библиотеки…")

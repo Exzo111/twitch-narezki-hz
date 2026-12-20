@@ -828,7 +828,21 @@ class Api:
             self._window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
         except Exception as e:
             log(f"Перетаскивание файлов недоступно ({e}) — добавляй фоны кнопкой")
+        threading.Thread(target=self._tidy, daemon=True).start()
         self._background_loops()
+
+    def _tidy(self):
+        """Порядок в папке: служебное прячем; старое окружение .venv удаляем, если программа уже на своём Python."""
+        from util import tidy_root
+        tidy_root()
+        venv = os.path.join(ROOT, ".venv")
+        own = os.path.normcase(os.path.abspath(os.path.join(ROOT, "python")))
+        if os.path.isdir(venv) and os.path.normcase(os.path.abspath(sys.executable)).startswith(own):
+            try:
+                shutil.rmtree(venv)
+                log("Удалил старую папку .venv — программа работает на своём Python, освободилось место")
+            except OSError:
+                pass  # что-то держит файл — попробуем при следующем запуске
 
     # ---------- фоновые проверки ----------
     def _background_loops(self):
