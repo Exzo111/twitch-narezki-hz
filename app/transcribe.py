@@ -69,6 +69,27 @@ def unload():
     gc.collect()
 
 
+_CLEAN_AF = "highpass=f=90,lowpass=f=7800,afftdn=nf=-25,dynaudnorm=f=200:g=11:p=0.9:m=8"
+
+
+def speech_audio(wav_path, start, end):
+    """Кусок звука, подготовленный для распознавания: без гула ветра/машин и шипения, тихая речь подтянута.
+    Сам audio.wav не трогаем — по его громкости ищутся моменты."""
+    try:
+        import subprocess
+        from util import NO_WINDOW, ffmpeg_bin
+        r = subprocess.run([ffmpeg_bin(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
+                            "-i", wav_path, "-af", _CLEAN_AF, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120,
+                           creationflags=NO_WINDOW)
+        a = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768.0
+        if r.returncode == 0 and len(a) > 16000:
+            return a
+    except Exception:
+        pass
+    return read_wav(wav_path, start, end)
+
+
 def read_wav(wav_path, start, end):
     with wave.open(wav_path, "rb") as w:
         sr = w.getframerate()
@@ -243,7 +264,7 @@ def transcribe(wav_path, start, end, cfg):
     """Слова в отрезке [start, end] со временем относительно начала стрима."""
     pad = 1.0  # чуть шире, чтобы не обрезать слова на краях
     a0 = max(0.0, start - pad)
-    audio = read_wav(wav_path, a0, end + pad)
+    audio = speech_audio(wav_path, a0, end + pad)
     if len(audio) < 16000:
         return []
     p = _preset(cfg)
