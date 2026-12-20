@@ -42,11 +42,17 @@ def _model(name, gpu_type="float16"):
     else:
         setup_cuda_dlls()
         try:
-            try:
-                m = WhisperModel(name, device="cuda", compute_type=gpu_type)
-            except ValueError:  # старая видеокарта не умеет int8 — обычный режим
-                m = WhisperModel(name, device="cuda", compute_type="float16")
-            log(f"Whisper ({name}) работает на видеокарте")
+            # старые видеокарты (GTX 10xx и раньше) не умеют float16 — для них int8 / float32, но всё равно на GPU
+            m, last = None, None
+            for ct in dict.fromkeys([gpu_type, "float16", "int8", "float32"]):
+                try:
+                    m = WhisperModel(name, device="cuda", compute_type=ct)
+                    break
+                except ValueError as e:
+                    last = e
+            if m is None:
+                raise last
+            log(f"Whisper ({name}) работает на видеокарте ({ct})")
         except Exception as e:
             log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:200]}). Работаю на процессоре — "
                 "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку Claude.")
