@@ -56,7 +56,7 @@ def _model(name, gpu_type="float16"):
             log(f"Whisper ({name}) работает на видеокарте ({ct})")
         except Exception as e:
             log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:200]}). Работаю на процессоре — "
-                "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку Claude.")
+                "субтитры будут делаться в 5–10 раз медленнее. Пришли эту строку создателю программы.")
             m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
     _MODELS.clear()
     _MODELS[name] = m

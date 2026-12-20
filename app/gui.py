@@ -253,7 +253,7 @@ class Api:
         except Exception as e:
             log("Ошибка: " + str(e))
             log(traceback.format_exc()[-1500:])
-            log("Скопируй текст ошибки и пришли Claude.")
+            log("Скопируй текст ошибки и пришли создателю программы.")
         finally:
             self._cur_url = None
             self._discard = False
@@ -981,7 +981,7 @@ def _job_watchdog(api):
             with open(os.path.join(WORK, "hang.txt"), "w", encoding="utf-8") as h:
                 h.write(f"Нарезка {int(idle)} сек без новостей. Версия {app_version()}\n\n" + "".join(tb.format_list(stack)))
             log(f"⏳ Нарезка уже {int(idle // 60)} мин на одном шаге: {where} (сейчас в {lib}). "
-                "Если так и не сдвинется — пришли Claude файл temp\\hang.txt")
+                "Если так и не сдвинется — пришли создателю программы файл temp\\hang.txt")
 
 
 _LOG_COUNT = []

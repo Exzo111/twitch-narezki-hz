@@ -149,7 +149,7 @@ class TwitchSource:
                 got = w.getnframes() / w.getframerate()
             if self.duration and abs(got - self.duration) > 5:
                 log(f"⚠ Длина звука ({got / 60:.1f} мин) не совпадает с длиной стрима ({self.duration / 60:.1f} мин) — "
-                    "субтитры могут сдвинуться. Пришли эту строку Claude.")
+                    "субтитры могут сдвинуться. Пришли эту строку создателю программы.")
         except Exception:
             pass
         open(mark, "w").close()

@@ -324,7 +324,7 @@ class App(BaseTk):
         except Exception as e:
             log("Ошибка: " + str(e))
             log(traceback.format_exc()[-1500:])
-            log("Скопируй текст ошибки и пришли Claude.")
+            log("Скопируй текст ошибки и пришли создателю программы.")
         finally:
             self.q.put(("done", ok))
 
