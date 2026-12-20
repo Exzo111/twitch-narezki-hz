@@ -249,10 +249,10 @@ class Setup : Form
             string exe = BuildLauncher();
             MakeShortcut(exe);
             try { Directory.Delete(tmp, true); } catch { }
-            // служебное прячем: в папке видно только StreamClipper.exe, ролики, фоны и инструкцию
+            // служебное прячем: в папке видно только StreamClipper.exe, ролики и фоны
             foreach (var n in new[] { ".venv", "app", "fonts", "python", "temp", "tools", "relay", ".gitattributes", ".gitignore",
                                       "config.json", "README.md", "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat",
-                                      "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat" })
+                                      "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat", "ИНСТРУКЦИЯ.txt", "setup.log" })
             {
                 string p = Path.Combine(dir, n);
                 try
