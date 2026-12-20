@@ -179,15 +179,31 @@ def process(source, cfg):
             "(запас нужен: часть моментов отсеивается после расшифровки)")
 
     t1 = time.time()
-    cands = []
-    for i, m in enumerate(found, 1):
-        pre = pick.PRE_STORY if cfg.get("parts_enabled", True) else pick.PRE
-        ws, we = max(0, m["peak"] - pre), min(duration, m["peak"] + pick.POST)
+    # подсказки Whisper: название стрима и частые слова чата рядом с моментом (ники, сленг)
+    tcfg = dict(cfg, _stream_title=getattr(source, "title", "") or "")
+    pre = pick.PRE_STORY if cfg.get("parts_enabled", True) else pick.PRE
+    wins = [(max(0.0, m["peak"] - pre), min(duration, m["peak"] + pick.POST)) for m in found]
+    # близкие моменты перекрываются — расшифровываем общий кусок один раз, а не дважды
+    spans = []
+    for a0, b0 in sorted(wins):
+        if spans and a0 <= spans[-1][1] + 2:
+            spans[-1][1] = max(spans[-1][1], b0)
+        else:
+            spans.append([a0, b0])
+    if len(spans) < len(wins):
+        log(f"Моменты частично совпадают — расшифрую {len(spans)} кусков вместо {len(wins)}")
+    covered, all_words = [], []
+    for i, (a0, b0) in enumerate(spans, 1):
         check_cancel()
-        progress(0.25 + 0.3 * (i - 1) / len(found), "transcribe", f"Делаю субтитры: момент {i} из {len(found)}")
-        log(f"Расшифровываю момент {i}/{len(found)} ({_fmt(m['peak'])})…")
-        words = transcribe.transcribe(wav, ws, we, cfg)
-        cands.append({**m, "win_start": ws, "words": words})
+        progress(0.25 + 0.3 * (i - 1) / len(spans), "transcribe", f"Делаю субтитры: кусок {i} из {len(spans)}")
+        log(f"Расшифровываю кусок {i}/{len(spans)} ({_fmt(a0)}–{_fmt(b0)})…")
+        hints = transcribe.chat_hints(chat, a0 - 20, b0 + 20)
+        all_words += transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=hints))
+        covered.append((a0, b0))
+    all_words.sort(key=lambda w: w["start"])
+    cands = []
+    for m, (ws, we) in zip(found, wins):
+        cands.append({**m, "win_start": ws, "words": [w for w in all_words if ws <= w["start"] <= we]})
     timer["субтитры"] = time.time() - t1
 
     chosen = pick.split_parts(pick.choose(cands, cfg), cfg)
@@ -195,21 +211,29 @@ def process(source, cfg):
     CURRENT["out"] = out_dir
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
 
+    def gaps(a0, b0):
+        """Куски [a0, b0], которые ещё не расшифрованы."""
+        out, cur = [], a0
+        for ca, cb in sorted(covered):
+            if cb <= cur or ca >= b0:
+                continue
+            if ca > cur:
+                out.append((cur, ca))
+            cur = max(cur, cb)
+        if cur < b0:
+            out.append((cur, b0))
+        return [(x, y) for x, y in out if y - x > 3]
+
     # слова для всего исходника с запасом (чтобы в редакторе можно было растянуть ролик)
     for c in chosen:
         c["src_start"] = max(0.0, c["start"] - PAD)
         c["src_end"] = min(duration, c["end"] + PAD)
-        have_a = min([w["start"] for w in c["words"]] or [c["src_end"]])
-        have_b = max([w["end"] for w in c["words"]] or [c["src_start"]])
-        extra = []
-        if c["words"] and have_a - c["src_start"] > 3:
-            extra += transcribe.transcribe(wav, c["src_start"], have_a - 0.05, cfg)
-        if c["words"] and c["src_end"] - have_b > 3:
-            extra += transcribe.transcribe(wav, have_b + 0.05, c["src_end"], cfg)
-        if not c["words"]:
-            extra = transcribe.transcribe(wav, c["src_start"], c["src_end"], cfg)
-        ws = sorted(c["words"] + extra, key=lambda w: w["start"])
-        c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in ws
+        for x, y in gaps(c["src_start"], c["src_end"]):
+            check_cancel()
+            all_words += transcribe.transcribe(wav, x, y, dict(tcfg, _hints=transcribe.chat_hints(chat, x - 20, y + 20)))
+            covered.append((x, y))
+        all_words.sort(key=lambda w: w["start"])
+        c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in all_words
                       if c["src_start"] <= w["start"] <= c["src_end"]]
 
     lag = float(cfg.get("chat_delay_seconds", 6))

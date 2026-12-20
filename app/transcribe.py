@@ -13,9 +13,10 @@ _MODELS = {}
 
 # качество субтитров: модель, ширина поиска, насколько бережно резать тишину
 PRESETS = {
-    "fast": {"model": "large-v3-turbo", "beam": 1, "vad": 0.5},
-    "good": {"model": "large-v3-turbo", "beam": 5, "vad": 0.35},
-    "best": {"model": "large-v3", "beam": 5, "vad": 0.3},
+    # int8_float16 на видеокарте — примерно в 1,5 раза быстрее float16, на точности почти не сказывается
+    "fast": {"model": "large-v3-turbo", "beam": 1, "vad": 0.5, "gpu": "int8_float16"},
+    "good": {"model": "large-v3-turbo", "beam": 5, "vad": 0.35, "gpu": "int8_float16"},
+    "best": {"model": "large-v3", "beam": 5, "vad": 0.3, "gpu": "float16"},
 }
 
 # фразы, которые Whisper «придумывает» на тишине и шуме
@@ -28,7 +29,7 @@ def _preset(cfg):
     return dict(PRESETS.get(cfg.get("subtitle_quality", "good"), PRESETS["good"]))
 
 
-def _model(name):
+def _model(name, gpu_type="float16"):
     if name in _MODELS:
         return _MODELS[name]
     from util import has_nvidia
@@ -41,7 +42,10 @@ def _model(name):
     else:
         setup_cuda_dlls()
         try:
-            m = WhisperModel(name, device="cuda", compute_type="float16")
+            try:
+                m = WhisperModel(name, device="cuda", compute_type=gpu_type)
+            except ValueError:  # старая видеокарта не умеет int8 — обычный режим
+                m = WhisperModel(name, device="cuda", compute_type="float16")
             log(f"Whisper ({name}) работает на видеокарте")
         except Exception as e:
             log(f"⚠ Whisper не смог запуститься на видеокарте ({str(e)[:200]}). Работаю на процессоре — "
@@ -96,7 +100,35 @@ def fix_with_dictionary(words, cfg):
 def _prompt(cfg):
     words = _dict_words(cfg)
     base = "Стрим на Twitch, стример общается с чатом и прохожими."
+    title = (cfg.get("_stream_title") or "").strip()
+    if title:  # название стрима подсказывает тему и имена
+        base += " Стрим: " + title[:120] + "."
     return base + (" " + ", ".join(words[:20]) + "." if words else "")
+
+
+def _hotwords(cfg):
+    """Ники и слова из словаря + слова, которые чат часто писал рядом с этим моментом."""
+    words = _dict_words(cfg)[:15] + list(cfg.get("_hints") or [])[:10]
+    return ", ".join(dict.fromkeys(words)) or None
+
+
+_COMMON = set("""это что как так вот там тут уже ещё еще было было есть если когда чтобы только очень сейчас просто
+давай давайте ладно хорошо может можно нужно надо тоже даже вообще конечно короче типа кстати привет пока всем
+спасибо стрим стрима стример чата чатик ахах ахаха хахах ахахах лолол lol kek kekw ору бля блять""".split())
+
+
+def chat_hints(chat, t0, t1, n=10):
+    """Самые частые «необычные» слова чата в окне — подсказка Whisper, как писать имена и сленг этого стрима."""
+    from collections import Counter
+    cnt, form = Counter(), {}
+    for t, nick, msg in chat:
+        if t0 <= t <= t1:
+            for w in set(re.findall(r"[A-Za-zА-Яа-яЁё][\wЁё-]{3,}", str(msg))):
+                lw = w.lower()
+                if lw not in _COMMON and not lw.startswith("http"):
+                    cnt[lw] += 1
+                    form.setdefault(lw, w)
+    return [form[w] for w, c in cnt.most_common(n) if c >= 3]
 
 
 def _batched(m):
@@ -118,13 +150,13 @@ def _run(m, audio, cfg, p, vad):
               # защита от зацикливания на шуме: меньше повторных попыток, штраф за повторы
               temperature=[0.0, 0.3, 0.6], repetition_penalty=1.05,
               no_repeat_ngram_size=6, hallucination_silence_threshold=2.0,
-              hotwords=", ".join(_dict_words(cfg)[:15]) or None)
+              hotwords=_hotwords(cfg))
     vad_p = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
     on_gpu = "cuda" in str(getattr(getattr(m, "model", None), "device", "")).lower()
     segments = None
     if on_gpu:
         try:
-            bkw = dict(kw, batch_size=8)
+            bkw = dict(kw, batch_size=12)
             if vad:
                 bkw.update(vad_filter=True, vad_parameters=vad_p)
             else:
@@ -194,13 +226,13 @@ def transcribe(wav_path, start, end, cfg):
     if len(audio) < 16000:
         return []
     p = _preset(cfg)
-    m = _model(p["model"])
+    m = _model(p["model"], p.get("gpu", "float16"))
     try:
         words = _run_limited(m, audio, cfg, p, vad=True)
         # шумный IRL: если слов подозрительно мало — пробуем без фильтра тишины и берём лучший вариант
         if len(words) < (end - start) * 0.6:
             try:
-                alt = _run_limited(_model(p["model"]), audio, cfg, p, vad=False)
+                alt = _run_limited(_model(p["model"], p.get("gpu", "float16")), audio, cfg, p, vad=False)
             except TimeoutError:
                 alt = []
             if len(alt) > len(words) * 1.3:
