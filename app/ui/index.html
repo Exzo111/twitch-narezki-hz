@@ -329,7 +329,7 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
   <div class="head"><div><h1>Фоны</h1><p>Что будет в нижней половине ролика</p></div>
 </div>
   <div class="card" style="margin-top:18px;padding:16px 18px">
-    <div class="row"><svg class="i" style="color:#ff6b6b"><use href="#i-film"/></svg><b style="font-size:14px">Фон по ссылке с YouTube</b><span class="mute" style="font-size:12px">скачается без звука, до 1080p, первые 10 минут</span></div>
+    <div class="row"><svg class="i" style="color:#ff6b6b"><use href="#i-film"/></svg><b style="font-size:14px">Фон по ссылке с YouTube</b><span class="mute" style="font-size:12px">скачается без звука, до 1080p</span><span class="grow"></span><div class="seg" id="ytLen"><button data-v="10">10 минут</button><button data-v="30">30 минут</button><button data-v="0">Целиком</button></div></div>
     <div class="row" style="margin-top:10px"><input type="text" id="ytUrl" style="height:44px" placeholder="https://www.youtube.com/watch?v=…"><button class="btn" id="ytAdd">Добавить</button></div>
     <div class="bar" id="ytBar" style="margin-top:10px;display:none"><i></i></div>
   </div>
@@ -641,14 +641,16 @@ async function loadBgs(){
 }
 
 $('#ytAdd').onclick = async () => { const u = $('#ytUrl').value.trim(); if (!u) return toast('Вставь ссылку на видео', 'warn');
-  const r = await api().add_bg_url(u); if (!r.ok) return toast(r.error, 'error');
+  const r = await api().add_bg_url(u, +((($('#ytLen button.on') || {}).dataset || {}).v ?? 10)); if (!r.ok) return toast(r.error, 'error');
   $('#ytBar').style.display = ''; $('#ytBar i').style.width = '3%'; $('#ytAdd').disabled = true; toast('Скачиваю фон…', 'info'); };
+$$('#ytLen button').forEach(b => b.onclick = () => $$('#ytLen button').forEach(x => x.classList.toggle('on', x === b)));
 app.onBgProgress = p => { $('#ytBar').style.display = ''; $('#ytBar i').style.width = Math.max(3, p) + '%'; };
 app.onBgUrlDone = r => { $('#ytAdd').disabled = false; $('#ytBar').style.display = 'none';
   if (!r.ok) return toast('Не скачалось: ' + r.error, 'error');
   $('#ytUrl').value = ''; loadBgs();
-  if (r.cc) toast('Фон добавлен ✓ Лицензия Creative Commons — можно использовать', 'ok');
-  else toast('Фон добавлен. ⚠ Автор не разрешал переиспользование — TikTok может урезать охваты за чужое видео', 'warn'); };
+  const len = r.minutes ? ` (${r.minutes} мин)` : '';
+  if (r.cc) toast('Фон добавлен' + len + ' ✓ Лицензия Creative Commons — можно использовать', 'ok');
+  else toast('Фон добавлен' + len + '. ⚠ Автор не разрешал переиспользование — TikTok может урезать охваты за чужое видео', 'warn'); };
 
 /* настройки */
 function fillSettings(){
@@ -660,6 +662,7 @@ function fillSettings(){
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
+  $$('#ytLen button').forEach(b => b.classList.toggle('on', b.dataset.v === String(s.yt_minutes ?? 10)));
   $$('#s-words button').forEach(b => b.classList.toggle('on', b.dataset.v === String(s.subtitle_words || 1)));
   $$('#s-cpos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.chat_pos || 'lb')));
   swatches('#s-col', s.subtitle_color || 'FFFFFF'); swatches('#s-hl', s.subtitle_highlight || 'FFE14D');

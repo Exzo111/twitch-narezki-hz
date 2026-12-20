@@ -66,6 +66,7 @@ DEFAULTS = {
     "subtitle_quality": "good",
     "subtitle_dictionary": "",
     "max_pause": 0.5,
+    "yt_minutes": 10,
     "subtitle_words": 1,
     "subtitle_highlight": "FFE14D",
     "subtitle_offset": 0,

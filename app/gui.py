@@ -28,7 +28,7 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
                 "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
                 "chat_overlay", "parts_enabled", "channels", "telegram_commands",
-                "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
+                "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
                 "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max"]
 
 
@@ -591,46 +591,115 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return len(files)
 
-    def add_bg_url(self, url):
-        """Фон по ссылке (YouTube и т.п.): видео без звука, до 1080p, первые 10 минут."""
+    def add_bg_url(self, url, minutes=10):
+        """Фон по ссылке (YouTube и т.п.): видео без звука, до 1080p; 10 / 30 минут или целиком.
+        Кусок качаем обычной быстрой закачкой и останавливаем, когда набрали нужные минуты,
+        потом аккуратно отрезаем ровно по времени (так в разы быстрее, чем частичная закачка через ffmpeg)."""
         url = (url or "").strip()
         if not url.startswith("http"):
             return {"ok": False, "error": "Вставь ссылку вида https://www.youtube.com/watch?v=…"}
+        try:
+            minutes = int(minutes)
+        except (TypeError, ValueError):
+            minutes = 10
+        save_config({"yt_minutes": minutes})
+        limit = minutes * 60 if minutes > 0 else 0
+
+        class Enough(Exception):
+            pass
 
         def work():
             import re as _re
             import yt_dlp
-            from yt_dlp.utils import download_range_func
             last = {"p": -1}
+            want = {"bytes": 0}
 
             def hook(d):
-                if d.get("status") == "downloading":
-                    tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-                    p = int(d.get("downloaded_bytes", 0) * 100 / tot) if tot else -1
-                    if p >= 0 and p // 10 != last["p"] // 10:
-                        last["p"] = p
-                        self._js("onBgProgress", p)
+                if d.get("status") != "downloading":
+                    return
+                got = d.get("downloaded_bytes", 0)
+                tot = want["bytes"] or d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                p = min(99, int(got * 100 / tot)) if tot else -1
+                if p >= 0 and p != last["p"]:
+                    last["p"] = p
+                    self._js("onBgProgress", p)
+                if want["bytes"] and got >= want["bytes"]:
+                    raise Enough()
+            tmp = None
             try:
-                self._js("onBgProgress", 0)
+                self._js("onBgProgress", 1)
                 base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30,
-                        "noplaylist": True}
+                        "noplaylist": True, "retries": 5}
                 with yt_dlp.YoutubeDL(base) as y:
                     info = y.extract_info(url, download=False)
                 title = info.get("title") or "фон"
                 lic = info.get("license") or ""
                 cc = "creative commons" in lic.lower()
                 name = _re.sub(r'[<>:"/\\|?*]+', "", title)[:70].strip() or "фон"
-                opts = dict(base, format="bv*[height<=1080][ext=mp4]/bv*[height<=1080]/b[height<=1080]",
-                            outtmpl=os.path.join(BACKGROUNDS, name + ".%(ext)s"), progress_hooks=[hook],
+                dur = float(info.get("duration") or 0)
+                # видео без звука, до 1080p, обычный файл (не поток) — лучше mp4/h264
+                def proto(f):
+                    return str(f.get("protocol") or str(f.get("url", "")).split(":")[0])
+
+                allf = info.get("formats") or [info]
+                fmts = [f for f in allf if f.get("vcodec") != "none" and f.get("acodec") in (None, "none")
+                        and (f.get("height") or 0) <= 1080 and proto(f).startswith("http") and "dash" not in proto(f)]
+                if not fmts:
+                    fmts = [f for f in allf if f.get("vcodec") != "none" and (f.get("height") or 0) <= 1080
+                            and proto(f).startswith("http")]
+                if not fmts:
+                    raise RuntimeError("не нашёл подходящего видео без звука до 1080p")
+                fmts.sort(key=lambda f: ((f.get("height") or 0), f.get("ext") == "mp4",
+                                         str(f.get("vcodec", "")).startswith("avc"), f.get("tbr") or 0))
+                fmt = fmts[-1]
+                ext = fmt.get("ext") or "mp4"
+                part = limit and dur > limit + 60
+                if part:
+                    size = fmt.get("filesize") or fmt.get("filesize_approx") or \
+                        ((fmt.get("tbr") or 3000) * 1000 / 8 * dur)
+                    want["bytes"] = int(size * (limit / dur) * 1.12 + 3 * 1048576)
+                tmp = os.path.join(WORK, f"_yt_{info.get('id', 'x')}.{ext}")
+                for f in (tmp, tmp + ".part"):
+                    if os.path.exists(f):
+                        os.remove(f)
+                os.makedirs(WORK, exist_ok=True)
+                opts = dict(base, format=fmt.get("format_id") or "best", outtmpl=tmp, progress_hooks=[hook],
+                            http_chunk_size=10 * 1048576, continuedl=False,
                             ffmpeg_location=os.path.dirname(ffmpeg_bin()))
-                if (info.get("duration") or 0) > 660:
-                    opts["download_ranges"] = download_range_func(None, [(0, 600)])
-                    opts["force_keyframes_at_cuts"] = False
-                with yt_dlp.YoutubeDL(opts) as y:
-                    y.download([url])
-                self._js("onBgUrlDone", {"ok": True, "title": title, "cc": cc, "license": lic})
+                try:
+                    with yt_dlp.YoutubeDL(opts) as y:
+                        y.download([url])
+                except Exception as e:
+                    if not (want["bytes"] and ("Enough" in repr(e) or os.path.exists(tmp + ".part"))):
+                        raise
+                src = tmp if os.path.exists(tmp) else tmp + ".part"
+                if not os.path.exists(src):
+                    raise RuntimeError("файл не скачался")
+                self._js("onBgProgress", 99)
+                out = os.path.join(BACKGROUNDS, name + ".mp4")
+                k = 2
+                while os.path.exists(out):
+                    out = os.path.join(BACKGROUNDS, f"{name} ({k}).mp4")
+                    k += 1
+                os.makedirs(BACKGROUNDS, exist_ok=True)
+                cut = ["-t", str(limit)] if part else []
+                subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", src, *cut, "-map", "0:v:0", "-c", "copy",
+                                "-an", "-movflags", "+faststart", out], check=True, creationflags=NO_WINDOW,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                mins = int(min(dur, limit) // 60) if part else int(dur // 60)
+                self._js("onBgUrlDone", {"ok": True, "title": title, "cc": cc, "license": lic, "minutes": mins})
             except Exception as e:
-                self._js("onBgUrlDone", {"ok": False, "error": str(e)[:300]})
+                msg = str(e)
+                if isinstance(e, subprocess.CalledProcessError):
+                    msg = "не получилось сохранить видео: " + (e.stderr or b"").decode("utf-8", "replace")[-200:]
+                self._js("onBgUrlDone", {"ok": False, "error": msg[:300]})
+            finally:
+                for f in ([tmp, tmp + ".part"] if tmp else []):
+                    try:
+                        if os.path.exists(f):
+                            os.remove(f)
+                    except OSError:
+                        pass
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True}
 
