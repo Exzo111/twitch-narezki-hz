@@ -58,6 +58,37 @@ def loop(api):
     fails = 0
     while True:
         cfg = load_config()
+        if notify.mode(cfg) == "relay":
+            if not (notify.ready(cfg) and cfg.get("telegram_commands", True)):
+                time.sleep(30)
+                continue
+            # общий бот: команды лежат на сервере, забираем их раз в несколько секунд
+            try:
+                texts = notify._relay(cfg, "/poll", timeout=20)
+            except Exception as e:
+                fails += 1
+                if fails == 20:
+                    log(f"Telegram-команды: {str(e)[:120]}. Пробую дальше.")
+                time.sleep(min(60, 8 + 4 * fails))
+                continue
+            if fails >= 20:
+                log("Telegram-команды: связь снова есть")
+            fails = 0
+            for text in texts or []:
+                what, arg = _cmd(text)
+                if not what:
+                    continue
+                try:
+                    reply = handle(api, what, arg, cfg)
+                except Exception as e:
+                    reply = f"Ошибка: {e}"
+                if reply:
+                    try:
+                        notify.call(cfg, "sendMessage", data={"text": reply})
+                    except Exception:
+                        pass
+            time.sleep(8)
+            continue
         token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
         if not (token and chat and cfg.get("telegram_commands", True)):
             time.sleep(30)

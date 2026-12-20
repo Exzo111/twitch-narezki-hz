@@ -450,15 +450,27 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
         <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
       </div>
     </div>
-    <div class="card" style="grid-column:1/-1"><h2>Telegram-бот</h2>
+    <div class="card" style="grid-column:1/-1"><h2>Telegram</h2>
       <p class="mute" style="font-size:13px;margin:6px 0 0">Готовые ролики будут приходить тебе в личку — заливай в TikTok прямо с телефона.</p>
-      <ol class="steps-help">
-        <li>Открой в Telegram <b>@BotFather</b>, отправь <b>/newbot</b>, придумай имя и юзернейм (должен кончаться на <b>bot</b>).</li>
-        <li>Скопируй токен, который он пришлёт (вида <b>123456789:AAH…</b>). Никому его не показывай.</li>
-        <li>Открой своего нового бота и нажми <b>Start</b>.</li>
-        <li>Вставь токен сюда и нажми <b>Проверить</b> — бот пришлёт тестовое сообщение.</li>
-      </ol>
-      <div class="row"><input type="password" id="tgToken" style="height:44px" placeholder="123456789:AAH…"><button class="btn" id="tgCheck">Проверить</button></div>
+      <div class="seg" id="tgMode" style="margin-top:12px"><button data-v="relay">Общий бот — просто</button><button data-v="own">Свой бот</button></div>
+      <div id="tgRelay">
+        <ol class="steps-help">
+          <li>Открой бота <b id="tgBotName">StreamClipper</b> в Telegram и нажми <b>Start</b>.</li>
+          <li>Бот пришлёт код вида <b>SC-AB12-CD34</b> — нажми на него, он скопируется.</li>
+          <li>Вставь код сюда и нажми <b>Подключить</b> — бот пришлёт тестовое сообщение.</li>
+        </ol>
+        <div class="row"><input type="text" id="tgCode" style="height:44px;text-transform:uppercase" placeholder="SC-AB12-CD34"><button class="btn" id="tgRelayGo">Подключить</button><button class="btn sm" id="tgOpenBot" style="display:none">Открыть бота</button></div>
+        <p class="mute" id="tgNoRelay" style="font-size:12px;margin:8px 0 0;display:none">Общий бот ещё не запущен — пока подключи своего бота во вкладке «Свой бот».</p>
+      </div>
+      <div id="tgOwn" style="display:none">
+        <ol class="steps-help">
+          <li>Открой в Telegram <b>@BotFather</b>, отправь <b>/newbot</b>, придумай имя и юзернейм (должен кончаться на <b>bot</b>).</li>
+          <li>Скопируй токен, который он пришлёт (вида <b>123456789:AAH…</b>). Никому его не показывай.</li>
+          <li>Открой своего нового бота и нажми <b>Start</b>.</li>
+          <li>Вставь токен сюда и нажми <b>Проверить</b> — бот пришлёт тестовое сообщение.</li>
+        </ol>
+        <div class="row"><input type="password" id="tgToken" style="height:44px" placeholder="123456789:AAH…"><button class="btn" id="tgCheck">Проверить</button></div>
+      </div>
       <div class="row" style="margin-top:12px"><label class="tog"><input type="checkbox" id="tgOn"><i></i><span>Присылать ролики в Telegram</span></label><span class="grow"></span><span id="tgStatus"></span></div>
       <div class="row" style="margin-top:10px"><label class="tog"><input type="checkbox" id="s-tgcmd"><i></i><span>Управление с телефона<small>напиши боту /cut, /status, /stop, /last, /channels</small></span></label></div>
     </div>
@@ -846,10 +858,22 @@ app.onEditorDone = (ok, val) => { $('#edBusy').classList.remove('show'); $('#edR
   else toast('Не получилось пересобрать: ' + val, 'error'); };
 
 /* ===================== Telegram и Twitch в настройках ===================== */
-function tgStatus(st){ const el = $('#tgStatus'); el.className = st.connected ? 'status-ok' : 'status-bad'; el.textContent = st.connected ? 'бот подключён ✓' : 'бот не подключён'; $('#tgOn').checked = !!st.enabled; }
+function tgStatus(st){ const el = $('#tgStatus'); el.className = st.connected ? 'status-ok' : 'status-bad';
+  el.textContent = st.connected ? (st.mode === 'relay' ? 'подключено через общего бота ✓' : 'свой бот подключён ✓') : 'не подключено';
+  $('#tgOn').checked = !!st.enabled; TG.mode = st.mode || 'relay'; tgPane(); if (st.code) $('#tgCode').value = st.code;
+  $('#tgNoRelay').style.display = st.has_relay === false ? '' : 'none'; $('#tgRelayGo').disabled = st.has_relay === false; }
+const TG = {mode: 'relay', bot: ''};
+function tgPane(){ $$('#tgMode button').forEach(b => b.classList.toggle('on', b.dataset.v === TG.mode)); $('#tgRelay').style.display = TG.mode === 'relay' ? '' : 'none'; $('#tgOwn').style.display = TG.mode === 'own' ? '' : 'none'; }
+$$('#tgMode button').forEach(b => b.onclick = async () => { TG.mode = b.dataset.v; tgPane(); tgStatus(await api().telegram_mode(TG.mode)); });
+(async () => { await new Promise(r => setTimeout(r, 1500)); try { const n = await api().telegram_relay_bot(); if (n) { TG.bot = n; $('#tgBotName').textContent = '@' + n; $('#tgOpenBot').style.display = ''; } } catch (e) {} })();
+$('#tgOpenBot').onclick = () => { if (TG.bot) api().open_url('https://t.me/' + TG.bot); };
+$('#tgRelayGo').onclick = async () => { $('#tgRelayGo').disabled = true; $('#tgStatus').className = ''; $('#tgStatus').textContent = 'проверяю…';
+  const r = await api().telegram_relay($('#tgCode').value); $('#tgRelayGo').disabled = false;
+  if (r.ok) { tgStatus({connected: true, enabled: true, mode: 'relay', code: $('#tgCode').value.trim().toUpperCase()}); toast('Подключено — проверь Telegram', 'ok'); }
+  else { $('#tgStatus').className = 'status-bad'; $('#tgStatus').textContent = 'не получилось'; toast(r.error, 'error'); } };
 $('#tgCheck').onclick = async () => { $('#tgCheck').disabled = true; $('#tgStatus').className = ''; $('#tgStatus').textContent = 'проверяю…';
   const r = await api().telegram_setup($('#tgToken').value); $('#tgCheck').disabled = false;
-  if (r.ok) { tgStatus({connected: true, enabled: true}); toast('Бот @' + r.bot + ' подключён — проверь Telegram', 'ok'); $('#tgToken').value = ''; }
+  if (r.ok) { tgStatus({connected: true, enabled: true, mode: 'own'}); toast('Бот @' + r.bot + ' подключён — проверь Telegram', 'ok'); $('#tgToken').value = ''; }
   else { $('#tgStatus').className = 'status-bad'; $('#tgStatus').textContent = 'не получилось'; toast(r.error, 'error'); } };
 $('#tgOn').onchange = e => api().telegram_toggle(e.target.checked);
 $('#twCheck').onclick = async () => { $('#twStatus').className = ''; $('#twStatus').textContent = 'проверяю…';

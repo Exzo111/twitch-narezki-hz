@@ -1,0 +1,28 @@
+ОБЩИЙ TELEGRAM-БОТ STREAMCLIPPER — запуск на Cloudflare (бесплатно, один раз, ~15 минут)
+
+1. Бот. В Telegram открой @BotFather → /newbot → придумай имя (StreamClipper) и юзернейм,
+   который кончается на bot. Скопируй токен. НИКОМУ его не отправляй — ни мне, ни друзьям.
+
+2. Аккаунт. Зарегистрируйся на dash.cloudflare.com (бесплатный тариф).
+
+3. Воркер. Workers & Pages → Create → Create Worker → имя streamclipper → Deploy.
+   Потом Edit code → удали всё, что там есть → вставь весь текст файла relay/worker.js
+   (github.com/Exzo111/twitch-narezki-hz/blob/main/relay/worker.js → кнопка Raw → Ctrl+A, Ctrl+C) → Deploy.
+
+4. База. Storage & Databases → D1 → Create → имя streamclipper → Create.
+
+5. Привязка базы. Открой воркер → Settings → Bindings → Add → D1 database →
+   Variable name: DB, база: streamclipper → Save / Deploy.
+
+6. Секреты. Воркер → Settings → Variables and Secrets → Add:
+   • тип Secret, имя BOT_TOKEN, значение — токен бота из шага 1;
+   • тип Secret, имя WEBHOOK_SECRET, значение — любая длинная случайная строка (30+ символов, просто набей по клавиатуре).
+   Сохрани (Deploy).
+
+7. Включение. Открой в браузере:
+   https://АДРЕС_ВОРКЕРА/setup?key=ТВОЯ_СТРОКА_ИЗ_WEBHOOK_SECRET
+   Адрес воркера видно на его странице (вида streamclipper.xxxx.workers.dev).
+   Должно показать "ok": true.
+
+8. Напиши боту /start — он пришлёт код. Пришли Claude только АДРЕС воркера (он не секретный),
+   его впишут в программу, и у всех друзей общий бот появится сам после обновления.

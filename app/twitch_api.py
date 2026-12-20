@@ -31,6 +31,9 @@ def _get(cid, secret, path, params):
 
 
 def check(cid, secret, channel):
+    if not cid or not secret:
+        return {"ok": False, "error": "Вставь оба ключа: Client ID и Client Secret"}
+    channel = (channel or "").strip().lower() or "twitch"  # стример ещё не выбран — проверяем ключи на канале twitch
     try:
         data = _get(cid, secret, "users", {"login": channel})
         users = data.get("data") or []
@@ -38,7 +41,10 @@ def check(cid, secret, channel):
             return {"ok": False, "error": f"Канал {channel} не найден"}
         return {"ok": True, "name": users[0].get("display_name")}
     except Exception as e:
-        return {"ok": False, "error": f"Twitch не принял ключи: {e}"}
+        msg = str(e)
+        if "401" in msg or "403" in msg or "oauth2/token" in msg or "invalid client" in msg.lower():
+            return {"ok": False, "error": "Twitch не принял ключи — проверь, что Client ID и Client Secret скопированы целиком"}
+        return {"ok": False, "error": f"Не получилось проверить ключи: {msg.split(' for url')[0]}"}
 
 
 def vod_clips(cfg, channel, vod_id, vod_start_epoch, duration):

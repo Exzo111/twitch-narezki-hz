@@ -165,8 +165,7 @@ class Api:
             "animations": self._cfg.get("animations", []),
             "busy": bool(self._job_thread and self._job_thread.is_alive()),
             "live": self._live,
-            "telegram": {"enabled": bool(self._cfg.get("telegram_enabled")),
-                         "connected": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id"))},
+            "telegram": self._tg_state(),
             "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
             "channels": self._channels(),
             "chan_status": self.channel_status(),
@@ -367,7 +366,7 @@ class Api:
             "words": words, "bg_note": bg.get("note", ""), "bg_path": bg.get("path", ""),
             "src_url": media.url(src), "clip_url": media.url(clip, int(os.path.getmtime(clip))),
             "strip": strip, "wave": wave, "bgs": self._bg_choices(),
-            "telegram": bool(self._cfg.get("telegram_token") and self._cfg.get("telegram_chat_id")),
+            "telegram": __import__("notify").ready(self._cfg),
             "range": self._fmt_range(off, proj.get("source_end", off + src_len)),
         }
 
@@ -491,15 +490,43 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return True
 
+    def _tg_state(self):
+        import notify
+        cfg = self._cfg
+        return {"enabled": bool(cfg.get("telegram_enabled")), "connected": notify.ready(cfg), "mode": notify.mode(cfg),
+                "has_relay": bool(notify.relay_url(cfg)), "code": cfg.get("telegram_code", "")}
+
     def telegram_setup(self, token):
         import notify
         res = notify.telegram_setup(token)
         self._cfg = load_config()
         return res
 
+    def telegram_relay(self, code):
+        """Подключение к общему боту по коду из него."""
+        import notify
+        res = notify.relay_setup(code, load_config())
+        self._cfg = load_config()
+        return res
+
+    def telegram_relay_bot(self):
+        import notify
+        return notify.relay_bot(self._cfg)
+
+    def telegram_mode(self, m):
+        save_config({"telegram_mode": "own" if m == "own" else "relay"})
+        self._cfg = load_config()
+        return self._tg_state()
+
     def telegram_toggle(self, on):
         save_config({"telegram_enabled": bool(on)})
         self._cfg = load_config()
+        return True
+
+    def open_url(self, url):
+        import webbrowser
+        if str(url).startswith("https://"):
+            webbrowser.open(url)
         return True
 
     def twitch_keys(self, cid, secret):

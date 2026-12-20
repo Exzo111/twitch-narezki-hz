@@ -1,6 +1,12 @@
-import re
-"""Уведомления: Telegram-бот (ролики прямо в личку) и всплывающее уведомление Windows."""
+"""Уведомления: Telegram (ролики прямо в личку) и всплывающее уведомление Windows.
+
+Два способа Telegram:
+  relay — общий бот StreamClipper: в программу вставляется код из бота, ролики идут через сервер-посредник
+          (Cloudflare), токен бота хранится только там;
+  own   — свой бот: токен от @BotFather вставляется прямо в программу.
+"""
 import os
+import re
 import time
 
 from util import APP_DIR, ROOT, log, save_config
@@ -29,6 +35,87 @@ def _tg(token, method, timeout=30, **kw):
         raise RuntimeError(data.get("description") or f"HTTP {r.status_code}")
     return data["result"]
 
+
+# ---------------- общий бот (через посредника) ----------------
+
+def relay_url(cfg=None):
+    cfg = cfg or {}
+    u = (cfg.get("relay_url") or "").strip()
+    if not u:
+        try:
+            with open(os.path.join(APP_DIR, "relay.txt"), encoding="utf-8") as f:
+                u = f.read().strip()
+        except OSError:
+            u = ""
+    return u.rstrip("/")
+
+
+def mode(cfg):
+    m = cfg.get("telegram_mode")
+    if not m:  # кто уже подключил своего бота раньше — у того так и остаётся
+        m = "own" if cfg.get("telegram_token") else "relay"
+    return m
+
+
+def ready(cfg):
+    """Подключён ли Telegram (любым способом)."""
+    if mode(cfg) == "relay":
+        return bool(cfg.get("telegram_code") and relay_url(cfg))
+    return bool(cfg.get("telegram_token") and cfg.get("telegram_chat_id"))
+
+
+def _relay(cfg, path, method="GET", timeout=30, **kw):
+    import requests
+    base = relay_url(cfg)
+    if not base:
+        raise RuntimeError("адрес общего бота не задан")
+    try:
+        r = requests.request(method, base + path, headers={"X-SC-Code": cfg.get("telegram_code", "")}, timeout=timeout, **kw)
+    except requests.RequestException as e:
+        kind = "нет связи с сервером бота" if isinstance(e, requests.ConnectionError) else "сервер бота не ответил вовремя"
+        raise RuntimeError(f"{kind} ({type(e).__name__})") from None
+    try:
+        data = r.json()
+    except ValueError:
+        raise RuntimeError(f"сервер бота ответил странно (HTTP {r.status_code})") from None
+    if not data.get("ok"):
+        raise RuntimeError(data.get("description") or f"HTTP {r.status_code}")
+    return data.get("result", data)
+
+
+def call(cfg, method, timeout=30, data=None, files=None):
+    """Вызов Telegram любым способом: через общего бота или напрямую своим токеном."""
+    data = dict(data or {})
+    if mode(cfg) == "relay":
+        data.pop("chat_id", None)  # чат подставит сервер по коду
+        return _relay(cfg, "/tg/" + method, "POST", timeout=timeout, data=data, files=files)
+    data.setdefault("chat_id", cfg.get("telegram_chat_id"))
+    return _tg(cfg.get("telegram_token"), method, timeout=timeout, data=data, files=files)
+
+
+def relay_setup(code, cfg):
+    """Проверяет код из общего бота и шлёт тестовое сообщение."""
+    code = (code or "").strip().upper()
+    if not re.fullmatch(r"SC-[A-Z0-9]{4}-[A-Z0-9]{4}", code):
+        return {"ok": False, "error": "Код выглядит так: SC-AB12-CD34. Его выдаёт бот по команде /start"}
+    test = dict(cfg, telegram_code=code, telegram_mode="relay")
+    try:
+        info = _relay(test, "/check")
+        call(test, "sendMessage", data={"text": "✂️ StreamClipper подключён! Сюда будут приходить готовые ролики."})
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    save_config({"telegram_code": code, "telegram_mode": "relay", "telegram_enabled": True})
+    return {"ok": True, "bot": (info or {}).get("bot", "")}
+
+
+def relay_bot(cfg):
+    try:
+        return _relay(dict(cfg, telegram_code=""), "/info").get("bot", "")
+    except Exception:
+        return ""
+
+
+# ---------------- свой бот ----------------
 
 def telegram_setup(token):
     """Проверяет токен, находит твой чат (по сообщению /start) и шлёт тестовое сообщение."""
@@ -73,27 +160,26 @@ def telegram_setup(token):
         _tg(token, "sendMessage", data={"chat_id": chat_id, "text": "✂️ StreamClipper подключён! Сюда будут приходить готовые ролики."})
     except Exception as e:
         return {"ok": False, "error": f"Не получилось отправить сообщение: {e}"}
-    save_config({"telegram_token": token, "telegram_chat_id": chat_id, "telegram_enabled": True})
+    save_config({"telegram_token": token, "telegram_chat_id": chat_id, "telegram_enabled": True, "telegram_mode": "own"})
     return {"ok": True, "bot": me.get("username"), "chat_id": chat_id}
 
 
 def telegram_clip(cfg, path, i, n, text=""):
     """Отправляет готовый ролик в Telegram (если включено)."""
-    token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
-    if not (cfg.get("telegram_enabled") and token and chat):
+    if not (cfg.get("telegram_enabled") and ready(cfg)):
         return False
     caption = f"🎬 Ролик {i} из {n}" + (f"\n{text[:180]}…" if text else "")
     size = os.path.getsize(path)
     if size > TG_LIMIT:
-        _tg(token, "sendMessage", data={"chat_id": chat, "text": f"{caption}\n\nРолик весит {size // 1048576} МБ — "
-                                                                  "Telegram не пропускает больше 50 МБ, он в папке на компьютере."})
+        call(cfg, "sendMessage", data={"text": f"{caption}\n\nРолик весит {size // 1048576} МБ — "
+                                               "Telegram не пропускает больше 50 МБ, он в папке на компьютере."})
         return False
     for attempt in range(3):
         try:
             with open(path, "rb") as f:
-                _tg(token, "sendVideo", timeout=300, data={"chat_id": chat, "caption": caption,
-                                                           "supports_streaming": "true", "width": 1080, "height": 1920},
-                    files={"video": (os.path.basename(path), f, "video/mp4")})
+                call(cfg, "sendVideo", timeout=300, data={"caption": caption, "supports_streaming": "true",
+                                                          "width": 1080, "height": 1920},
+                     files={"video": (os.path.basename(path), f, "video/mp4")})
             log(f"Отправил в Telegram: {os.path.basename(path)}")
             return True
         except Exception as e:
@@ -117,8 +203,7 @@ def _caption(path, num):
 def telegram_batch(cfg, paths, size=5, nums=None):
     """Отправляет ролики альбомами по 5 штук. Подпись — только номер, длина и вес."""
     import json as _json
-    token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
-    if not (cfg.get("telegram_enabled") and token and chat) or not paths:
+    if not (cfg.get("telegram_enabled") and ready(cfg)) or not paths:
         return 0
     sent = 0
     nums = nums or list(range(1, len(paths) + 1))
@@ -126,8 +211,19 @@ def telegram_batch(cfg, paths, size=5, nums=None):
     for i, p in zip(nums, paths):
         if os.path.getsize(p) > TG_LIMIT:
             log(f"Telegram: #{i} весит больше 50 МБ — не отправлен")
-    for k in range(0, len(ok_paths), size):
-        group = ok_paths[k:k + size]
+    # альбомы по 5, а через общего бота — ещё и не тяжелее ~40 МБ за раз (ограничение сервера)
+    groups, cur, cur_mb = [], [], 0.0
+    cap_mb = 40 if mode(cfg) == "relay" else 1e9
+    for item in ok_paths:
+        mb = os.path.getsize(item[1]) / 1048576
+        if cur and (len(cur) >= size or cur_mb + mb > cap_mb):
+            groups.append(cur)
+            cur, cur_mb = [], 0.0
+        cur.append(item)
+        cur_mb += mb
+    if cur:
+        groups.append(cur)
+    for group in groups:
         for attempt in range(3):
             files, media = {}, []
             handles = []
@@ -140,12 +236,11 @@ def telegram_batch(cfg, paths, size=5, nums=None):
                                   "supports_streaming": True, "width": 1080, "height": 1920})
                 if len(group) == 1:
                     num, p = group[0]
-                    _tg(token, "sendVideo", timeout=600, data={"chat_id": chat, "caption": _caption(p, num),
-                                                               "supports_streaming": "true", "width": 1080, "height": 1920},
-                        files={"video": files["v0"]})
+                    call(cfg, "sendVideo", timeout=600, data={"caption": _caption(p, num), "supports_streaming": "true",
+                                                              "width": 1080, "height": 1920},
+                         files={"video": files["v0"]})
                 else:
-                    _tg(token, "sendMediaGroup", timeout=900, data={"chat_id": chat, "media": _json.dumps(media)},
-                        files=files)
+                    call(cfg, "sendMediaGroup", timeout=900, data={"media": _json.dumps(media)}, files=files)
                 sent += len(group)
                 log(f"Telegram: отправил ролики {group[0][0]}–{group[-1][0]}")
                 break
@@ -185,9 +280,8 @@ def done(cfg, count, out_dir):
 
 def send_file_now(cfg, path):
     """Кнопка «В Telegram» в редакторе."""
-    if not (cfg.get("telegram_token") and cfg.get("telegram_chat_id")):
-        raise RuntimeError("Сначала подключи бота в Настройках")
-    import re
+    if not ready(cfg):
+        raise RuntimeError("Сначала подключи Telegram в Настройках")
     m = re.search(r"(\d+)", os.path.splitext(os.path.basename(path))[0])
     num = int(m.group(1)) if m else 1
     return bool(telegram_batch(dict(cfg, telegram_enabled=True), [path], nums=[num]))
