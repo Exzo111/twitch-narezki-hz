@@ -220,17 +220,27 @@ def _tool(name):
     return None
 
 
+def _add_tools_to_path():
+    """Кладём наш ffmpeg в PATH: часть проверок yt-dlp ищет ffmpeg только там (например, при скачивании куска видео)."""
+    for d in (os.path.join(TOOLS, "ffmpeg", "bin"), TOOLS):
+        if os.path.isdir(d) and d not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+
+
+_add_tools_to_path()
+
+
 def ffmpeg_bin():
     p = _tool("ffmpeg")
     if not p:
-        raise SystemExit("Не найден ffmpeg. Запусти УСТАНОВКА.bat ещё раз.")
+        raise SystemExit("Не найден ffmpeg. Запусти установщик StreamClipperSetup.exe ещё раз — он докачает.")
     return p
 
 
 def ffprobe_bin():
     p = _tool("ffprobe")
     if not p:
-        raise SystemExit("Не найден ffprobe. Запусти УСТАНОВКА.bat ещё раз.")
+        raise SystemExit("Не найден ffprobe. Запусти установщик StreamClipperSetup.exe ещё раз — он докачает.")
     return p
 
 
