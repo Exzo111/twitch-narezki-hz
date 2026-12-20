@@ -90,8 +90,14 @@ class TwitchSource:
         return f"{self.cfg['channel']}_{self.date or 'stream'}_{self.vod_id}"
 
     def get_audio(self, wav_path):
-        if os.path.exists(wav_path):
+        mark = wav_path + ".ok3"  # звук, скачанный старыми версиями, мог «съехать» по времени — качаем заново
+        if os.path.exists(wav_path) and os.path.exists(mark):
             return
+        for old in (wav_path, mark):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
         log("Скачиваю звук стрима (только звук, это быстрее видео)…")
         fmt = self.audio_format or self.lowest_format
         tmpl = os.path.join(self.work, "audio_src.%(ext)s")
@@ -113,7 +119,9 @@ class TwitchSource:
 
         def dl():
             try:
+                # пропущенный кусок сдвинул бы весь звук после него — субтитры были бы «из другого места»
                 with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8, "progress_hooks": [hook],
+                           "skip_unavailable_fragments": False, "fragment_retries": 30, "retries": 10,
                            "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
                     ydl.download([self.url])
             except BaseException as e:  # noqa
@@ -131,8 +139,20 @@ class TwitchSource:
             raise box["err"]
         src = [p for p in glob.glob(os.path.join(self.work, "audio_src.*")) if not p.endswith(".part")][0]
         log("Готовлю звук для анализа…")
-        run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000",
-             "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
+        # aresample=async: дыры во времени (переподключения стрима) заполняются тишиной,
+        # чтобы секунда звука совпадала с той же секундой видео
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-af", "aresample=async=1:first_pts=0",
+             "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
+        try:
+            import wave
+            with wave.open(wav_path, "rb") as w:
+                got = w.getnframes() / w.getframerate()
+            if self.duration and abs(got - self.duration) > 5:
+                log(f"⚠ Длина звука ({got / 60:.1f} мин) не совпадает с длиной стрима ({self.duration / 60:.1f} мин) — "
+                    "субтитры могут сдвинуться. Пришли эту строку Claude.")
+        except Exception:
+            pass
+        open(mark, "w").close()
         try:
             os.remove(src)
         except OSError:
@@ -190,7 +210,8 @@ class LocalSource:
         if os.path.exists(wav_path):
             return
         log("Достаю звук из видео…")
-        run([ffmpeg_bin(), "-y", "-v", "error", "-i", self.video_path, "-vn", "-ac", "1", "-ar", "16000",
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", self.video_path, "-vn", "-af", "aresample=async=1:first_pts=0",
+             "-ac", "1", "-ar", "16000",
              "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
 
     def get_chat(self, json_path):
