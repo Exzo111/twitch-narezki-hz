@@ -19,6 +19,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import emotes  # noqa: E402
 import moments  # noqa: E402
 import swears  # noqa: E402
 import pick  # noqa: E402
@@ -143,6 +144,8 @@ def process(source, cfg):
     def get_chat():
         try:
             chat_box["chat"] = source.get_chat(os.path.join(work, "chat.json"))
+            cj = getattr(source, "chat_path", None) or os.path.join(work, "chat.json")
+            chat_box["emotes"] = emotes.extract(cj, os.path.join(work, "emotes"))
         except Exception as e:
             log(f"Чат не скачался: {e}")
             chat_box["chat"] = []
@@ -154,6 +157,7 @@ def process(source, cfg):
     progress(0.15, "chat", "Дожидаюсь чат")
     chat_thread.join()
     chat = chat_box.get("chat", [])
+    emote_map = chat_box.get("emotes") or {}
     timer["чат"] = time.time() - t0 - timer["звук"]
     check_cancel()
 
@@ -274,7 +278,16 @@ def process(source, cfg):
         clip_chat = [[round(t, 2), nick, msg] for t, nick, msg in chat_lagged
                      if c["src_start"] <= t <= c["src_end"] and len(msg) <= 40 and not msg.startswith("!")
                      and "http" not in msg]
-        proj = {"name": str(i), "stream": name, "source": "source.mp4", "source_offset": c["src_start"],
+        used = {}
+        for nm, pth in emotes.used_in([m for _, _, m in clip_chat], emote_map).items():
+            os.makedirs(os.path.join(proj_dir, "emotes"), exist_ok=True)
+            rel = os.path.join("emotes", os.path.basename(pth))
+            try:
+                shutil.copy2(pth, os.path.join(proj_dir, rel))
+                used[nm] = rel
+            except OSError:
+                pass
+        proj = {"name": str(i), "stream": name, "emotes": used, "source": "source.mp4", "source_offset": c["src_start"],
                 "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
                 "bg": None, "why": c.get("why", ""), "hook": hook, "chat": clip_chat, "part": c.get("part"),
                 "peak": c.get("peak")}

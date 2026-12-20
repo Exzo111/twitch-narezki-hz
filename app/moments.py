@@ -11,8 +11,14 @@ LAUGH_WORDS = [
     "ору", "оруу", "не могу", "умер", "умираю", "лол", "кек", "пхпх", "пхах", "ахах", "хаха",
     "хахах", "ахаха", "ыыы", "жесть", "пиздец", "капец", "бля", "что происходит", "аааа",
     ")))", "😂", "🤣", "💀", "😭",
+    # смайлики Twitch / 7TV / BTTV, которыми смеются
+    "lulw", "xdd", "pepelaugh", "laughge", "giggle", "omegalaughing", "forsenlaughingatyou", "kekwait", "kekfast",
+    "lole", "xqcl", "lolw", "dying", "haha",
 ]
-HYPE_WORDS = ["pog", "poggers", "вау", "жесть", "легенда", "имба", "кринж", "сюда", "клип", "clip", "!clip"]
+HYPE_WORDS = ["pog", "poggers", "вау", "жесть", "легенда", "имба", "кринж", "сюда", "клип", "clip", "!clip",
+              # смайлики восторга и шока
+              "pagman", "pagchomp", "wowee", "gigachad", "catjam", "ratjam", "letsgo", "lets go", "monkas", "monkaw",
+              "wutface", "omg", "wtf", "wicked", "ez clap", "ezclap", "peepohey", "hypers", "aaaa", "nooo", "sheesh"]
 _MASH = re.compile(r"[хзщжъхx]")
 
 

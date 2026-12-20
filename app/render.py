@@ -259,7 +259,7 @@ def subtitle_y(cfg, top_h):
     return max(80, min(OUT_H - 80, y + int(cfg.get("subtitle_offset", 0))))
 
 
-def overlay_lines(proj, segs, hook_len, total, top_h, cfg):
+def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None):
     """Чат на экране, метка «Часть N», «продолжение в профиле» и вспышка после хука."""
     out = []
     if hook_len > 0:  # короткая белая вспышка: «а теперь с начала»
@@ -313,6 +313,10 @@ def overlay_lines(proj, segs, hook_len, total, top_h, cfg):
             col = colors[sum(map(ord, str(nick))) % len(colors)]
             nick_s = _ass_esc(nick)[:16]
             text = _ass_esc(msg)[:max(4, max_chars - len(nick_s) - 2)]
+            if chat_pics is not None:  # сообщение картинкой — со смайликами Twitch/7TV
+                chat_pics.append({"t0": o, "t1": end, "x": x, "y": yy, "an": an, "nick": str(nick)[:16],
+                                  "msg": str(msg), "col": col})
+                continue
             out.append(f"Dialogue: 1,{_ass_time(o)},{_ass_time(end)},Chat,,0,0,0,,"
                        f"{{\\an{an}\\pos({x},{yy})\\fad(120,250)\\c{col}}}{nick_s}: "
                        f"{{\\c&H00FFFFFF&}}{text}")
@@ -324,6 +328,49 @@ def overlay_lines(proj, segs, hook_len, total, top_h, cfg):
             out.append(f"Dialogue: 3,{_ass_time(max(0, total - 2.8))},{_ass_time(total)},Next,,0,0,0,,"
                        f"{{\\an5\\pos(540,{max(200, top_h // 3)})\\fad(200,0)}}ПРОДОЛЖЕНИЕ — В ПРОФИЛЕ")
     return out
+
+
+def _pil_ok():
+    try:
+        import PIL  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _chat_pictures(proj_dir, proj, pics, cfg):
+    """Сообщения чата -> PNG-плашки (со смайликами) и цепочка overlay для ffmpeg."""
+    if not pics:
+        return [], ""
+    import emotes
+    emap = {k: os.path.join(proj_dir, v) for k, v in (proj.get("emotes") or {}).items()}
+    size = int(cfg.get("chat_size", 40))
+    bg_a = int(cfg.get("chat_bg", 55))
+    pdir = os.path.join(proj_dir, "chatpics")
+    os.makedirs(pdir, exist_ok=True)
+    first_in = 2 if (proj.get("bg") or {}).get("path") else 1
+    inputs, chain, prev = [], "", "{first}"
+    for i, p in enumerate(pics):
+        c = p["col"].strip("&H")[-6:]
+        rgb = (int(c[4:6], 16), int(c[2:4], 16), int(c[0:2], 16))
+        img = emotes.bubble(p["nick"], p["msg"], rgb, size, bg_a, emap, max_w=OUT_W - 80)
+        path = os.path.join(pdir, f"c{i}.png")
+        img.save(path)
+        an = p["an"]
+        x = p["x"] - img.width if an in (3, 9) else p["x"]
+        y = p["y"] if an in (7, 9) else p["y"] - img.height
+        # пад ASS-рамки: ASS рисует фон чуть шире текста — сдвигаем так же
+        x, y = max(0, x), max(0, y)
+        inputs += ["-loop", "1", "-t", f"{p['t1'] + 0.1:.2f}", "-i", os.path.abspath(path)]
+        k = first_in + i
+        out = f"cp{i}" if i < len(pics) - 1 else ""
+        fo = max(p["t0"], p["t1"] - 0.25)
+        chain += (f"[{k}:v]format=rgba,fade=in:st={p['t0']:.2f}:d=0.12:alpha=1,"
+                  f"fade=out:st={fo:.2f}:d=0.25:alpha=1[ci{i}];"
+                  f"[{prev}][ci{i}]overlay={x}:{y}:enable='between(t,{p['t0']:.2f},{p['t1']:.2f})'"
+                  + (f"[{out}];" if out else ""))
+        prev = out
+    return inputs, chain
 
 
 def render_project(proj_dir, cfg, out_path, quality="final"):
@@ -389,7 +436,9 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     if hook_seg:  # слова хука — в самом начале ролика
         hw = output_words({**proj, "start": hook[0], "end": hook[1], "cuts": []}, [hook_seg])
         words_out = hw + words_out
-    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg)
+    chat_pics = [] if _pil_ok() else None
+    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics)
+    pic_inputs, pic_chain = _chat_pictures(proj_dir, proj, chat_pics or [], cfg)
     ass = os.path.join(proj_dir, "subs.ass")
     y = subtitle_y(cfg, top_h)
     write_ass(ass, words_out, 0.0, total, cfg, y, extra)
@@ -419,7 +468,8 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
          # фонов нет — снизу тот же стример, увеличенный и размытый
          f"[top0]split[top][tb];[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
          f"boxblur=20:2,eq=brightness=-0.08,setsar=1[bot];") +
-        f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}[v];"
+        f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
+        f"{'[v0];' + pic_chain.format(first='v0') if pic_chain else ''}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     )
     graph_file = os.path.join(proj_dir, "graph.txt")
@@ -429,7 +479,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     bg_in = (["-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"])]
              if bg.get("path") else [])
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src), *bg_in,
-           "-filter_complex_script", os.path.basename(graph_file),
+           *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
            *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", "30", "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]

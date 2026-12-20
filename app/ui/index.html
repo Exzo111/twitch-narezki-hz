@@ -191,6 +191,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .ed{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px}
 .ed .phone{position:relative;aspect-ratio:9/16;border-radius:22px;overflow:hidden;border:1px solid var(--line);background:#000}
 .ed .phone video{width:100%;height:100%;object-fit:cover;display:block}
+video:fullscreen,video:-webkit-full-screen{object-fit:contain!important;background:#000;width:100%!important;height:100%!important}
 .ed .phone .busy{position:absolute;inset:0;display:none;place-items:center;background:#000000b3;text-align:center;font-weight:700;padding:20px}
 .ed .phone .busy.show{display:grid}
 .ed .phone .busy .sp{width:34px;height:34px;margin:0 auto 12px;border-radius:50%;border:3px solid #8c7cff;border-top-color:transparent;animation:spin .8s linear infinite}

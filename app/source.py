@@ -147,9 +147,16 @@ class TwitchSource:
             return []
         log("Скачиваю чат стрима…")
         try:
-            subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           creationflags=NO_WINDOW)
+            # -E: вшить картинки смайликов Twitch и сторонних (7TV, BTTV, FFZ) — их покажем в чате на экране
+            try:
+                subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path, "-E",
+                                "--bttv", "true", "--ffz", "true", "--stv", "true"],
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=NO_WINDOW)
+            except subprocess.CalledProcessError:  # старая версия без этих флагов — просто чат
+                subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path],
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=NO_WINDOW)
             chat = parse_chat(json_path)
             log(f"Сообщений в чате: {len(chat)}")
             return chat
