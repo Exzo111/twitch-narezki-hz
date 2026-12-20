@@ -16,7 +16,8 @@ PRESETS = {
     # int8_float16 на видеокарте — примерно в 1,5 раза быстрее float16, на точности почти не сказывается
     "fast": {"model": "large-v3-turbo", "beam": 1, "vad": 0.5, "gpu": "int8_float16"},
     "good": {"model": "large-v3-turbo", "beam": 5, "vad": 0.35, "gpu": "int8_float16"},
-    "best": {"model": "large-v3", "beam": 5, "vad": 0.3, "gpu": "float16"},
+    # максимум: полная модель и обычный (не пакетный) режим — медленнее, но Whisper слышит фразу целиком с контекстом
+    "best": {"model": "large-v3", "beam": 5, "vad": 0.3, "gpu": "float16", "sequential": True},
 }
 
 # фразы, которые Whisper «придумывает» на тишине и шуме
@@ -187,7 +188,7 @@ def _run(m, audio, cfg, p, vad, plain=False):
     vad_p = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
     on_gpu = "cuda" in str(getattr(getattr(m, "model", None), "device", "")).lower()
     segments = None
-    if on_gpu and not plain:
+    if on_gpu and not plain and not p.get("sequential"):
         try:
             bkw = dict(kw, batch_size=12)
             if vad:
