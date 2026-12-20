@@ -154,17 +154,19 @@ def _batched(m):
     return b
 
 
-def _run(m, audio, cfg, p, vad):
+def _run(m, audio, cfg, p, vad, plain=False):
     kw = dict(language=cfg.get("language") or None, word_timestamps=True, beam_size=p["beam"],
               condition_on_previous_text=False, initial_prompt=_prompt(cfg),
               # защита от зацикливания на шуме: меньше повторных попыток, штраф за повторы
               temperature=[0.0, 0.3, 0.6], repetition_penalty=1.05,
-              no_repeat_ngram_size=6, hallucination_silence_threshold=2.0,
-              hotwords=_hotwords(cfg))
+              no_repeat_ngram_size=6,
+              hotwords=None if plain else _hotwords(cfg))
+    if plain:  # запасной проход: без подсказок, обычный (не пакетный) режим с повторными попытками
+        kw.update(initial_prompt="Разговор на русском языке.", temperature=[0.0, 0.2, 0.4, 0.6, 0.8])
     vad_p = {"threshold": p["vad"], "min_silence_duration_ms": 700, "speech_pad_ms": 300}
     on_gpu = "cuda" in str(getattr(getattr(m, "model", None), "device", "")).lower()
     segments = None
-    if on_gpu:
+    if on_gpu and not plain:
         try:
             bkw = dict(kw, batch_size=12)
             if vad:
@@ -193,7 +195,7 @@ def _run(m, audio, cfg, p, vad):
         if getattr(seg, "no_speech_prob", 0) > 0.8 and getattr(seg, "avg_logprob", 0) < -1.0:
             continue
         # выдуманный текст: Whisper сам не уверен или повторяет одно и то же
-        if getattr(seg, "avg_logprob", 0) < -1.25 or getattr(seg, "compression_ratio", 0) > 2.6:
+        if getattr(seg, "avg_logprob", 0) < -1.6 or getattr(seg, "compression_ratio", 0) > 2.8:
             continue
         for w in seg.words or []:
             txt = w.word.strip()
@@ -208,15 +210,15 @@ class _Words(list):
     conf = 0.0
 
 
-def _run_limited(m, audio, cfg, p, vad):
+def _run_limited(m, audio, cfg, p, vad, plain=False):
     """Тот же _run, но если Whisper завис на куске (бывает на шуме) — бросаем этот кусок, а не всю нарезку."""
     seconds = len(audio) / 16000
-    limit = 45 + 3 * seconds
+    limit = 45 + (5 if plain else 3) * seconds
     box = {}
 
     def work():
         try:
-            box["words"] = _run(m, audio, cfg, p, vad)
+            box["words"] = _run(m, audio, cfg, p, vad, plain)
         except BaseException as e:  # noqa
             box["err"] = e
 
@@ -248,14 +250,16 @@ def transcribe(wav_path, start, end, cfg):
     m = _model(p["model"], p.get("gpu", "float16"))
     try:
         words = _run_limited(m, audio, cfg, p, vad=True)
-        # шумный IRL: если слов подозрительно мало — пробуем без фильтра тишины и берём лучший вариант
-        if len(words) < (end - start) * 0.6:
+        # шумный IRL: слов подозрительно мало (обычная речь — 2–3 слова в секунду) — второй проход
+        # без фильтра тишины и без подсказок, обычным режимом; берём его, если в нём больше уверенных слов
+        if len(words) < (end - start) * 1.2:
             try:
-                alt = _run_limited(_model(p["model"], p.get("gpu", "float16")), audio, cfg, p, vad=False)
+                alt = _run_limited(_model(p["model"], p.get("gpu", "float16")), audio, cfg, p, vad=False, plain=True)
             except TimeoutError:
                 alt = []
-            # без фильтра тишины Whisper на музыке и шуме любит выдумывать — берём, только если он в словах уверен
-            if len(alt) > len(words) * 1.3 and getattr(alt, "conf", 0) >= max(0.55, getattr(words, "conf", 0) - 0.05):
+            score = lambda ws: len(ws) * max(0.0, getattr(ws, "conf", 0) - 0.3)  # noqa: E731
+            if getattr(alt, "conf", 0) >= 0.45 and score(alt) > score(words) * 1.15:
+                log(f"   второй проход дал больше слов: {len(alt)} вместо {len(words)}")
                 words = alt
     except TimeoutError:
         return []

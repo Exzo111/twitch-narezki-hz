@@ -202,7 +202,9 @@ def process(source, cfg):
         progress(0.25 + 0.3 * (i - 1) / len(spans), "transcribe", f"Делаю субтитры: кусок {i} из {len(spans)}")
         log(f"Расшифровываю кусок {i}/{len(spans)} ({_fmt(a0)}–{_fmt(b0)})…")
         hints = transcribe.chat_hints(chat, a0 - 20, b0 + 20)
-        all_words += transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=hints))
+        got = transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=hints))
+        log(f"   слов: {len(got)} ({len(got) / max(1.0, b0 - a0):.1f} в секунду)")
+        all_words += got
         covered.append((a0, b0))
     all_words.sort(key=lambda w: w["start"])
     cands = []
