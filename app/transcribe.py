@@ -134,7 +134,11 @@ def chat_hints(chat, t0, t1, n=10):
                 if lw not in _COMMON and not lw.startswith("http"):
                     cnt[lw] += 1
                     form.setdefault(lw, w)
-    return [form[w] for w, c in cnt.most_common(n) if c >= 3]
+    # только похожее на имена и слова (не смайлики вида catJAM/xdd/KEKW — они Whisper только сбивают)
+    def ok(w):
+        f = form[w]
+        return (re.search(r"[А-Яа-яЁё]", f) is not None) or (f[:1].isupper() and f[1:].islower())
+    return [form[w] for w, c in cnt.most_common(n * 3) if c >= 4 and ok(w)][:max(1, n // 2)]
 
 
 def _batched(m):
@@ -182,17 +186,26 @@ def _run(m, audio, cfg, p, vad):
             kw["vad_filter"] = True
             kw["vad_parameters"] = vad_p
         segments, _ = m.transcribe(audio, **kw)
-    out = []
+    out, probs = _Words(), []
     for seg in segments:
         if _HALLUCINATIONS.search(seg.text or ""):
             continue
         if getattr(seg, "no_speech_prob", 0) > 0.8 and getattr(seg, "avg_logprob", 0) < -1.0:
             continue
+        # выдуманный текст: Whisper сам не уверен или повторяет одно и то же
+        if getattr(seg, "avg_logprob", 0) < -1.25 or getattr(seg, "compression_ratio", 0) > 2.6:
+            continue
         for w in seg.words or []:
             txt = w.word.strip()
             if txt:
                 out.append((w.start, w.end, txt))
+                probs.append(float(getattr(w, "probability", 0.5) or 0))
+    out.conf = sum(probs) / len(probs) if probs else 0.0
     return out
+
+
+class _Words(list):
+    conf = 0.0
 
 
 def _run_limited(m, audio, cfg, p, vad):
@@ -241,7 +254,8 @@ def transcribe(wav_path, start, end, cfg):
                 alt = _run_limited(_model(p["model"], p.get("gpu", "float16")), audio, cfg, p, vad=False)
             except TimeoutError:
                 alt = []
-            if len(alt) > len(words) * 1.3:
+            # без фильтра тишины Whisper на музыке и шуме любит выдумывать — берём, только если он в словах уверен
+            if len(alt) > len(words) * 1.3 and getattr(alt, "conf", 0) >= max(0.55, getattr(words, "conf", 0) - 0.05):
                 words = alt
     except TimeoutError:
         return []
