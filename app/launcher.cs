@@ -10,11 +10,13 @@ class Launcher
     static void Main(string[] args)
     {
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        string pyw = Path.Combine(Path.Combine(Path.Combine(root, ".venv"), "Scripts"), "pythonw.exe");
+        // свой переносной Python (python\), а у старых установок — .venv
+        string pyw = Path.Combine(Path.Combine(root, "python"), "pythonw.exe");
+        if (!File.Exists(pyw)) pyw = Path.Combine(Path.Combine(Path.Combine(root, ".venv"), "Scripts"), "pythonw.exe");
         string gui = Path.Combine(Path.Combine(root, "app"), "gui.py");
         if (!File.Exists(pyw) || !File.Exists(gui))
         {
-            MessageBox.Show("Не найдена установка. Запусти УСТАНОВКА.bat в папке программы.", "StreamClipper",
+            MessageBox.Show("Не найдена установка. Запусти StreamClipperSetup.exe ещё раз.", "StreamClipper",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }

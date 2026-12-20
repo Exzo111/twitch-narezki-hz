@@ -322,7 +322,9 @@ def setup_cuda_dlls():
         return
     import site
     dirs = []
-    for sp in site.getsitepackages() + [site.getusersitepackages()]:
+    roots = list(site.getsitepackages()) + [site.getusersitepackages()]
+    roots += [p for p in sys.path if p.lower().endswith("site-packages")]  # переносной Python (папка python\)
+    for sp in dict.fromkeys(roots):
         nv = os.path.join(sp, "nvidia")
         if os.path.isdir(nv):
             for sub in os.listdir(nv):
