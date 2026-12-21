@@ -102,11 +102,77 @@ def duration(p):
     return _DUR[k]
 
 
+def _yt_bot(msg):
+    m = str(msg).lower()
+    return "not a bot" in m or "sign in to confirm" in m or "cookies" in m and "youtube" in m
+
+
+def _yt_extract(url, base):
+    """Данные о видео. Если YouTube просит «подтвердить, что не бот» — пробуем другие клиенты YouTube
+    и вход из браузеров на этом компьютере (Firefox, Chrome, Edge…). Возвращает (info, рабочие_настройки)."""
+    import yt_dlp
+    tries = [base,
+             dict(base, extractor_args={"youtube": {"player_client": ["tv", "web_safari", "mweb"]}})]
+    for br in ("firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"):
+        tries.append(dict(base, cookiesfrombrowser=(br,)))
+    first = None
+    for i, opts in enumerate(tries):
+        try:
+            with yt_dlp.YoutubeDL(dict(opts, logger=_QuietLog())) as y:
+                info = y.extract_info(url, download=False)
+            if i:
+                log(f"YouTube: получилось со способом {i + 1}")
+            return info, opts
+        except Exception as e:  # noqa
+            first = first or e
+            if not _yt_bot(str(e)):  # другая ошибка (нет видео, нет сети) — дальше пробовать нет смысла
+                if i == 0:
+                    raise
+    raise first
+
+
+class _QuietLog:
+    def debug(self, m): pass
+    def info(self, m): pass
+    def warning(self, m): pass
+    def error(self, m): pass
+
+
+_YT_UPD = {"done": False}
+
+
+def _yt_update_soon(force=False):
+    """Обновить yt-dlp в фоне: YouTube часто меняется, свежий загрузчик реже упирается в «вы не бот»."""
+    if _YT_UPD["done"]:
+        return
+    mark = os.path.join(WORK, "yt_dlp_updated.txt")
+    try:
+        if not force and os.path.exists(mark) and time.time() - os.path.getmtime(mark) < 3 * 86400:
+            return
+    except OSError:
+        pass
+    _YT_UPD["done"] = True
+
+    def go():
+        try:
+            py = sys.executable.replace("pythonw.exe", "python.exe")
+            r = subprocess.run([py, "-m", "pip", "install", "-q", "-U", "--no-cache-dir", "yt-dlp"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                               timeout=600)
+            if r.returncode == 0:
+                os.makedirs(WORK, exist_ok=True)
+                open(mark, "w").close()
+        except Exception:
+            pass
+    threading.Thread(target=go, daemon=True).start()
+
+
 class Api:
     """Методы, которые вызывает интерфейс (window.pywebview.api.*)."""
 
     def __init__(self):
         self._window = None
+        _yt_update_soon()  # раз в 3 дня тихо обновляем загрузчик YouTube
         self._job_thread = None
         self._cfg = load_config()
         self._lwc = 0
@@ -630,8 +696,7 @@ class Api:
                 self._js("onBgProgress", 1)
                 base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30,
                         "noplaylist": True, "retries": 5}
-                with yt_dlp.YoutubeDL(base) as y:
-                    info = y.extract_info(url, download=False)
+                info, base = _yt_extract(url, base)
                 title = info.get("title") or "фон"
                 lic = info.get("license") or ""
                 cc = "creative commons" in lic.lower()
@@ -692,7 +757,14 @@ class Api:
                 msg = str(e)
                 if isinstance(e, subprocess.CalledProcessError):
                     msg = "не получилось сохранить видео: " + (e.stderr or b"").decode("utf-8", "replace")[-200:]
-                self._js("onBgUrlDone", {"ok": False, "error": msg[:300]})
+                elif _yt_bot(msg):
+                    _yt_update_soon(force=True)
+                    msg = ("YouTube решил, что это бот, и не отдаёт видео. Что можно сделать:\n"
+                           "• выключи VPN/прокси и попробуй ещё раз;\n"
+                           "• зайди на youtube.com в браузере Firefox (или Chrome/Edge, закрыв его) — программа возьмёт оттуда вход;\n"
+                           "• перезапусти программу — она уже обновляет загрузчик YouTube;\n"
+                           "• или скачай видео сам и перетащи файл в этот блок.")
+                self._js("onBgUrlDone", {"ok": False, "error": msg[:600]})
             finally:
                 for f in ([tmp, tmp + ".part"] if tmp else []):
                     try:
