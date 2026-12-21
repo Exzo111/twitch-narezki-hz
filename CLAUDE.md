@@ -1,0 +1,30 @@
+# StreamClipper — заметки для Claude Code
+
+Windows-приложение: нарезает Twitch-стримы (IRL / just chatting, стример whyousolonely) в вертикальные TikTok-ролики 9:16.
+Сверху — стример (трекинг лица), снизу — фон из папки `фоны` (или размытая копия стримера), субтитры по одному слову,
+сообщения чата на экране (со смайликами Twitch/7TV/BTTV/FFZ), отправка в Telegram альбомами по 5.
+Владелец — Exzo111 (общается по-русски; весь текст для пользователя — на русском, простыми словами).
+
+## Устройство
+- `app/gui.py` + `app/ui/index.html` — интерфейс на pywebview 6 (HTML, JS опрашивает Api; поля Api приватные).
+- `app/main.py` — конвейер: звук → чат → моменты (`moments.py`) → расшифровка (`transcribe.py`) → границы (`pick.py`) → рендер (`render.py`).
+- `app/source.py` — Twitch VOD (yt-dlp, звук только audio_only, `aresample=async` чтобы не съезжал) и локальные файлы; чат — TwitchDownloaderCLI с `-E` (картинки смайликов).
+- `app/transcribe.py` — faster-whisper (BatchedInferencePipeline на GPU; «Максимум» — последовательный режим), подсказки из чата, очистка звука, второй проход при малом числе слов.
+- `app/render.py` — ffmpeg + libass; чат картинками через `emotes.py` (PIL); кодировщик NVENC → AMF → QSV → x264 (`util.encoder()`).
+- `app/notify.py`, `app/tgbot.py` — Telegram: свой бот или общий через Cloudflare Worker (`relay/worker.js`, адрес в `app/relay.txt`).
+- `app/updater.py` — обновление из этого GitHub-репозитория (поэтому репозиторий должен быть публичным, иначе обновления и установщик сломаются).
+- `app/setup.cs` — тихий установщик (`StreamClipperSetup.exe` в корне): портативный Python в `python\`, pip, FFmpeg, TwitchDownloaderCLI, скрытие служебных файлов.
+- `app/launcher.cs` — `StreamClipper.exe`, ярлык с AppUserModelID `StreamClipper.App`.
+- `app/util.py` — конфиг (атомарная запись + `.bak`), скрытые файлы, пути, кодировщики.
+
+## Выпуск новой версии
+1. Поднять номер в `app/version.txt` — по нему у всех появляется «Обновить».
+2. Не коммитить изменённый тестами `config.json` (в репозитории — чистый шаблон) и `config.json.bak`.
+3. Если менялся `app/setup.cs` — пересобрать `StreamClipperSetup.exe`
+   (Windows: csc из .NET Framework; Linux: `mcs -target:winexe -codepage:utf8 -optimize+ -win32icon:app/icon.ico -resource:logo128.png,logo.png -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -sdk:4.5 -out:StreamClipperSetup.exe app/setup.cs`, logo128.png — logo.png 128×128).
+4. Commit и push в `main`.
+
+## Правила
+- Токены (Telegram, Twitch, Cloudflare) никогда не писать в лог, код или коммиты.
+- Сообщения об ошибках в логе просят прислать их «создателю программы».
+- Удаление файлов пользователя — только в Корзину и с подтверждением.

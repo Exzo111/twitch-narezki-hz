@@ -151,7 +151,7 @@ def read_json(path, default=None):
 # ---------- порядок в папке программы: служебное прячем, на виду только нужное ----------
 VISIBLE_ITEMS = {"StreamClipper.exe", "готовые_ролики", "фоны"}
 HIDDEN_ITEMS = [".venv", "app", "fonts", "python", "temp", "tools", "relay", "_setup_tmp", ".gitattributes",
-                ".gitignore", "config.json", "config.json.bak", "config.broken.json", "README.md", "setup.log",
+                ".gitignore", "config.json", "config.json.bak", "config.broken.json", "README.md", "CLAUDE.md", "setup.log",
                 "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat", "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat",
                 "StreamClipperSetup.exe", "ИНСТРУКЦИЯ.txt"]
 
