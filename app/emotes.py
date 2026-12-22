@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import unicodedata
 
 from util import FONTS, log
 
@@ -91,6 +92,60 @@ def _emote(path, h):
     return _EMO_CACHE[key]
 
 
+# эмодзи: Arial их не умеет (рисует пустые квадраты) — берём цветной шрифт Windows
+_E = "[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u231A-\u23FF\u2190-\u21FF\u25AA-\u25FE\u3030\u303D\u3297\u3299]"
+EMOJI = re.compile(f"(?:[\U0001F1E6-\U0001F1FF]{{2}}|{_E}[\uFE0E\uFE0F\U0001F3FB-\U0001F3FF]*(?:\u200D{_E}[\uFE0E\uFE0F\U0001F3FB-\U0001F3FF]*)*)")
+_JUNK = re.compile("[\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFFFC\U000E0000-\U000E0FFF\u0300-\u036F\u20D0-\u20FF]")
+
+
+def _emoji(ch, h):
+    from PIL import Image, ImageDraw, ImageFont
+    key = ("emoji", ch, h)
+    if key not in _EMO_CACHE:
+        _EMO_CACHE[key] = None
+        for path, size in ((os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "seguiemj.ttf"), 96),
+                           ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", 109)):
+            if not os.path.exists(path):
+                continue
+            try:
+                im = Image.new("RGBA", (size * 4, size * 2), (0, 0, 0, 0))
+                ImageDraw.Draw(im).text((8, 8), ch, font=ImageFont.truetype(path, size), fill=(255, 255, 255, 255), embedded_color=True)
+                box = im.getbbox()
+                if box:
+                    im = im.crop(box)
+                    _EMO_CACHE[key] = im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS)
+                    break
+            except Exception:
+                continue
+    return _EMO_CACHE[key]
+
+
+def _tokens(msg, emote_map, size):
+    """Сообщение по кусочкам: смайлики-картинки, эмодзи и слова. Чего показать нечем — пропускаем, а не рисуем квадратик."""
+    for tok in unicodedata.normalize("NFC", str(msg)).split():
+        im = _emote(emote_map[tok], int(size * 1.25)) if emote_map.get(tok) else None
+        if im is not None:
+            yield "img", im
+            continue
+        pos = 0
+        for m in EMOJI.finditer(tok):
+            t = _JUNK.sub("", tok[pos:m.start()])
+            if t:
+                yield "text", t
+            e = _emoji(m.group(0), int(size * 1.05))
+            if e is not None:
+                yield "img", e
+            pos = m.end()
+        t = _JUNK.sub("", tok[pos:])
+        if t:
+            yield "text", t
+
+
+def visible(msg, emote_map, size=40):
+    """Есть ли в сообщении что показать."""
+    return any(True for _ in _tokens(msg, emote_map, size))
+
+
 def bubble(nick, msg, nick_rgb, size, bg_alpha, emote_map, max_w=900):
     """Плашка сообщения: «ник: текст» со смайликами-картинками. Возвращает RGBA-картинку PIL."""
     from PIL import Image, ImageDraw
@@ -99,13 +154,8 @@ def bubble(nick, msg, nick_rgb, size, bg_alpha, emote_map, max_w=900):
     pad_x, pad_y = int(size * 0.32), int(size * 0.2)
     space = int(size * 0.28)
     items = [("text", nick + ":", nick_rgb)]
-    for tok in str(msg).split():
-        if tok in emote_map and emote_map[tok]:
-            im = _emote(emote_map[tok], eh)
-            if im is not None:
-                items.append(("img", im, None))
-                continue
-        items.append(("text", tok, (255, 255, 255)))
+    for kind, v in _tokens(msg, emote_map, size):
+        items.append((kind, v, (255, 255, 255)))
     # раскладка в одну строку, длинное обрезаем многоточием
     tmp = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     placed, x = [], 0
@@ -115,10 +165,11 @@ def bubble(nick, msg, nick_rgb, size, bg_alpha, emote_map, max_w=900):
             if kind == "text":
                 while v and x + int(tmp.textlength(v + "…", font=font)) > max_w - 2 * pad_x:
                     v = v[:-1]
-                if v:
-                    placed.append((kind, v + "…", col, x))
+                v = v.rstrip() + "…"
             else:
-                placed.append(("text", "…", (255, 255, 255), x))
+                v, col = "…", (255, 255, 255)
+            placed.append(("text", v, col, x))
+            x += int(tmp.textlength(v, font=font)) + space
             break
         placed.append((kind, v, col, x))
         x += w + space

@@ -2,6 +2,7 @@
 import json
 import re
 
+import ai
 from util import log
 
 PRE = 32   # сколько секунд до пика смотрим
@@ -24,18 +25,47 @@ def sentences(words):
     return [{"start": s[0]["start"], "end": s[-1]["end"], "text": " ".join(x["text"] for x in s)} for s in out]
 
 
+def _end_after(words, w, pad):
+    """Конец ролика после слова w: с запасом pad, но не заезжая на следующее слово."""
+    nxt = min((x["start"] for x in words if x["start"] >= w["end"] - .01 and x is not w), default=None)
+    e = w["end"] + pad
+    return e if nxt is None else max(w["end"], min(e, nxt - .06))
+
+
 def natural_end(words, min_end, limit, pad):
-    """Первая точка после min_end, где стример договорил: конец фразы + пауза >= 0.8 сек."""
-    after = [w for w in words if w["end"] > min_end and w["start"] < limit]
+    """Первая точка после min_end, где стример договорил: конец фразы + пауза. Говорит без остановки — самая заметная пауза до limit.
+    Никогда не обрывает на полуслове и не цепляет начало следующей фразы."""
+    after = sorted((w for w in words if w["end"] > min_end and w["end"] <= limit), key=lambda w: w["start"])
     if not after:
-        return min(min_end + pad, limit)
+        return start_at(words, min(min_end + pad, limit), False)
+    best, top = after[-1], -1.0
     for i, w in enumerate(after):
-        nxt = after[i + 1]["start"] if i + 1 < len(after) else None
+        nxt = min((x["start"] for x in words if x["start"] >= w["end"] - .01 and x is not w), default=None)
         gap = (nxt - w["end"]) if nxt is not None else 99
         sentence_end = bool(re.search(r"[.!?…]$", w["text"]))
         if gap >= 1.2 or (sentence_end and gap >= 0.6):
-            return min(w["end"] + pad, limit)
-    return min(after[-1]["end"] + pad, limit)
+            return min(_end_after(words, w, pad), limit)
+        q = min(gap, 1.2) + (.5 if sentence_end else .15 if w["text"].endswith(",") else 0)
+        if q > top:
+            best, top = w, q
+    return min(_end_after(words, best, pad), limit)
+
+
+def start_at(words, t, forward=True):
+    """Граница t не должна резать слово: попала внутрь — двигаем к его началу (forward — для старта: к началу следующего слова, если до него ближе)."""
+    for w in words:
+        if w["start"] < t < w["end"]:
+            if forward and w["end"] - t < t - w["start"]:
+                nxt = min((x["start"] for x in words if x["start"] >= w["end"] - .01), default=w["end"])
+                return nxt if nxt - t < 1 else w["end"]
+            return w["start"] if forward else w["end"] if w["end"] - t < .6 else w["start"]
+    return t
+
+
+def lead_in(words, start):
+    """Чуть-чуть воздуха перед первым словом, но без хвоста предыдущего."""
+    prev = max((w["end"] for w in words if w["end"] <= start + .05), default=0.0)
+    return max(0.0, min(start, max(start - .15, prev + .02)))
 
 
 def auto_bounds(peak, words, cfg, burst_end=None, allow_story=False):
@@ -62,19 +92,17 @@ def auto_bounds(peak, words, cfg, burst_end=None, allow_story=False):
             story = w["start"]
         if story is not None and end - story > mx * 1.15:
             start = max(story, end - 2 * mx)
-            return max(0.0, start - 0.15), end
+            return lead_in(words, start_at(words, start)), end
     if end - start > mx:
         later = [s for s in starts if end - s <= mx]
-        start = later[0] if later else end - mx
+        start = later[0] if later else start_at(words, end - mx)
     if end - start < mn:
-        start = max(0.0, end - mn)
-    return max(0.0, start - 0.15), end
+        start = start_at(words, max(0.0, end - mn))
+    return lead_in(words, start_at(words, start)), end
 
 
 def ai_bounds(cands, cfg):
-    """Claude выбирает лучшие моменты и точные границы. Возвращает {индекс: (start, end, оценка)}."""
-    import anthropic
-    client = anthropic.Anthropic(api_key=cfg["anthropic_api_key"])
+    """Нейросеть выбирает лучшие моменты и точные границы. Возвращает {индекс: (start, end, оценка, почему)}."""
     parts = []
     for i, c in enumerate(cands):
         w0 = c["win_start"]
@@ -94,11 +122,7 @@ def ai_bounds(cands, cfg):
         '[{"id": 0, "score": 1-10, "start": секунда, "end": секунда, "why": "коротко"}] '
         "для всех моментов; start/end в секундах того же отсчёта, что в расшифровке.\n\n" + "\n\n".join(parts)
     )
-    msg = client.messages.create(model=cfg.get("claude_model", "claude-sonnet-5-5"), max_tokens=4000,
-                                 messages=[{"role": "user", "content": prompt}])
-    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-    m = re.search(r"\[.*\]", text, re.S)
-    data = json.loads(m.group(0)) if m else []
+    data = ai.find_json(ai.ask(cfg, prompt)) or []
     res = {}
     for d in data:
         try:
@@ -106,13 +130,13 @@ def ai_bounds(cands, cfg):
             c = cands[i]
             s = c["win_start"] + float(d["start"])
             e = c["win_start"] + float(d["end"])
-            if e - s < cfg["min_clip_seconds"] * 0.7:
+            if i < 0 or e - s < cfg["min_clip_seconds"] * 0.7:
                 continue
-            e = natural_end(c["words"], e - 0.5, c["win_start"] + PRE + POST, float(cfg.get("end_padding_seconds", 1.5)))
-            res[i] = (max(0.0, s - 0.15), e, float(d.get("score", 5)), d.get("why", ""))
+            e = natural_end(c["words"], e - 0.5, min(c["win_start"] + PRE_STORY + POST, e + 6), float(cfg.get("end_padding_seconds", 1.5)))
+            res[i] = (lead_in(c["words"], start_at(c["words"], s)), e, float(d.get("score", 5)), str(d.get("why") or ""))
         except Exception:
             continue
-    log(f"Claude оценил моментов: {len(res)}")
+    log(f"{ai.name(cfg)}: оценено моментов {len(res)} из {len(cands)}")
     return res
 
 
@@ -120,19 +144,18 @@ def choose(cands, cfg):
     """Финальный список клипов: [{'start','end','words','why'}]."""
     want = int(cfg["clips_per_stream"])
     chosen = []
-    if cfg.get("anthropic_api_key"):
+    if ai.active(cfg):
         try:
-            ai = ai_bounds(cands, cfg)
-            ranked = sorted(ai.items(), key=lambda kv: -kv[1][2])
+            ranked = sorted(ai_bounds(cands, cfg).items(), key=lambda kv: -kv[1][2])
             for i, (s, e, sc, why) in ranked:
                 if sc < 4 or len(chosen) >= want:
                     continue
                 limit = cfg["max_clip_seconds"] * (2 if cfg.get("parts_enabled", True) else 1)
-                s = max(s, e - limit)  # длинно — режем начало, а не концовку
+                s = s if e - s <= limit else lead_in(cands[i]["words"], start_at(cands[i]["words"], e - limit))  # длинно — режем начало, а не концовку
                 chosen.append({"start": s, "end": e, "words": cands[i]["words"], "why": why, "score": sc,
                                "peak": cands[i]["peak"]})
         except Exception as ex:
-            log(f"Claude недоступен ({str(ex)[:150]}) — выбираю сам по чату и звуку")
+            log(f"{ai.name(cfg)} не помогла ({str(ex)[:200]}) — выбираю сам по чату и звуку")
             chosen = []
     if not chosen:
         stories = 0
@@ -162,7 +185,12 @@ def split_parts(chosen, cfg):
         for k in range(1, n):
             target = c["start"] + L * k / n
             ends = [s["end"] for s in sents if c["start"] + mn < s["end"] < c["end"] - mn]
-            cuts.append(min(ends, key=lambda e: abs(e - target)) + 0.25 if ends else target)
+            if ends:  # между фразами: пауза делится пополам, следующее слово не задеваем
+                e = min(ends, key=lambda x: abs(x - target))
+                nxt = min((w["start"] for w in c["words"] if w["start"] >= e - .01), default=e + .5)
+                cuts.append(min(e + 0.25, (e + max(e, nxt)) / 2))
+            else:
+                cuts.append(start_at(c["words"], target))
         bounds = [c["start"]] + sorted(set(cuts)) + [c["end"]]
         n = len(bounds) - 1
         for k in range(n):

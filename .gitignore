@@ -10,3 +10,4 @@ __pycache__/
 *.pyc
 /config.json.bak
 /config.broken.json
+значки/

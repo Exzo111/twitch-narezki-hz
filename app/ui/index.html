@@ -59,7 +59,7 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 .btn.main:hover{background:linear-gradient(180deg,#ffffff,#dadadd)}
 .btn.big{height:52px;padding:0 30px;font-size:16px}
 .stopb,.cancelb{display:none;padding:0 22px;flex:none}
-.busy-run .stopb,.busy-run .cancelb{display:inline-flex}.busy-run #goBtn{display:none}
+.qb{display:none}.busy-run .stopb,.busy-run .cancelb,.busy-run .qb{display:inline-flex}.qu{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;font-size:13px}.qu.on{display:flex}.qu .kf{cursor:default}.qu .kf u{cursor:pointer}.busy-run #goBtn{display:none}
 .stopb{background:linear-gradient(180deg,#2a2833,#1f1e26);border-color:#3a3845;color:var(--ink)}
 .stopb:hover{background:linear-gradient(180deg,#34313f,#27252f)}
 .stopb svg{color:var(--amber)}
@@ -195,8 +195,28 @@ video:fullscreen,video:-webkit-full-screen{object-fit:contain!important;backgrou
 .ed .phone .busy{position:absolute;inset:0;display:none;place-items:center;background:#000000b3;text-align:center;font-weight:700;padding:20px}
 .ed .phone .busy.show{display:grid}
 .ed .phone .busy .sp{width:34px;height:34px;margin:0 auto 12px;border-radius:50%;border:3px solid #d4d4d8;border-top-color:transparent;animation:spin .8s linear infinite}
-.srcbox{position:relative;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9;max-height:300px;margin:0 auto 12px}
+.srcbox{position:relative;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9;max-height:340px;margin:12px auto}
 .srcbox video{width:100%;height:100%;object-fit:contain;display:block}
+.sect{display:none;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--line)}.sect.on{display:flex}.sect .back{border:0;background:none;color:var(--mute);font-weight:700;cursor:pointer}.sect .back:hover{color:var(--ink)}.sect b{font-size:16px}
+.av.sm{width:34px;height:34px;font-size:15px;border-radius:10px;display:grid;place-items:center;background:var(--card2);color:var(--ink);font-weight:800;flex:none}
+.strs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}.str{position:relative;padding:0;overflow:hidden;cursor:pointer}.str:hover{border-color:#55555c}.str .cov{height:112px;background:#0f0f10 center 25%/cover;opacity:.75}.str .in{padding:14px 16px 16px}.str h2{font-size:16px;overflow:hidden;text-overflow:ellipsis}.str .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;min-height:26px}
+.str .x{position:absolute;right:10px;top:10px;opacity:0}.str:hover .x,.str .x:focus-visible{opacity:1}.chip.live{color:#ffb3c1;background:#ff4d6d22}
+.own{display:none;padding:14px 18px;margin:0 0 26px}.own.on{display:block}.lock{opacity:.38;pointer-events:none;user-select:none}.insec .glob{display:none}
+.lk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}@media (max-width:1100px){.lk{grid-template-columns:1fr}}.lk-p{min-height:150px;align-self:start;margin-top:14px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(#4a4650 0 50%,#8d7253 50% 100%);display:grid;place-items:center;overflow:hidden}.lk-p img{max-width:88%}.lk-p span{color:#fffc;font-size:13px}
+.ics{display:flex;gap:8px;flex-wrap:wrap}.ics button{position:relative;width:44px;height:44px;padding:5px;border-radius:11px;border:1px solid var(--line);background:#0f0f10;color:var(--mute);cursor:pointer;display:grid;place-items:center}.ics button.on{border-color:#ececee;box-shadow:0 0 0 1px #ececee}.ics img{width:100%;height:100%;object-fit:contain}.ics u{position:absolute;right:-6px;top:-6px;width:18px;height:18px;border-radius:50%;background:#e5484d;color:#fff;font:700 11px/18px Manrope;text-decoration:none;display:none}.ics button:hover u{display:block}
+.ed-f .wide{grid-column:1/-1}.ed-f input[type=text]{height:42px}
+.ed-l{position:sticky;top:10px;align-self:start}
+.ed .phone canvas{position:absolute;inset:0;width:100%;height:100%;display:none;cursor:grab;touch-action:none}.ed .phone.live canvas{display:block}.ed .phone.live video{visibility:hidden}
+.ed-f .hide{display:none}
+.go .btn,.row>.btn{flex:none;white-space:nowrap}.row>.btn.grow{flex:1}
+#edTab,#edMode{flex-wrap:wrap}
+.seg.wide{display:flex;margin-top:10px}.seg.wide button{flex:1;padding:0}.seg.sm button{height:30px;padding:0 12px;font-size:13px}.seg.wide button{height:32px;font-size:13px}
+.srcbox .fr{position:absolute;display:none;border:2px solid #fff;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0006;border-radius:3px;cursor:move;touch-action:none}
+.srcbox .fr b{position:absolute;left:0;top:0;font-size:11px;padding:1px 7px;background:#fff;color:#121213;border-radius:0 0 6px 0;pointer-events:none}
+.srcbox .fr i{position:absolute;right:3px;bottom:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0009;cursor:nwse-resize;touch-action:none}
+#frB{border-color:#7cd6ff}#frB b,#frB i{background:#7cd6ff}
+.kf{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:#0f0f10;color:var(--ink);font-weight:700;font-size:12px;cursor:pointer}.kf.on{background:#ececee;color:#121213}.kf u{text-decoration:none;opacity:.6;padding:0 2px}.kf u:hover{opacity:1}
+.ed-f{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;margin-top:4px}@media (max-width:1100px){.ed-f{grid-template-columns:1fr}}.ed-f .seg button{height:32px;padding:0 13px;font-size:13px}
 .srcbox .tag{position:absolute;left:12px;top:10px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:#000000a6}
 .tl-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .tl-bar .time{font:700 13px Manrope,sans-serif;color:#dcdcdf}
@@ -355,6 +375,8 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
  <symbol id="i-film" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 9.5v5l4-2.5z"/></symbol>
  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-4 3.200-6 6.500-6s5.900 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.700 3.500 5.500"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
  <symbol id="i-zip" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M10 9h1M10 12h1M10 15h1"/></symbol>
  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></symbol>
@@ -373,6 +395,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <div class="brand"><img src="logo.png" alt=""><div><b>StreamClipper</b><small>нарезки для TikTok</small></div><button class="bell" id="bell" title="Что нового" aria-label="Что нового"><svg class="i"><use href="#i-bell"/></svg><span id="bellN"></span></button></div>
   <nav>
     <button data-p="cut" class="on"><svg class="i"><use href="#i-cut"/></svg>Нарезка</button>
+    <button data-p="str"><svg class="i"><use href="#i-user"/></svg>Стримеры</button>
     <button data-p="bg"><svg class="i"><use href="#i-img"/></svg>Фоны<span class="badge" id="bgN">0</span></button>
     <button data-p="clips"><svg class="i"><use href="#i-film"/></svg>Ролики</button>
     <button data-p="set"><svg class="i"><use href="#i-set"/></svg>Настройки</button>
@@ -385,6 +408,9 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 </aside>
 
 <main>
+<div class="sect" id="sect"><button class="back" id="secB">← Стримеры</button><div class="av sm" id="secA"></div><b id="secN"></b><span class="chip" id="secL"></span>
+  <div class="seg sm" id="secT"><button data-v="clips">Ролики</button><button data-v="set">Настройки</button><button data-v="bg">Фоны</button></div><span class="grow"></span>
+  <button class="btn main sm" id="secGo"><svg class="i"><use href="#i-cut"/></svg>Нарезать последний стрим</button></div>
 <!-- НАРЕЗКА -->
 <section class="page on" id="p-cut">
   <div class="card hero">
@@ -399,9 +425,11 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <div class="go">
     <input type="text" id="url" placeholder="Ссылка на стрим — или оставь пустым, возьму последний">
     <button class="btn main big" id="goBtn"><svg class="i"><use href="#i-cut"/></svg><span>Нарезать</span></button>
+    <button class="btn main big qb" id="qBtn" title="Начнётся сам, когда закончится текущий"><svg class="i"><use href="#i-plus"/></svg><span>В очередь</span></button>
     <button class="btn big stopb" id="stopBtn" title="Остановить — готовые ролики останутся"><svg class="i"><use href="#i-stop"/></svg><span>Остановить</span></button>
     <button class="btn big cancelb" id="abortBtn" title="Отменить — убрать всё, что нарезалось"><svg class="i"><use href="#i-x"/></svg><span>Отменить</span></button>
   </div>
+  <div class="qu" id="qu"></div>
   <div class="card prog">
     <div class="top"><div><h2 id="stage">Готов к работе</h2><div class="mute" id="eta" style="margin-top:4px;font-size:13px">Нажми «Нарезать», и через 15–30 минут ролики будут готовы</div></div><div class="pct" id="pct">0%</div></div>
     <div class="bar" id="bar"><i></i></div>
@@ -412,10 +440,19 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <div class="clips" id="recent"></div>
 </section>
 
+<!-- СТРИМЕРЫ -->
+<section class="page" id="p-str">
+  <div class="head"><div><h1>Стримеры</h1><p>У каждого свой раздел: ролики, настройки и фоны</p></div></div>
+  <div class="row" style="margin:18px 0"><input type="text" id="strIn" style="height:44px" placeholder="Ник или ссылка: kawaii_cyka, twitch.tv/kai_angel"><button class="btn main" id="strAdd"><svg class="i"><use href="#i-plus"/></svg>Добавить</button><button class="btn" id="strAll" title="Последние стримы всех стримеров, один за другим"><svg class="i"><use href="#i-cut"/></svg>Нарезать всех</button></div>
+  <div class="strs" id="strs"></div>
+</section>
+
 <!-- ФОНЫ -->
 <section class="page" id="p-bg">
   <div class="head"><div><h1>Фоны</h1><p>Что будет в нижней половине ролика</p></div>
 </div>
+  <div class="card own" id="ownBg"><label class="tog"><input type="checkbox"><i></i><span>Свои фоны у этого стримера<small></small></span></label></div>
+  <div id="bgIn">
   <div class="card" style="margin-top:18px;padding:16px 18px">
     <div class="row"><svg class="i" style="color:#ff6b6b"><use href="#i-film"/></svg><b style="font-size:14px">Фон по ссылке с YouTube</b><span class="mute" style="font-size:12px">скачается без звука, до 1080p</span><span class="grow"></span><div class="seg" id="ytLen"><button data-v="10">10 минут</button><button data-v="30">30 минут</button><button data-v="0">Целиком</button></div></div>
     <div class="row" style="margin-top:10px"><input type="text" id="ytUrl" style="height:44px" placeholder="https://www.youtube.com/watch?v=…"><button class="btn" id="ytAdd">Добавить</button></div>
@@ -427,6 +464,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <div class="bgs bls" id="bls"></div>
   <div class="sec" style="margin-top:22px"><h2>Мои видео</h2><button class="btn sm" data-dir="bg"><svg class="i"><use href="#i-folder"/></svg>Папка фонов</button></div>
   <div class="bgs" id="bgs"></div>
+  </div>
 </section>
 
 <!-- РОЛИКИ -->
@@ -440,12 +478,17 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 <section class="page" id="p-edit">
   <div class="ed-head"><button class="back" id="edBack">← Ролики</button><h1 id="edTitle" style="font-size:22px">Редактор</h1><span class="chip" id="edRange"></span></div>
   <div class="ed">
-    <div>
-      <div class="phone"><video id="edClip" controls playsinline></video><div class="busy" id="edBusy"><div><div class="sp"></div><span id="edBusyT">Пересобираю…</span></div></div></div>
-      <p class="mute" style="font-size:12px;text-align:center;margin-top:8px">Готовый ролик</p>
+    <div class="ed-l">
+      <div class="phone"><video id="edClip" controls playsinline></video><canvas id="edPv" width="540" height="960"></canvas><div class="busy" id="edBusy"><div><div class="sp"></div><span id="edBusyT">Пересобираю…</span></div></div></div>
+      <div class="seg wide" id="edView"><button data-v="clip" class="on">Готовый</button><button data-v="pv">Предпросмотр</button></div>
+      <p class="mute" id="edPvT" style="font-size:12px;text-align:center;margin:8px 0 0;line-height:1.45"></p>
+      <button class="btn main" id="edRender2" style="width:100%;margin-top:12px;justify-content:center"><svg class="i"><use href="#i-refresh"/></svg>Пересобрать</button>
     </div>
     <div>
-      <div class="srcbox"><video id="edSrc" playsinline muted></video><span class="tag">Исходник стрима · предпросмотр обрезки</span></div>
+      <div class="card" style="padding:16px;margin-bottom:12px"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Кадр</h2><div class="seg sm" id="edMode"><button data-v="face">Следить за лицом</button><button data-v="hand">Двигать самому</button><button data-v="game">Вебка и игра</button></div><span class="grow"></span><span class="mute" id="edFound" style="font-size:12px"></span></div>
+      <div class="srcbox" id="edBox"><video id="edSrc" playsinline muted></video><div class="fr" id="frB"><b>Низ</b><i></i></div><div class="fr" id="frT"><b>Верх</b><i></i></div></div>
+      <div class="row" id="edKeys" style="flex-wrap:wrap;gap:8px"></div>
+      <div class="field" id="edTopH" style="padding-bottom:0"><div class="lb"><div>Высота верха</div><output></output></div><input type="range" min="400" max="1400" step="10"></div></div>
       <div class="tl-bar">
         <button class="btn sm" id="edPlay"><svg class="i"><use href="#i-play"/></svg><span>Смотреть обрезку</span></button>
         <button class="btn sm" id="edCut"><svg class="i"><use href="#i-cut"/></svg>Вырезать кусок</button>
@@ -464,9 +507,14 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="row" style="margin-bottom:10px"><h2 style="font-size:14px">Чат на экране</h2><span class="mute" style="font-size:12px">нажми на сообщение, чтобы скрыть или вернуть</span><span class="grow"></span><label class="tog"><input type="checkbox" id="edChatOn"><i></i><span style="font-size:13px">в этом ролике</span></label></div>
         <div class="chatlist" id="edChat"></div>
       </div>
-      <div class="card" style="margin-top:12px;padding:16px">
+      <div class="card" style="margin-top:12px;padding:16px" id="edBgCard">
         <div class="row" style="margin-bottom:10px"><h2 style="font-size:14px">Фон снизу</h2><span class="mute" style="font-size:12px" id="edBgNote"></span></div>
         <div class="bgpick" id="edBgs"></div>
+      </div>
+      <div class="card" style="margin-top:12px;padding:16px" id="edSet">
+        <div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Монтаж этого ролика</h2><span class="grow"></span><div class="seg sm" id="edTab"><button data-v="pic" class="on">Картинка</button><button data-v="sub">Субтитры</button><button data-v="chat">Чат</button><button data-v="link">Ссылка</button><button data-v="snd">Звук и паузы</button></div></div>
+        <div class="ed-f" id="edF"></div>
+        <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sm" id="edDef">Как в настройках</button><button class="btn sm" id="edSave" title="Новые нарезки будут делаться с этими настройками">Делать так все новые ролики</button></div>
       </div>
       <div class="ed-actions">
         <button class="btn" id="edTg" style="display:none"><svg class="i"><use href="#i-up"/></svg>В Telegram</button>
@@ -480,15 +528,14 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 
 <!-- НАСТРОЙКИ -->
 <section class="page" id="p-set">
-  <div class="head"><div><h1>Настройки</h1><p>Сохраняются для всех следующих нарезок</p></div></div>
+  <div class="head"><div><h1>Настройки</h1><p id="setP">Сохраняются для всех следующих нарезок</p></div></div>
+  <div class="card own" id="ownSet"><label class="tog"><input type="checkbox"><i></i><span>Свои настройки у этого стримера<small></small></span></label></div>
   <div class="card spd" id="spd"><div class="row"><b class="spd-t">Скорость нарезки</b><b class="spd-l" id="spdL"></b><span class="grow"></span><span class="mute" id="spdM"></span></div>
     <div class="spd-b"><i id="spdF"></i><u id="spdK"></u></div>
     <div class="spd-s"><span>быстро</span><span>средне</span><span>долго</span></div>
     <div class="spd-c" id="spdC"></div></div>
   <div class="sets">
-    <div class="card"><h2>Канал и ролики</h2>
-      <div class="field"><div class="lb">Главный канал на Twitch</div><input type="text" id="s-channel" style="height:44px" placeholder="kawaii_cyka"></div>
-      <div class="field"><div class="lb"><div>Ещё стримеры <span>· по одному в строке, можно ссылкой</span></div></div><textarea id="s-channels" placeholder="kaneki_ken&#10;kai_angel"></textarea></div>
+    <div class="card"><h2>Ролики</h2>
       <div class="field" data-r="clips_per_stream" data-min="3" data-max="15" data-step="1"><div class="lb">Роликов со стрима<output></output></div></div>
       <div class="field" data-r="min_clip_seconds" data-min="8" data-max="30" data-step="1" data-u=" сек"><div class="lb">Минимальная длина<output></output></div></div>
       <div class="field" data-r="max_clip_seconds" data-min="20" data-max="90" data-step="1" data-u=" сек"><div class="lb">Максимальная длина<output></output></div></div>
@@ -498,7 +545,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="card"><h2>Картинка</h2>
       <div class="field" data-r="top_height" data-min="700" data-max="1200" data-step="10" data-u=" px"><div class="lb"><div>Высота стримера <span>· из 1920</span></div><output></output></div></div>
       <div class="field" data-r="top_zoom" data-min="1" data-max="1.8" data-step="0.05" data-u="×"><div class="lb">Приближение лица<output></output></div></div>
-      <div class="field" data-r="target_mb" data-min="12" data-max="40" data-step="1" data-u=" МБ"><div class="lb"><div>Размер ролика <span>· обычный ролик на 35 сек; с шариками и плавностью тяжелее</span></div><output></output></div></div>
+      <div class="field" data-r="target_mb" data-min="12" data-max="60" data-step="1" data-u=" МБ"><div class="lb"><div>Размер ролика <span>· обычный ролик на 35 сек; с шариками и плавностью тяжелее</span></div><output></output></div></div>
       <div class="lay">
         <div class="ly" id="ly"><div class="ly-top" id="lyTop"><div class="ly-z" id="lyZ"><img id="lyImg" alt=""></div></div><div class="ly-bot" id="lyBot"></div><b id="lySub">СЛОВО</b></div>
         <div class="ly-c">
@@ -552,19 +599,22 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="pvwrap"><div class="pv" id="pv">
           <div class="pv-top" id="pvTop"><div class="pv-face"></div><div class="pv-face two"></div></div>
           <div class="pv-bot" id="pvBot"></div>
-          <div class="pv-chat" id="pvChat"></div>
+          <div class="pv-chat" id="pvChat"></div><img id="pvLink" alt="" style="position:absolute;display:none">
           <div class="pv-sub" id="pvSub"></div>
         </div><p class="mute" style="font-size:12px;text-align:center;margin-top:8px">Так будет в ролике</p></div>
       </div>
     </div>
+    <div class="card" style="grid-column:1/-1"><div class="row"><h2>Ссылка на экране</h2><span class="mute" style="font-size:12px">значок и текст, например ник на Twitch</span></div>
+      <div class="lk"><div class="ed-f" id="lkF"></div><div class="lk-p" id="lkP"></div></div></div>
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
+        <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
         <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
       </div>
     </div>
-    <div class="card" style="grid-column:1/-1"><h2>Telegram</h2>
+    <div class="card glob" style="grid-column:1/-1"><h2>Telegram</h2>
       <p class="mute" style="font-size:13px;margin:6px 0 0">Готовые ролики будут приходить тебе в личку — заливай в TikTok прямо с телефона.</p>
       <div class="seg" id="tgMode" style="margin-top:12px"><button data-v="relay">Общий бот — просто</button><button data-v="own">Свой бот</button></div>
       <div id="tgRelay">
@@ -589,7 +639,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
       <div class="row" style="margin-top:10px"><label class="tog"><input type="checkbox" id="s-tgcmd"><i></i><span>Управление с телефона<small>напиши боту /cut, /status, /stop, /last, /channels</small></span></label></div>
     </div>
 
-    <div class="card" style="grid-column:1/-1"><h2>Клипы зрителей (необязательно)</h2>
+    <div class="card glob" style="grid-column:1/-1"><h2>Клипы зрителей (необязательно)</h2>
       <p class="mute" style="font-size:13px;margin:6px 0 0">Моменты, которые зрители клипнули на Twitch, усиливают поиск. Сами по себе ролик не создают — только вместе с реакцией чата, чтобы не брать фигню.</p>
       <ol class="steps-help">
         <li>Зайди на <b>dev.twitch.tv/console</b> (войди своим Twitch) → <b>Register Your Application</b>.</li>
@@ -599,17 +649,25 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
       <div class="sets" style="gap:12px"><input type="text" id="twId" style="height:44px" placeholder="Client ID"><input type="password" id="twSecret" style="height:44px" placeholder="Client Secret"></div>
       <div class="row" style="margin-top:12px"><button class="btn" id="twCheck">Проверить и сохранить</button><span class="grow"></span><span id="twStatus"></span></div>
     </div>
+    <div class="card glob" style="grid-column:1/-1" id="aiCard"><div class="row"><h2>Нейросеть (необязательно)</h2><span class="grow"></span><span id="aiS"></span></div>
+      <p class="mute" style="font-size:13px;margin:6px 0 12px">Читает речь и чат, выбирает самые интересные моменты и точнее ставит начало и конец. Ещё подсказывает, где вебка, если программа не уверена. За лицом программа и так следит сама и бесплатно. Сервисы берут деньги за свои ответы, ключ у каждого свой.</p>
+      <div class="seg" id="aiP" style="flex-wrap:wrap"></div>
+      <div id="aiB"><div class="sets" style="gap:0 28px;margin-top:4px">
+        <div class="field" id="aiUF"><div class="lb"><div>Адрес <span>· как у OpenAI: OpenRouter, Ollama, LM Studio</span></div></div><input type="text" id="aiU" style="height:44px" placeholder="http://localhost:11434/v1"></div>
+        <div class="field"><div class="lb"><div>Ключ</div></div><div class="row"><input type="password" id="aiK" style="height:44px"><button class="btn sm" id="aiL">Где взять</button></div></div>
+        <div class="field"><div class="lb"><div>Модель <span>· пусто — программа возьмёт самую новую подходящую</span></div></div><input type="text" id="aiM" list="aiML" style="height:44px" placeholder="сама"><datalist id="aiML"></datalist></div>
+        <div class="field" id="aiVF"><label class="tog"><input type="checkbox" id="aiV"><i></i><span>Искать вебку с её помощью<small>только когда программа не уверена: отправит 3 кадра ролика</small></span></label></div></div>
+        <div class="row" style="margin-top:14px"><button class="btn main" id="aiGo">Проверить и подключить</button></div></div></div>
     <div class="card" style="grid-column:1/-1"><h2>Дополнительно</h2>
       <div class="sets" style="gap:0 28px">
-        <div class="field"><div class="lb"><div>Ключ Claude API <span>· необязательно, тогда моменты выбирает ИИ</span></div></div><input type="password" id="s-key" style="height:44px" placeholder="sk-ant-…"></div>
-        <div class="field" data-r="watch_interval_minutes" data-min="5" data-max="60" data-step="5" data-u=" мин"><div class="lb">Проверять канал раз в<output></output></div></div>
-        <div class="field"><label class="tog"><input type="checkbox" id="s-auto"><i></i><span>Запускать вместе с Windows<small>свёрнутой, чтобы следить за стримами</small></span></label></div>
+        <div class="field glob" data-r="watch_interval_minutes" data-min="5" data-max="60" data-step="5" data-u=" мин"><div class="lb">Проверять канал раз в<output></output></div></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-auto"><i></i><span>Запускать вместе с Windows<small>свёрнутой, чтобы следить за стримами</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-mute"><i></i><span>Тишина на мате<small>слово глушится, в субтитрах — звёздочки</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-pauses"><i></i><span>Вырезать паузы<small>смех и звуки событий остаются</small></span></label></div>
         <div class="field" data-r="max_pause" data-min="0.3" data-max="1.5" data-step="0.1" data-u=" сек"><div class="lb"><div>Максимальная пауза <span>· длиннее — вырезается</span></div><output></output></div></div>
-        <div class="field"><label class="tog"><input type="checkbox" id="s-notify"><i></i><span>Уведомление Windows, когда готово</span></label></div>
-        <div class="field"><label class="tog"><input type="checkbox" id="s-clips"><i></i><span>Учитывать клипы зрителей<small>если указаны ключи Twitch выше</small></span></label></div>
-        <div class="field" data-r="project_keep_days" data-min="1" data-max="60" data-step="1" data-u=" дн"><div class="lb"><div>Хранить исходники для редактора <span>· потом удаляются, ролики остаются</span></div><output></output></div></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-notify"><i></i><span>Уведомление Windows, когда готово</span></label></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-clips"><i></i><span>Учитывать клипы зрителей<small>если указаны ключи Twitch выше</small></span></label></div>
+        <div class="field glob" data-r="project_keep_days" data-min="1" data-max="60" data-step="1" data-u=" дн"><div class="lb"><div>Хранить исходники для редактора <span>· потом удаляются, ролики остаются</span></div><output></output></div></div>
       </div>
     </div>
   </div>
@@ -650,9 +708,9 @@ const app = window.app = {
     $('#watch').checked = d.watch; $('#s-auto').checked = d.autostart;
     if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
     BL = d.balls || []; renderBls(); fillSettings(); renderSteps();
-    if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('set'); setTimeout(() => { $('#s-channel').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Сохранить»', 'info'); }, 300); }
+    if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('str'); loadStrs(); setTimeout(() => { $('#strIn').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Добавить»', 'info'); }, 300); }
     newsInit(d.news || {items: [], unread: 0}); tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
-    if (d.busy) setBusy(true);
+    if (d.busy) setBusy(true); quShow(d.queue); aiInit(d.ai);
     loadRecent(); loadBgs();
   },
   onLog(line){ const l = $('#log'); l.textContent += line + '\n'; if (l.textContent.length > 60000) l.textContent = l.textContent.slice(-40000); l.scrollTop = l.scrollHeight; },
@@ -681,8 +739,12 @@ const app = window.app = {
     $('#chan').textContent = names[0] || 'канал'; $('#ava').textContent = (names[0] || '?')[0].toUpperCase();
     $('#dot').className = 'dot ' + (live.length ? 'live' : 'off');
     $('#stat').textContent = live.length ? 'В эфире: ' + live.join(', ') : (names.length > 1 ? `Все ${names.length} офлайн` : 'Офлайн');
+    SL = st || {}; if ($('#p-str').classList.contains('on')) loadStrs(); secHead();
+    if (!names.length) $('#chan').textContent = 'стример не выбран';
     $('#chans').innerHTML = names.length > 1 ? names.map(n => `<span class="chip" style="${st[n] ? 'color:#ffb3c1;background:#ff4d6d22' : ''}">${st[n] ? '● ' : ''}${esc(n)}</span>`).join('') : '';
   },
+  onQueue(q){ quShow(q); },
+  onNext(n){ renderSteps('audio'); $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Дальше: ' + n; $('#eta').textContent = ''; state.started = Date.now(); setBusy(true); toast('Начинаю следующий: ' + n, 'info'); },
   onAutoStart(url){ toast('Нашёл новый стрим — начинаю нарезку', 'info'); start(url); },
   onUpdate(v){ $('#updV').textContent = 'Версия ' + v; $('#upd').classList.add('show'); },
   onUpdated(){ ask('Обновление установлено', 'Перезапустить программу, чтобы оно заработало?', 'Перезапустить').then(y => { if (y) api().restart(); }); $('#updBtn').lastChild.textContent = 'Перезапусти программу'; },
@@ -725,7 +787,7 @@ app.onRep = (i, n) => { if ($('#repY').disabled) $('#repY').textContent = `От�
 
 /* навигация */
 $$('nav button').forEach(b => b.onclick = () => { $$('nav button').forEach(x => x.classList.toggle('on', x === b)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
-  if (b.dataset.p === 'clips') loadClips(); if (b.dataset.p === 'bg') loadBgs(); if (b.dataset.p === 'cut') loadRecent(); });
+  const P = b.dataset.p; if (P === 'cut') secHead(); else secOpen('', P === 'str' ? '' : P); if (P === 'str') loadStrs(); if (b.dataset.p === 'cut') loadRecent(); });
 $$('[data-dir]').forEach(b => b.onclick = () => api().open_dir(b.dataset.dir));
 
 /* нарезка */
@@ -738,22 +800,26 @@ function setBusy(b){
   $('#goBtn').parentElement.classList.toggle('busy-run', b);
   $('#stopBtn').disabled = $('#abortBtn').disabled = false;
 }
-async function start(url){
-  if (state.busy) return;
+let QU = {now: null, list: []}; const QN = () => QU.list.length ? ` Дальше начнётся следующий из очереди: ${QU.list[0].name}.` : '';
+function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
+  b.querySelectorAll('u').forEach(u => u.onclick = () => api().queue_remove(+u.dataset.q)); const c = $('#quC'); if (c) c.onclick = () => api().queue_remove(); }
+async function start(url, who){
+  if (state.busy) { const q = await api().start(url || '', who || ''); if (q === 'queued') { toast('Поставил в очередь', 'ok'); $('#url').value = ''; } else toast('Этот стрим уже режется или стоит в очереди', 'warn'); return; }
   $('#log').textContent = ''; $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = '';
   renderSteps('audio'); state.started = Date.now(); setBusy(true);
-  const ok = await api().start(url || ''); if (!ok) setBusy(false);
+  const ok = await api().start(url || '', who || ''); if (!ok) setBusy(false); else $('#url').value = '';
 }
 $('#goBtn').onclick = () => { if (!state.busy) start($('#url').value.trim()); };
 $('#stopBtn').onclick = async () => {
-  if (!await ask('Остановить нарезку?', 'Готовые ролики останутся в папке. Остальные доделывать не буду.', 'Остановить')) return;
+  if (!await ask('Остановить нарезку?', 'Готовые ролики останутся в папке. Остальные доделывать не буду.' + QN(), 'Остановить')) return;
   $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(false); $('#stage').textContent = 'Останавливаю…'; $('#eta').textContent = '';
 };
 $('#abortBtn').onclick = async () => {
-  if (!await ask('Отменить нарезку?', 'Всё, что успело нарезаться с этого стрима, уйдёт в Корзину, а временные файлы удалятся. Как будто нарезки не было.', 'Отменить нарезку')) return;
+  if (!await ask('Отменить нарезку?', 'Всё, что успело нарезаться с этого стрима, уйдёт в Корзину, а временные файлы удалятся. Как будто нарезки не было.' + QN(), 'Отменить нарезку')) return;
   $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(true); $('#stage').textContent = 'Отменяю и убираю…'; $('#eta').textContent = '';
 };
-$('#url').onkeydown = e => { if (e.key === 'Enter' && !state.busy) start($('#url').value.trim()); };
+$('#qBtn').onclick = () => start($('#url').value.trim());
+$('#url').onkeydown = e => { if (e.key === 'Enter') start($('#url').value.trim()); };
 $('#watch').onchange = e => { api().set_watch(e.target.checked); toast(e.target.checked ? 'Слежу за стримами' : 'Слежка выключена', 'info'); };
 
 function clipNum(n){ return /^\d+$/.test(n) ? '#' + n : n.replace('clip_', '#'); }
@@ -769,14 +835,69 @@ async function loadRecent(){
   bindOpen(r);
 }
 async function loadClips(){
-  const groups = await api().list_clips(); const g = $('#groups');
+  const groups = await api().list_clips(SEC.who); const g = $('#groups');
   g.innerHTML = groups.length ? groups.map(x => `<div class="card group"><div class="gh"><div class="grow"><h2>${esc(x.name)}</h2><span class="mute" style="font-size:13px">${x.date}</span></div><span class="chip">роликов: ${x.clips.length}</span><button class="btn sm danger" data-delfolder="${esc(x.path)}"><svg class="i"><use href="#i-trash"/></svg>Удалить папку</button><button class="btn sm" data-open="${esc(x.path)}"><svg class="i"><use href="#i-folder"/></svg>Папка</button></div><div class="clips">${x.clips.map(clipCard).join('')}</div></div>`).join('')
-    : `<div class="empty"><b>Пока пусто</b>Ролики появятся после первой нарезки</div>`;
+    : `<div class="empty"><b>Пока пусто</b>${SEC.who ? 'Роликов этого стримера ещё нет' : 'Ролики появятся после первой нарезки'}</div>`;
   bindOpen(g);
   g.querySelectorAll('[data-delfolder]').forEach(b => b.onclick = async () => {
     if (!await ask('Удалить всю папку?', 'Все ролики этого стрима уйдут в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
     if (await api().delete_folder(b.dataset.delfolder)) { toast('Папка удалена', 'ok'); loadClips(); loadRecent(); } else toast('Не получилось удалить', 'error'); });
 }
+
+/* разделы стримеров */
+let SEC = {who: '', own: false, own_bg: false}, SL = {}, LK = {}, IC = [];
+const segSet = (sel, v) => $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+function secHead(){ const p = ['clips', 'bg', 'set'].find(x => $('#p-' + x).classList.contains('on')), on = !!(SEC.who && p); $('#sect').classList.toggle('on', on); document.body.classList.toggle('insec', !!SEC.who); if (!on) return;
+  $('#secN').textContent = SEC.who; $('#secA').textContent = SEC.who[0].toUpperCase(); segSet('#secT', p); const l = SL[SEC.who]; $('#secL').textContent = l ? 'в эфире' : 'офлайн'; $('#secL').classList.toggle('live', !!l);
+  $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === 'str')); }
+function secFill(d){ SEC = d; state.settings = d.settings; IC = d.icons; BL = d.balls; renderBls(); fillSettings(); secHead();
+  const w = !!d.who; $('#setP').textContent = w ? 'Работают только для этого стримера' : 'Сохраняются для всех следующих нарезок';
+  [['#ownSet', d.own, d.own ? 'общие настройки на него не влияют' : 'сейчас берутся общие; включи, чтобы поменять только для него'], ['#ownBg', d.own_bg, d.own_bg ? 'в его роликах только то, что отмечено и добавлено здесь' : 'сейчас берутся общие фоны; включи, чтобы собрать отдельный набор']].forEach(([s, on, t]) => { $(s).classList.toggle('on', w); $(s + ' input').checked = on; $(s + ' small').textContent = t; });
+  $('#p-set .sets').classList.toggle('lock', w && !d.own); $('#p-set .savebar').style.display = w && !d.own ? 'none' : ''; $('#bgIn').classList.toggle('lock', w && !d.own_bg); $('#frForget').style.display = d.frame ? '' : 'none'; }
+let secQ = 0;
+async function secOpen(who, page){ const n = ++secQ, d = await api().section(who); if (n !== secQ || !d || !d.settings) return; secFill(d); if (page) showPage(page); secHead(); if (page === 'clips') loadClips(); if (page === 'bg') loadBgs(); if (page === 'set') { spdLoad(); setShow(); setTimeout(preview, 0); } }
+$$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v)); $('#secB').onclick = () => { showPage('str'); secOpen('', ''); loadStrs(); };
+$('#secGo').onclick = () => strCut(SEC.who);
+$('#ownSet input').onchange = async e => { secFill(await api().section_own('set', e.target.checked, SEC.who)); }; $('#ownBg input').onchange = async e => { secFill(await api().section_own('bg', e.target.checked, SEC.who)); loadBgs(); };
+$('#frForget').onclick = async () => { secFill(await api().forget_frame()); toast('Забыл. Дальше ищу вебку сам', 'ok'); };
+const gameH = () => $('#gameH').textContent = {auto: 'программа сама видит вебку в углу экрана; разговорные стримы и IRL остаются с фоном', on: 'для игровых стримеров: игра снизу в каждом ролике, даже если вебка не нашлась', off: 'всегда следить за лицом, снизу фон или шарики'}[segv('#s-game', 'auto')];
+$$('#s-game button').forEach(b => b.onclick = () => { segSet('#s-game', b.dataset.v); gameH(); });
+function strCut(who){ if (state.busy) return start('', who); showPage('cut'); secHead(); start('', who); }
+$('#strAll').onclick = async () => { const l = await api().streamers(); if (!l.length) return toast('Сначала добавь стримеров', 'warn'); if (!await ask('Нарезать всех?', `Последние стримы (${l.map(x => x.nick).join(', ')}) нарежутся один за другим, ничего нажимать не нужно.`, 'Нарезать')) return;
+  const was = state.busy, n = await api().start_all(); if (!n) return toast('Все эти стримы уже режутся или в очереди', 'warn'); if (!was) { state.started = Date.now(); $('#log').textContent = ''; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = ''; renderSteps('audio'); setBusy(true); } showPage('cut'); secHead(); toast('Стримов в работе: ' + n, 'ok'); };
+/* нейросеть */
+let AI = {on: '', list: []}, aiCur = '';
+function aiInit(d){ if (!d || !d.list) return; AI = d; aiCur = d.on; aiShow(); }
+function aiShow(){ const x = AI.list.find(q => q.id === aiCur); $('#aiP').innerHTML = [{id: '', name: 'Без неё'}, ...AI.list].map(q => `<button data-v="${q.id}" class="${q.id === aiCur ? 'on' : ''}">${esc(q.name)}</button>`).join('');
+  $$('#aiP button').forEach(b => b.onclick = async () => { aiCur = b.dataset.v; aiShow(); if (!aiCur && AI.on) { const r = await api().ai_save('', '', '', '', AI.vision); aiInit(r.state); toast('Нейросеть выключена', 'info'); } });
+  $('#aiB').style.display = x ? '' : 'none'; const on = AI.list.find(q => q.id === AI.on); $('#aiS').className = on ? 'status-ok' : 'mute'; $('#aiS').textContent = on ? on.name + ' подключена ✓' : 'моменты выбирает сама программа'; if (!x) return;
+  $('#aiUF').style.display = x.id === 'other' ? '' : 'none'; $('#aiU').value = AI.url || ''; $('#aiK').value = ''; $('#aiK').placeholder = x.key ? 'ключ сохранён, можно вставить новый' : x.id === 'other' ? 'если нужен' : 'вставь ключ'; $('#aiM').value = x.model || ''; $('#aiL').style.display = x.site ? '' : 'none'; $('#aiL').onclick = () => api().open_url(x.site); $('#aiML').innerHTML = ''; $('#aiV').checked = AI.vision; $('#aiVF').style.display = x.vision ? '' : 'none'; $('#aiGo').textContent = AI.on === x.id ? 'Проверить и сохранить' : 'Проверить и подключить'; }
+$('#aiGo').onclick = async () => { const b = $('#aiGo'); b.disabled = true; b.textContent = 'Проверяю…'; let r; try { r = await api().ai_save(aiCur, $('#aiK').value, $('#aiM').value, $('#aiU').value, $('#aiV').checked); } catch (e) { r = {ok: false, error: String(e)}; } b.disabled = false;
+  if (!r.ok) { b.textContent = 'Проверить и подключить'; return toast(r.error || 'Не получилось', 'error'); } aiInit(r.state); $('#aiML').innerHTML = (r.models || []).map(m => `<option value="${esc(m)}">`).join(''); $('#aiM').placeholder = 'сама: ' + r.model; toast('Работает, модель ' + r.model, 'ok'); };
+async function loadStrs(){ const l = await api().streamers(), g = $('#strs'); if (!Array.isArray(l)) return;
+  g.innerHTML = l.length ? l.map((x, i) => `<div class="card str" data-w="${esc(x.nick)}" tabindex="0"><div class="cov" ${x.thumb ? `style="background-image:url(${x.thumb})"` : ''}></div><button class="icon-btn x" title="Убрать стримера"><svg class="i"><use href="#i-trash"/></svg></button><div class="in"><div class="row"><div class="av sm">${esc(x.nick[0].toUpperCase())}</div><div class="grow" style="min-width:0"><h2>${esc(x.nick)}</h2><span class="mute" style="font-size:12px">${x.clips ? `роликов: ${x.clips} · стримов: ${x.streams}` : 'роликов ещё нет'}</span></div></div>
+    <div class="tags">${x.live ? '<span class="chip live">● в эфире</span>' : ''}${i ? '' : '<span class="chip">главный</span>'}${x.own ? '<span class="chip">свои настройки</span>' : ''}${x.own_bg ? '<span class="chip">свои фоны</span>' : ''}</div>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn sm go">Нарезать</button>${i ? '<button class="btn sm mn" title="Кнопка «Нарезать» на главной будет брать его стрим">Сделать главным</button>' : ''}</div></div></div>`).join('')
+    : `<div class="empty" style="grid-column:1/-1"><b>Стримеров пока нет</b>Впиши ник или ссылку на канал выше</div>`;
+  g.querySelectorAll('.str').forEach(el => { const w = el.dataset.w, stop = (s, f) => { const b = el.querySelector(s); if (b) b.onclick = e => { e.stopPropagation(); f(); }; };
+    el.onclick = () => secOpen(w, 'clips'); el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) secOpen(w, 'clips'); }; stop('.go', () => strCut(w)); stop('.mn', async () => { await api().main_streamer(w); loadStrs(); });
+    stop('.x', async () => { if (await ask('Убрать ' + w + '?', 'Пропадут его раздел и настройки. Ролики и фоны останутся на компьютере.', 'Убрать')) { await api().remove_streamer(w); loadStrs(); } }); }); }
+$('#strAdd').onclick = async () => { const q = await api().add_streamer($('#strIn').value); if (!q.ok) return toast(q.error, 'warn'); $('#strIn').value = ''; toast('Добавил: ' + q.nick, 'ok'); loadStrs(); };
+$('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
+
+/* плашка со ссылкой: картинку рисует программа (link.py), место — как в link.place */
+const LKC = {}, LKI = {last: null, t: 0};
+function lkBadge(c, who, again){ if (!c.link_on) return null; const q = {}; ['on', 'text', 'icon', 'style', 'color', 'size'].forEach(k => q['link_' + k] = c['link_' + k]); const key = JSON.stringify([q, who]);
+  if (key in LKC) { if (LKC[key]) LKI.last = LKC[key]; return LKC[key]; }
+  if (LKI.want !== key) { LKI.want = key; clearTimeout(LKI.t); LKI.t = setTimeout(async () => { let d = null; try { d = await api().link_image(q, who || ''); } catch (e) {} LKI.want = '';
+    if (!d || !d.img) { LKC[key] = null; again(); return; } const i = new Image(); i.onload = () => { i.w = d.w; i.h = d.h; LKC[key] = i; again(); }; i.src = d.img; }, 120); }
+  return LKI.last; }
+function lkPlace(c, H, b){ const y = ({top: 190, bottom: 1440}[c.link_pos] ?? H) + (c.link_y || 0), x = 540 + (c.link_x || 0); return {x: Math.min(Math.max(8, x - b.w / 2), Math.max(8, 1072 - b.w)), y: Math.min(Math.max(8, y - b.h / 2), 1912 - b.h), w: b.w, h: b.h}; }
+function subPos(y, size, b){ y = Math.max(80, Math.min(1840, y)); const half = Math.floor(size * .55) + 6; if (b && b.y - half < y && y < b.y + b.h + half) y = b.y + b.h + half < 1840 ? b.y + b.h + half : b.y - half; return y; }
+function lkDraw(){ fieldsTo($('#lkF'), EF.link, LK, (k, v) => { LK[k] = v; lkShow(); }); lkShow(); }
+function lkShow(){ const b = lkBadge(LK, SEC.who, lkShow), p = $('#lkP'); if (!LK.link_on) p.innerHTML = '<span>выключено</span>'; else if (b) p.replaceChildren(b.cloneNode()); else p.innerHTML = '<span>впиши текст или выбери значок</span>'; preview(); }
+async function icAdd(f){ const u = await new Promise(q => { const z = new FileReader(); z.onload = () => q(z.result); z.readAsDataURL(f); }), d = await api().add_icon(u); if (!d.ok) return toast(d.error, 'error'); IC = d.icons; if (ED.d && $('#p-edit').classList.contains('on')) { setE('link_icon', d.id); renderF(); } else { LK.link_icon = d.id; lkDraw(); } toast('Значок добавлен', 'ok'); }
+document.addEventListener('paste', e => { if ($('#rep').classList.contains('show') || !($('#p-set').classList.contains('on') || $('#p-edit').classList.contains('on') && edTab === 'link')) return; const f = [...e.clipboardData.items].filter(x => x.kind === 'file' && x.type.startsWith('image/')).map(x => x.getAsFile()); if (f.length) { e.preventDefault(); icAdd(f[0]); } });
 
 /* фоны */
 $('#drop').onclick = () => api().add_bg_dialog();
@@ -793,7 +914,7 @@ function renderBls(){
     el.onclick = tg; el.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tg(); } }; });
   blBtn(); }
 const blBtn = () => { $('#blAll').textContent = BL.every(x => x.on) ? 'Снять все' : 'Отметить все'; bgBadge(); };
-async function saveBls(){ blBtn(); prepShow(await api().set_balls(BL.filter(x => x.on).map(x => x.id))); }
+async function saveBls(){ blBtn(); prepShow(await api().set_balls(BL.filter(x => x.on).map(x => x.id), SEC.who)); }
 /* подготовка запаса */
 const hms = q => q < 60 ? 'меньше минуты' : q < 3600 ? `примерно ${Math.round(q / 60)} мин` : `примерно ${Math.floor(q / 3600)} ч ${Math.round(q % 3600 / 60)} мин`;
 let PR = null;
@@ -830,10 +951,10 @@ app.onBgUrlDone = r => { $('#ytAdd').disabled = false; $('#ytBar').style.display
 /* настройки */
 function fillSettings(){
   const s = state.settings;
-  $('#s-channel').value = s.channel || ''; $('#s-key').value = s.anthropic_api_key || ''; $('#s-upper').checked = !!s.subtitle_uppercase;
+  $('#s-upper').checked = !!s.subtitle_uppercase;
   $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false;
-  $('#s-channels').value = (s.channels || []).join('\n'); $('#s-chat').checked = s.chat_overlay !== false;
-  $('#s-parts').checked = s.parts_enabled !== false; $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
+  $('#s-chat').checked = s.chat_overlay !== false;
+  $('#s-parts').checked = s.parts_enabled !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-zoom').checked = !!s.zoom_moments; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
@@ -862,7 +983,9 @@ function preview(){
   const top = rv('top_height') || 960;
   $('#pvTop').style.height = top * k + 'px'; $('#pvBot').style.height = (1920 - top) * k + 'px';
   const pos = segv('#s-pos', 'middle'); let y = pos === 'middle' ? top : pos === 'bottom' ? top + (1920 - top) / 2 : top / 2;
-  y = Math.max(80, Math.min(1840, y + rv('subtitle_offset')));
+  const lb = lkBadge(LK, SEC.who, preview), li = $('#pvLink'); li.style.display = lb ? 'block' : 'none'; let bb = null;
+  if (lb) { bb = lkPlace(LK, top, lb); if (li.src !== lb.src) li.src = lb.src; Object.assign(li.style, {left: bb.x * k + 'px', top: bb.y * k + 'px', width: lb.w * k + 'px'}); }
+  y = subPos(y + rv('subtitle_offset'), rv('subtitle_size'), bb);
   const n = +segv('#s-words', '1'), col = '#' + segv('#s-col', 'FFFFFF'), hl = '#' + segv('#s-hl', 'FFE14D');
   $('#hlField').style.opacity = n > 1 ? 1 : .4;
   const up = $('#s-upper').checked, words = ['ну', 'ты', 'видел'].slice(0, n).map(w => up ? w.toUpperCase() : w);
@@ -878,6 +1001,7 @@ function preview(){
   const half = size * 0.6 + 16; let y0 = topSide ? 50 : top - 60;
   if (!topSide && y - half < y0 && y0 < y + half + 200) y0 = y - half;
   if (topSide && y0 - 20 < y + half && y - half < y0 + rows * step) y0 = y + half + 10;
+  if (bb && topSide && y0 < bb.y + bb.h + 10 && y0 + rows * step > bb.y) y0 = Math.max(y0, bb.y + bb.h + 14); if (bb && !topSide && y0 > bb.y - 14 && y0 - rows * step < bb.y + bb.h) y0 = bb.y - 14;
   for (let r = 0; r < rows; r++) {
     const [nick, msg, c] = msgs[r], d = document.createElement('div');
     d.innerHTML = `<span style="color:${c}">${nick}:</span> ${msg}`;
@@ -929,7 +1053,8 @@ async function layBg(){ const on = BL.filter(x => x.on); let list = []; try { li
   const a = [...on.map(x => `<video src="balls/${x.id}.webm" autoplay muted loop playsinline></video>`), ...own.map(x => `<img src="${x.thumb}" alt="">`)];
   $('#lyBot').innerHTML = a.length ? a[Math.floor(Math.random() * a.length)] : '<img src="balls/claws.jpg" alt="" style="opacity:.35">'; }
 $('#lyNext').onclick = () => { layFrame(); layBg(); }; $('#s-zoom').onchange = layPv;
-$('nav button[data-p=set]').addEventListener('click', () => { spdLoad(); layBg(); if (!LY) { LY = LY_SCENE; $('#lyImg').src = LY.img; layFrame(); } setTimeout(layPv, 0); });
+const setShow = () => { layBg(); if (!LY) { LY = LY_SCENE; $('#lyImg').src = LY.img; layFrame(); } setTimeout(layPv, 0);
+  if (!$('#gx .gx-b').getAttribute('src')) glowSet(GX_SCENE), glowFrame(); else setTimeout(glowPv, 0); };
 
 /* пример свечения: те же формулы, что в монтаже (render.py, _glow_chain) */
 const GX_SCENE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0f1a"/><stop offset="1" stop-color="#2b2433"/></linearGradient></defs><rect width="960" height="540" fill="url(#s)"/><path d="M0 170h170v370H0zM800 130h160v410H800z" fill="#15151d"/><path d="M170 230h150v310H170zM660 210h140v330H660z" fill="#1c1b26"/><path d="M330 540L455 330h50L630 540z" fill="#262631"/>${[[30,210],[90,210],[30,280],[90,350],[200,270],[260,330],[690,250],[740,310],[840,180],[900,250],[840,320]].map(([x,y]) => `<rect x="${x}" y="${y}" width="32" height="42" fill="#ffd98a"/>`).join('')}${[[250,150,13],[390,230,8],[580,230,8],[720,150,13]].map(([x,y,r]) => `<path d="M${x} ${y}V500" stroke="#0c0c12" stroke-width="${r/2}"/><circle cx="${x}" cy="${y}" r="${r}" fill="#fff6dc"/>`).join('')}<rect x="190" y="410" width="110" height="34" rx="6" fill="none" stroke="#ff5fa8" stroke-width="6"/><rect x="680" y="400" width="100" height="34" rx="6" fill="none" stroke="#6fe8ff" stroke-width="6"/><circle cx="445" cy="420" r="8" fill="#fff"/><circle cx="485" cy="420" r="8" fill="#fff"/></svg>`);
@@ -948,7 +1073,6 @@ async function glowFrame(){ if (gxBusy) return; gxBusy = true; $('#gxNext').disa
 function glowSet(u){ $$('#gx img').forEach(i => { i.onload = glowPv; i.src = u; }); }
 $('#gxNext').onclick = glowFrame;
 $('#gx').onpointerdown = e => { const box = $('#gx'); box.setPointerCapture(e.pointerId); const mv = ev => { const r = box.getBoundingClientRect(); box.style.setProperty('--x', Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100)) + '%'); }; mv(e); box.onpointermove = mv; box.onpointerup = box.onpointercancel = () => box.onpointermove = null; };
-$('nav button[data-p=set]').addEventListener('click', () => { if (!$('#gx .gx-b').getAttribute('src')) glowSet(GX_SCENE), glowFrame(); else setTimeout(glowPv, 0); });
 window.addEventListener('resize', () => { if ($('#gx').clientWidth) glowPv(); });
 $$('#s-pos button').forEach(b => b.onclick = () => $$('#s-pos button').forEach(x => x.classList.toggle('on', x === b)));
 $$('#s-quality button').forEach(b => b.onclick = () => $$('#s-quality button').forEach(x => x.classList.toggle('on', x === b)));
@@ -956,16 +1080,16 @@ $$('#s-smooth button').forEach(b => b.onclick = () => $$('#s-smooth button').for
 ['#s-words', '#s-cpos', '#s-pos'].forEach(sel => $$(sel + ' button').forEach(b => b.addEventListener('click', () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); preview(); })));
 $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.target.checked); e.target.checked = on; toast(on ? 'Будет запускаться вместе с Windows' : 'Автозапуск выключен', 'info'); };
 $('#saveBtn').onclick = async () => {
-  const d = {channel: $('#s-channel').value, anthropic_api_key: $('#s-key').value, subtitle_uppercase: $('#s-upper').checked,
+  const d = {subtitle_uppercase: $('#s-upper').checked,
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
-             channels: $('#s-channels').value, chat_overlay: $('#s-chat').checked,
-             parts_enabled: $('#s-parts').checked, speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
+             ...LK, chat_overlay: $('#s-chat').checked,
+             parts_enabled: $('#s-parts').checked, game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
              telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', zoom_moments: $('#s-zoom').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
              subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),
              subtitle_color: segv('#s-col', 'FFFFFF'), subtitle_highlight: segv('#s-hl', 'FFE14D')};
   $$('[data-r]').forEach(f => d[f.dataset.r] = parseFloat(f.querySelector('input').value));
-  const r = await api().save_settings(d); state.settings = r.settings; $('#chan').textContent = r.channel; $('#ava').textContent = (r.channel||'?')[0].toUpperCase(); fillSettings(); toast('Сохранено', 'ok');
+  const r = await api().save_settings(d, SEC.who); state.settings = r.settings; fillSettings(); toast(SEC.who ? 'Сохранено для ' + SEC.who : 'Сохранено', 'ok');
 };
 $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastChild.textContent = 'Обновляю…'; api().do_update(); };
 
@@ -976,16 +1100,16 @@ const fmt1 = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(M
 function showPage(id){ if (id === 'set') setTimeout(preview, 0); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id)); $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === id)); }
 async function openEditor(clip){
   ED.back = $('#p-cut').classList.contains('on') ? 'cut' : 'clips';
-  showPage('edit'); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
+  showPage('edit'); secHead(); $('#edTitle').scrollIntoView({block: 'center'}); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
   let d; try { d = await api().editor_open(clip); } catch (e) { toast('Не открылся проект: ' + e, 'error'); showPage(ED.back); return; }
   ED.d = d; ED.start = d.start; ED.end = d.end; ED.cuts = d.cuts.map(c => c.slice()); ED.words = d.words.map(w => ({...w})); ED.bg = 'keep'; ED.hook = null;
   $('#edTitle').textContent = 'Ролик ' + clipNum(d.name) + (d.part ? ` · часть ${d.part[0]} из ${d.part[1]}` : ''); $('#edRange').textContent = d.range;
   $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.remove('show');
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
   drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none';
-  $('#edBgNote').textContent = d.bg_note ? 'сейчас: ' + d.bg_note : '';
+  $('#edBgNote').textContent = d.bg_note &&  d.layout !== 'game' ? 'сейчас: ' + d.bg_note : '';
   ED.chatOff = new Set((d.chat || []).filter(c => c.off).map(c => c.i)); ED.chatOn = !!d.chat_on;
-  renderBgs(); renderTl(); renderWords(); renderChat();
+  renderBgs(); renderTl(); renderWords(); renderChat(); lookOpen(d);
 }
 function renderChat(){
   const list = (ED.d.chat || []).filter(c => c.t >= ED.start - 0.5 && c.t <= ED.end + 0.5);
@@ -998,11 +1122,11 @@ function renderChat(){
     const el = document.createElement('div'); el.className = 'cm' + (ED.chatOff.has(c.i) ? ' off' : '');
     el.innerHTML = `<em>${fmt1(c.t - ED.start)}</em><b></b><span></span>`;
     el.querySelector('b').textContent = c.nick; el.querySelector('span').textContent = c.msg;
-    el.onclick = () => { ED.chatOff.has(c.i) ? ED.chatOff.delete(c.i) : ED.chatOff.add(c.i); el.classList.toggle('off'); };
+    el.onclick = () => { ED.chatOff.has(c.i) ? ED.chatOff.delete(c.i) : ED.chatOff.add(c.i); el.classList.toggle('off'); pvShow(); };
     box.append(el);
   });
 }
-$('#edChatOn').onchange = e => { ED.chatOn = e.target.checked; renderChat(); };
+$('#edChatOn').onchange = e => { ED.chatOn = e.target.checked; renderChat(); pvShow(); };
 function drawWave(w){
   const svg = $('#tlWave'); const n = w.length || 1; svg.setAttribute('viewBox', `0 0 ${n} 100`);
   let path = ''; w.forEach((v, i) => { const h = Math.max(1, v*90); path += `M${i} ${100-h}V100`; });
@@ -1051,7 +1175,7 @@ function stopPreview(){ const v = $('#edSrc'); v.pause(); v.muted = true; ED.pla
 $('#edPlay').onclick = () => { const v = $('#edSrc'); if (ED.playing) return stopPreview();
   ED.playing = true; v.currentTime = ED.start; v.muted = false; v.play(); $('#edPlay span').textContent = 'Стоп'; $('#edPlay use').setAttribute('href', '#i-stop'); };
 $('#edPauses').onclick = async () => { if (!ED.d) return; const before = keptLen();
-  const auto = await api().editor_pauses(ED.d.clip, ED.start, ED.end); ED.cuts = auto; renderTl(); renderWords();
+  const auto = await api().editor_pauses(ED.d.clip, ED.start, ED.end, ED.cfg.max_pause); ED.cuts = auto; renderTl(); renderWords();
   toast(auto.length ? `Пауз вырезано: ${auto.length}, ролик короче на ${Math.max(0, before - keptLen()).toFixed(1)} сек` : 'Длинных пауз нет', 'info'); };
 $('#edCut').onclick = () => { if (!ED.d) return; let t = $('#edSrc').currentTime; if (t < ED.start || t > ED.end - 0.5) t = (ED.start + ED.end) / 2;
   ED.cuts.push([t, Math.min(ED.end, t + 1.5)]); renderTl(); renderWords(); toast('Добавил вырез — подвинь его края на полосе', 'info'); };
@@ -1074,25 +1198,147 @@ $('#wOk').onclick = () => { if (popWord) { popWord.text = $('#wTxt').value.trim(
 $('#wTxt').onkeydown = e => { if (e.key === 'Enter') $('#wOk').click(); if (e.key === 'Escape') $('#wNo').click(); };
 function renderBgs(){
   $('#edBgs').innerHTML = ED.d.bgs.map(b => `<div class="bgo ${ED.bg === b.id ? 'on' : ''}" data-b="${esc(b.id)}"><div class="p">${b.thumb ? `<img src="${b.thumb}">` : b.kind === 'random' ? '<svg class="i"><use href="#i-refresh"/></svg>' : b.kind === 'keep' ? '<svg class="i"><use href="#i-check"/></svg>' : ''}</div><span>${esc(b.label)}</span></div>`).join('');
-  $$('#edBgs .bgo').forEach(el => el.onclick = () => { ED.bg = el.dataset.b; renderBgs(); });
+  $$('#edBgs .bgo').forEach(el => el.onclick = () => { ED.bg = el.dataset.b; renderBgs(); pvShow(); });
 }
 $('#edReset').onclick = () => { if (ED.d) openEditor(ED.d.clip); };
 $('#edDel').onclick = async () => { if (!ED.d) return; stopPreview();
   if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
   $('#edClip').removeAttribute('src'); $('#edSrc').removeAttribute('src');
   if (await api().delete_clip(ED.d.clip)) { toast('Ролик удалён', 'ok'); ED.d = null; showPage(ED.back === 'cut' ? 'cut' : 'clips'); loadClips(); loadRecent(); } else toast('Не получилось удалить', 'error'); };
-$('#edBack').onclick = () => { stopPreview(); $('#edClip').pause(); showPage(ED.back); if (ED.back === 'clips') loadClips(); else loadRecent(); };
+$('#edBack').onclick = () => { stopPreview(); edView('clip'); $('#edClip').pause(); showPage(ED.back); secHead(); if (ED.back === 'clips') loadClips(); else loadRecent(); };
 $('#edRender').onclick = async () => {
   if (!ED.d) return; stopPreview();
-  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg, chat_on: ED.chatOn, chat_off: [...ED.chatOff]});
+  const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg, chat_on: ED.chatOn, chat_off: [...ED.chatOff], cfg: ED.cfg, frame: ED.frame});
   if (!ok) return toast('Уже пересобираю — подожди', 'warn');
-  $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Пересобираю ролик…'; $('#edRender').disabled = true;
+  $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Пересобираю ролик…'; $('#edRender').disabled = $('#edRender2').disabled = true;
 };
+$('#edRender2').onclick = () => $('#edRender').click();
 $('#edTg').onclick = () => { if (ED.d) { api().telegram_send(ED.d.clip); toast('Отправляю в Telegram…', 'info'); } };
 app.onEditorStatus = t => { $('#edBusyT').textContent = t; };
-app.onEditorDone = (ok, val) => { $('#edBusy').classList.remove('show'); $('#edRender').disabled = false;
-  if (ok) { $('#edClip').src = val; $('#edClip').play().catch(() => {}); ED.bg = 'keep'; toast('Ролик пересобран', 'ok'); renderBgs(); }
+app.onEditorDone = (ok, val) => { $('#edBusy').classList.remove('show'); $('#edRender').disabled = $('#edRender2').disabled = false;
+  if (ok) { edView('clip'); $('#edClip').src = val; $('#edClip').play().catch(() => {}); ED.bg = 'keep'; toast('Ролик пересобран', 'ok'); renderBgs(); }
   else toast('Не получилось пересобрать: ' + val, 'error'); };
+
+/* ---------- кадр, живой предпросмотр и настройки ролика ---------- */
+const EF = {pic: [['r','top_height','Высота стримера',700,1200,10,' px','из 1920'],['r','top_zoom','Приближение лица',1,1.8,.05,'×'],['r','clarity','Цвет и чёткость',0,100,5,'%'],['r','glow','Свечение',0,100,5,'%'],
+    ['t','zoom_moments','Зум в ярких моментах','видно после пересборки'],['s','smooth','Плавность 60 FPS',[['off','Выкл'],['strong','Вкл']],'пересборка станет дольше'],
+    ['t','speaker_switch','Переключать на говорящего','если в кадре двое'],['r','speaker_speed','Скорость переключения',1,10,1,''],['r','target_mb','Размер ролика',12,60,1,' МБ','больше — чётче']],
+  sub: [['r','subtitle_size','Размер',50,140,1,''],['s','subtitle_words','Слов на экране',[[1,'1'],[2,'2'],[3,'3']]],['s','subtitle_position','Где',[['middle','На стыке'],['bottom','Внизу'],['top','Вверху']]],
+    ['r','subtitle_offset','Сдвиг',-400,400,10,' px','минус — выше'],['r','subtitle_outline','Обводка',0,16,1,''],['t','subtitle_uppercase','ЗАГЛАВНЫМИ',''],['c','subtitle_color','Цвет'],['c','subtitle_highlight','Цвет текущего слова']],
+  chat: [['s','chat_pos','Где',[['lb','Слева внизу'],['rb','Справа внизу'],['lt','Слева вверху'],['rt','Справа вверху']]],['r','chat_size','Размер',28,64,1,''],['r','chat_rows','Сообщений одновременно',1,5,1,''],
+    ['r','chat_seconds','Сколько висит',1.5,5,.1,' сек'],['r','chat_bg','Плотность подложки',0,100,5,'%'],['r','chat_max','Максимум за ролик',4,30,1,'']],
+  link: [['t','link_on','Показывать ссылку','значок и текст поверх ролика'],['x','link_text','Текст','{ник} заменится на ник стримера'],['i','link_icon','Значок'],['s','link_pos','Где',[['seam','На стыке'],['top','Вверху'],['bottom','Внизу']]],['s','link_style','Вид',[['plain','С обводкой'],['plate','На плашке']]],
+    ['r','link_size','Размер',24,100,1,''],['c','link_color','Цвет текста'],['r','link_x','Сдвиг вбок',-500,500,10,' px'],['r','link_y','Сдвиг по высоте',-900,900,10,' px','минус — выше']],
+  snd: [['t','mute_swears','Тишина на мате','слова, отмеченные красным в субтитрах'],['r','max_pause','Максимальная пауза',.3,1.5,.1,' сек','потом нажми «Убрать паузы»']]};
+let edTab = 'pic', lookT = 0, lookN = 0, pvRaf = 0;
+const clamp = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)), clone = o => JSON.parse(JSON.stringify(o));
+function edView(v){ $$('#edView button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); $('.ed .phone').classList.toggle('live', v === 'pv');
+  $('#edPvT').textContent = v === 'pv' ? 'Двигай картинку мышкой, колёсиком меняй масштаб. Ссылку и полоску между верхом и низом тоже можно тянуть' : 'Так ролик выглядит сейчас';
+  if (v === 'pv') { $('#edClip').pause(); if (!pvRaf) pvRaf = requestAnimationFrame(pvLoop); } else if (pvRaf) { cancelAnimationFrame(pvRaf); pvRaf = 0; Object.values(PVB).forEach(x => x.pause && x.pause()); } }
+const pvShow = () => { if (!pvRaf) edView('pv'); };
+function lookOpen(d){ IC = d.icons || IC; ED.cfg = {...d.cfg}; ED.frame = clone(d.frame || {mode: 'auto'}); ED.look = null; edView('clip'); renderF(); renderFrame(); seekSrc(d.start + .5); lookLoad(); }
+async function lookLoad(){ const n = ++lookN, clip = ED.d.clip; $('#edFound').textContent = ED.look ? '' : 'ищу вебку…'; let q = null; try { q = await api().editor_look(clip, ED.cfg); } catch (e) {}
+  if (n !== lookN || !ED.d || ED.d.clip !== clip) return; if (!q || !q.face) { $('#edFound').textContent = ''; return; } ED.look = q; $('#edFound').textContent = q.found ? 'вебка найдена' : ''; renderFrame(); }
+/* что показываем: те же расчёты, что в render.py (plan, _box) */
+const edMode = () => ED.frame.mode === 'auto' ? (ED.look && ED.look.auto || 'face') : ED.frame.mode;
+const gameF = () => ED.frame.mode === 'game' ? {...ED.look.game, ...ED.frame} : ED.look.game;
+const topH = () => edMode() === 'game' && ED.look ? gameF().top_h : ED.cfg.top_height || 960;
+function rectOf(p, asp, t){ const L = ED.look, w = clamp(p.w, 64, Math.min(L.w, L.h * asp)), h = w / asp, ks = p.keys; let i = 0; while (i + 1 < ks.length && ks[i + 1][0] <= t) i++;
+  const pos = k => [clamp(k[1] - w / 2, 0, L.w - w), clamp(k[2] - h / 2, 0, L.h - h)]; let [x, y] = pos(ks[i]); const nx = ks[i + 1];
+  if (nx) { const t0 = Math.max(ks[i][0] + .01, nx[0] - .35); if (t > t0) { const k = (t - t0) / (nx[0] - t0), b = pos(nx); x += (b[0] - x) * k; y += (b[1] - y) * k; } } return {x, y, w, h}; }
+function faceRect(t){ const f = ED.look.face, k = f.keys; let i = 0; while (i + 1 < k.length && k[i + 1][0] <= t) i++; let x = k[i][1], y = k[i][2]; const n = k[i + 1];
+  if (n && t > k[i][0]) { const q = (t - k[i][0]) / Math.max(n[0] - k[i][0], .001); x += (n[1] - x) * q; y += (n[2] - y) * q; } return {x, y, w: f.w, h: f.h}; }
+function rects(t){ if (!ED.look) return null; const m = edMode(), H = topH(); if (m === 'game') { const g = gameF(); return {top: rectOf(g.top, 1080 / H, t), bot: rectOf(g.bot, 1080 / (1920 - H), t)}; }
+  return {top: m === 'hand' && ED.frame.top ? rectOf(ED.frame.top, 1080 / H, t) : faceRect(t)}; }
+/* перед ручной правкой превращаем то, что выбрала программа, в свои рамки */
+function own(){ const m = edMode(), t = $('#edSrc').currentTime; if (m === 'game') { if (ED.frame.mode !== 'game') ED.frame = {mode: 'game', ...clone(ED.look.game)}; else ED.frame = {mode: 'game', ...clone(gameF())}; }
+  else if (m === 'face') { const q = faceRect(t); ED.frame = {mode: 'hand', top: {w: q.w, keys: [[0, q.x + q.w / 2, q.y + q.h / 2]]}}; } }
+const keyAt = (p, t) => { let i = 0; while (i + 1 < p.keys.length && p.keys[i + 1][0] <= t + .02) i++; return p.keys[i]; };
+function moveF(which, dx, dy, s0){ const p = ED.frame[which], H = topH(), asp = 1080 / (which === 'top' ? H : 1920 - H), L = ED.look, w = Math.min(p.w, L.w, L.h * asp), h = w / asp, k = keyAt(p, $('#edSrc').currentTime);
+  k[1] = clamp(s0[0] + dx, w / 2, L.w - w / 2); k[2] = clamp(s0[1] + dy, h / 2, L.h - h / 2); placeF(); }
+function sizeF(which, w){ const p = ED.frame[which], H = topH(), asp = 1080 / (which === 'top' ? H : 1920 - H), L = ED.look; p.w = Math.round(clamp(w, 160, Math.min(L.w, L.h * asp))); placeF(); }
+function placeF(){ const v = $('#edSrc'), box = $('#edBox'), q = rects(v.currentTime), L = ED.look; if (!q || !box.clientWidth) { $$('#edBox .fr').forEach(e => e.style.display = 'none'); return; }
+  const k = Math.min(box.clientWidth / L.w, box.clientHeight / L.h), ox = (box.clientWidth - L.w * k) / 2, oy = (box.clientHeight - L.h * k) / 2; ED.k = k;
+  [['#frT', q.top], ['#frB', q.bot]].forEach(([s, a]) => { const e = $(s); e.style.display = a ? 'block' : 'none'; if (a) { e.style.left = ox + a.x * k + 'px'; e.style.top = oy + a.y * k + 'px'; e.style.width = a.w * k + 'px'; e.style.height = a.h * k + 'px'; } }); }
+function renderFrame(){ const m = edMode(), g = m === 'game'; $$('#edMode button').forEach(b => b.classList.toggle('on', b.dataset.v === m)); $('#edBgCard').style.display = g ? 'none' : ''; $('#frT b').textContent = g ? 'Вебка' : 'Кадр'; $('#frB b').textContent = 'Игра';
+  const f = $('#edTopH'), i = f.querySelector('input'); f.style.display = g && ED.look ? '' : 'none'; i.value = topH(); i.style.setProperty('--p', (i.value - 400) / 10 + '%'); f.querySelector('output').textContent = topH() + ' px';
+  const box = $('#edKeys'), t = $('#edSrc').currentTime; box.innerHTML = ''; if (ED.look) {
+    if (m === 'face') box.innerHTML = '<span class="mute" style="font-size:12px">Камера сама держит лицо. Потяни рамку, если хочешь поставить кадр по-своему</span>';
+    else { const p = ED.frame.mode === 'auto' ? null : ED.frame.top, cur = p && keyAt(p, t);
+      if (p) p.keys.forEach((k, n) => { const b = document.createElement('button'); b.className = 'kf' + (k === cur ? ' on' : ''); b.innerHTML = (n ? 'с ' + fmt1(Math.max(0, k[0] - ED.start)) : 'с начала') + (n ? '<u>✕</u>' : '');
+        b.onclick = e => { if (e.target.tagName === 'U') { ['top', 'bot'].forEach(w => { const q = ED.frame[w]; if (q) q.keys = q.keys.filter(z => z[0] !== k[0]); }); renderFrame(); return; } seekSrc(n ? k[0] + .01 : ED.start); setTimeout(renderFrame, 60); }; box.append(b); });
+      const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Другое положение с этого момента'; b.onclick = addKey; box.append(b);
+      const h = document.createElement('span'); h.className = 'mute'; h.style.fontSize = '12px'; h.textContent = 'поставь полосу на нужное место, нажми и подвинь рамку'; box.append(h); } }
+  $('#edF [data-e=top_height]')?.classList.toggle('hide', g); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); placeF(); }
+function addKey(){ own(); const t = Math.round($('#edSrc').currentTime * 100) / 100; if (t <= ED.start + .05) return toast('Сначала поставь полосу туда, где кадр должен поменяться', 'info');
+  ['top', 'bot'].forEach(w => { const p = ED.frame[w]; if (!p || p.keys.some(k => Math.abs(k[0] - t) < .2)) return; const k = keyAt(p, t); p.keys.push([t, k[1], k[2]]); p.keys.sort((a, b) => a[0] - b[0]); }); renderFrame(); pvShow(); }
+$$('#edMode button').forEach(b => b.onclick = () => { if (!ED.look) return; const v = b.dataset.v, m = edMode(); if (v === m) return; ED.kept = {...(ED.kept || {}), [m]: clone(ED.frame)};
+  if (v === 'face') ED.frame = {mode: 'face'}; else if (v === 'game') ED.frame = ED.kept.game || {mode: 'game', ...clone(ED.look.game)};
+  else if (ED.kept.hand) ED.frame = ED.kept.hand; else { ED.frame = {mode: 'face'}; own(); } renderFrame(); pvShow(); });
+$('#edTopH input').oninput = e => { own(); ED.frame.top_h = +e.target.value; renderFrame(); pvShow(); };
+function grab(el, start){ el.onpointerdown = e => { if (!ED.look || e.button) return; e.preventDefault(); e.stopPropagation(); const mv = start(e); if (!mv) return; el.setPointerCapture(e.pointerId); const X = e.clientX, Y = e.clientY;
+  el.onpointermove = ev => mv(ev.clientX - X, ev.clientY - Y); el.onpointerup = el.onpointercancel = () => { el.onpointermove = el.onpointerup = el.onpointercancel = null; renderFrame(); }; }; }
+[['#frT', 'top'], ['#frB', 'bot']].forEach(([s, w]) => {
+  grab($(s), () => { own(); pvShow(); const k = keyAt(ED.frame[w], $('#edSrc').currentTime), q = rects($('#edSrc').currentTime)[w], s0 = [q.x + q.w / 2, q.y + q.h / 2]; return (dx, dy) => moveF(w, dx / ED.k, dy / ED.k, s0); });
+  grab($(s + ' i'), () => { own(); pvShow(); const t = $('#edSrc').currentTime, q = rects(t)[w]; return dx => { sizeF(w, q.w + dx / ED.k); const p = ED.frame[w], nw = p.w, h = nw * q.h / q.w; moveF(w, 0, 0, [q.x + nw / 2, q.y + h / 2]); }; });
+  $(s).addEventListener('wheel', e => { e.preventDefault(); own(); pvShow(); sizeF(w, ED.frame[w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); });
+{ const c = $('#edPv'), part = e => { const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * 1920, H = topH(); return {y, H, k: 1080 / r.width, seam: Math.abs(y - H) < 34, w: y < H ? 'top' : 'bot'}; };
+  const hit = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1080, y = (e.clientY - r.top) / r.height * 1920, b = ED.bb; return b && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; };
+  grab(c, e => { const p = part(e); if (hit(e)) { const x0 = ED.cfg.link_x || 0, y0 = ED.cfg.link_y || 0; return (dx, dy) => { ED.cfg.link_x = clamp(Math.round((x0 + dx * p.k) / 5) * 5, -500, 500); ED.cfg.link_y = clamp(Math.round((y0 + dy * p.k) / 5) * 5, -900, 900); if (edTab === 'link') renderF(); }; }
+    if (p.seam) { const h0 = p.H; return (dx, dy) => { const h = Math.round((h0 + dy * p.k) / 10) * 10; if (edMode() === 'game') { own(); ED.frame.top_h = clamp(h, 400, 1400); renderFrame(); } else { ED.cfg.top_height = clamp(h, 700, 1200); renderF(); lookSoon(); renderFrame(); } }; }
+    if (p.w === 'bot' && edMode() !== 'game') return null; own(); const q = rects($('#edSrc').currentTime)[p.w], s0 = [q.x + q.w / 2, q.y + q.h / 2], z = q.w / 1080 * p.k; return (dx, dy) => moveF(p.w, -dx * z, -dy * z, s0); });
+  c.addEventListener('mousemove', e => { const p = part(e); c.style.cursor = hit(e) ? 'move' : p.seam ? 'ns-resize' : p.w === 'bot' && edMode() !== 'game' ? 'default' : 'grab'; });
+  c.addEventListener('wheel', e => { const p = part(e); if (!ED.look || (p.w === 'bot' && edMode() !== 'game')) return; e.preventDefault(); own(); sizeF(p.w, ED.frame[p.w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); }
+$$('#edView button').forEach(b => b.onclick = () => { if (b.dataset.v === 'clip') stopPreview(); edView(b.dataset.v); });
+$('#edSrc').addEventListener('seeked', () => { if (ED.d) renderFrame(); }); window.addEventListener('resize', () => { if (ED.d) placeF(); });
+/* поля настроек */
+const lookSoon = () => { clearTimeout(lookT); lookT = setTimeout(lookLoad, 350); };
+function setE(k, v){ ED.cfg[k] = v; if (['top_height', 'top_zoom', 'speaker_switch', 'speaker_speed'].includes(k)) lookSoon(); if (k === 'top_height') renderFrame(); pvShow(); }
+function fieldsTo(box, list, C, set){ box.innerHTML = '';
+  list.forEach(([ty, k, n, ...a]) => { const f = document.createElement('div'), v = C[k]; f.className = 'field'; f.dataset.e = k; const lb = h => `<div class="lb"><div>${n}${h ? ` <span>· ${h}</span>` : ''}</div>`;
+    if (ty === 'r') { const [lo, hi, st, u, h] = a; f.dataset.step = st; f.dataset.u = u; f.innerHTML = lb(h) + `<output></output></div><input type="range" min="${lo}" max="${hi}" step="${st}">`; const i = f.querySelector('input'); i.value = v ?? lo; paint(f, i); i.oninput = () => { paint(f, i); set(k, +i.value); }; }
+    else if (ty === 't') { f.innerHTML = `<label class="tog"><input type="checkbox"><i></i><span>${n}${a[0] ? `<small>${a[0]}</small>` : ''}</span></label>`; const i = f.querySelector('input'); i.checked = !!v; i.onchange = () => set(k, i.checked); }
+    else if (ty === 'x') { f.innerHTML = lb(a[0]) + '</div><input type="text" maxlength="60" placeholder="twitch: {ник}">'; const i = f.querySelector('input'); i.value = v ?? ''; i.oninput = () => set(k, i.value); }
+    else if (ty === 'i') { f.classList.add('wide'); f.innerHTML = lb('свою картинку можно вставить через Ctrl+V') + '</div><div class="ics"></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden>'; const b = f.querySelector('.ics'), inp = f.querySelector('input');
+      const add = (id, inner, title) => { const e = document.createElement('button'); e.innerHTML = inner; e.title = title; e.className = (v || '') === id ? 'on' : ''; e.onclick = async ev => { if (ev.target.tagName === 'U') { if (!await ask('Удалить значок?', 'Он уйдёт в Корзину. В уже готовых роликах останется.', 'Удалить')) return; IC = await api().delete_icon(id); if (C[k] === id) set(k, ''); fieldsTo(box, list, C, set); return; } b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, id); }; b.append(e); };
+      add('', '<svg class="i"><use href="#i-x"/></svg>', 'Без значка'); IC.forEach(x => typeof x === 'string' ? add(x, `<img src="icons/${x}.png" alt="">`, x) : add(x.id, `<img src="${x.img}" alt=""><u>✕</u>`, 'Свой значок'));
+      const p = document.createElement('button'); p.innerHTML = '<svg class="i"><use href="#i-plus"/></svg>'; p.title = 'Добавить свою картинку'; p.onclick = () => inp.click(); inp.onchange = () => { if (inp.files[0]) icAdd(inp.files[0]); }; b.append(p); }
+    else { const c = ty === 'c', o = c ? COLORS.map(x => [x, '']) : a[0]; f.innerHTML = lb(a[1]) + `</div><div class="${c ? 'sw' : 'seg'}"></div>`; const b = f.lastElementChild;
+      o.forEach(([q, t]) => { const e = document.createElement('button'); e.textContent = t; if (c) e.style.background = '#' + q; e.className = String(v).toUpperCase() === String(q).toUpperCase() ? 'on' : ''; e.onclick = () => { b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, q); }; b.append(e); }); }
+    box.append(f); }); }
+function renderF(){ $$('#edTab button').forEach(b => b.classList.toggle('on', b.dataset.v === edTab)); fieldsTo($('#edF'), EF[edTab], ED.cfg, setE);
+  const m = edMode(); $('#edF [data-e=top_height]')?.classList.toggle('hide', m === 'game'); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); }
+$$('#edTab button').forEach(b => b.onclick = () => { edTab = b.dataset.v; renderF(); });
+$('#edDef').onclick = async () => { ED.cfg = {...ED.cfg, ...await api().montage_defaults(ED.d.streamer)}; renderF(); lookSoon(); renderFrame(); pvShow(); toast('Поставил общие настройки', 'ok'); };
+$('#edSave').onclick = async () => { const g = ED.frame.mode === 'game', w = ED.d.streamer; if (!await ask('Делать так все новые ролики?', 'Настройки картинки, субтитров, чата и ссылки запомнятся.' + (g && w ? ` Рамки вебки и игры запомню для ${w}: на его стримах вебка обычно на одном месте.` : '') + ' Уже готовые ролики не изменятся.', 'Да, запомнить')) return;
+  const q = await api().editor_save(ED.d.clip, ED.cfg, ED.frame); toast(q ? 'Запомнил для ' + q : 'Запомнил для всех новых роликов', 'ok'); };
+/* рисуем ролик прямо из исходника */
+const PVB = {}; function pvBg(src){ if (!src) return null; if (!PVB[src]) { if (/\.webm$/.test(src)) { const v = document.createElement('video'); v.muted = v.loop = true; v.playsInline = true; v.src = src; PVB[src] = v; } else { const i = new Image(); i.src = src; PVB[src] = i; } }
+  const e = PVB[src]; if (e.play && e.paused) e.play().catch(() => {}); return (e.videoWidth || e.naturalWidth) ? e : null; }
+const pvG = document.createElement('canvas'); pvG.width = 270; pvG.height = 480;
+function outT(t){ let L = Math.min(t, ED.end) - ED.start; ED.cuts.forEach(([a, b]) => { const x = Math.max(a, ED.start), y = Math.min(b, ED.end, t); if (y > x) L -= y - x; }); return L; }
+function cover(c, e, x, y, w, h){ const ew = e.videoWidth || e.naturalWidth || e.width, eh = e.videoHeight || e.naturalHeight || e.height, k = Math.max(w / ew, h / eh), sw = w / k, sh = h / k; c.drawImage(e, (ew - sw) / 2, (eh - sh) / 2, sw, sh, x, y, w, h); }
+function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').getContext('2d'), v = $('#edSrc'), C = ED.cfg, t = v.currentTime; if (!ED.d || !$('#p-edit').classList.contains('on')) return; if (ED.playing) { placeF(); $('#tlPh').style.left = pct(t); }
+  const q = rects(t); c.setTransform(.5, 0, 0, .5, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, 1080, 1920); if (!q || !v.videoWidth) return; const H = topH(), B = 1920 - H, z = v.videoWidth / ED.look.w, put = (r, y, h) => c.drawImage(v, r.x * z, r.y * z, r.w * z, r.h * z, 0, y, 1080, h);
+  const cl = (C.clarity || 0) / 100; c.filter = cl ? `contrast(${1 + .1 * cl}) saturate(${1 + .38 * cl}) brightness(${1 + .04 * cl})` : 'none'; put(q.top, 0, H); c.filter = 'none';
+  if (q.bot) put(q.bot, H, B); else { const id = ED.bg, b = ED.d.bgs.find(x => x.id === id), src = id === 'keep' ? ED.d.bg_prev : id.startsWith('balls:') ? 'balls/' + id.slice(6) + '.webm' : b && b.thumb, e = pvBg(src);
+    c.save(); c.beginPath(); c.rect(0, H, 1080, B); c.clip(); if (e) cover(c, e, 0, H, 1080, B); else if (id === 'random') { c.fillStyle = '#17171a'; c.fillRect(0, H, 1080, B); c.fillStyle = '#9b9ba1'; c.font = '600 44px Manrope'; c.textAlign = 'center'; c.fillText('фон выберется случайно', 540, H + B / 2 + 120); }
+    else if (!src) { c.filter = 'blur(14px) brightness(.85)'; const s = Math.min(q.top.w / 1080, q.top.h / B), w = 1080 * s, h = B * s; c.drawImage(v, (q.top.x + (q.top.w - w) / 2) * z, (q.top.y + (q.top.h - h) / 2) * z, w * z, h * z, -20, H - 20, 1120, B + 40); c.filter = 'none'; } c.restore(); }
+  const gl = (C.glow || 0) / 100; if (gl) { const g = pvG.getContext('2d'), th = Math.floor(200 - 70 * gl), sl = 255 / (255 - th), ct = 1 + 2 * th / (255 - th); g.filter = `brightness(${sl / ct}) contrast(${ct})`; g.drawImage(c.canvas, 0, 0, 270, 480); g.filter = 'none';
+    c.save(); c.globalCompositeOperation = 'screen'; c.globalAlpha = .35 + .6 * gl; [6, 28].forEach(r => { c.filter = `blur(${r}px)`; c.drawImage(pvG, 0, 0, 1080, 1920); }); c.restore(); }
+  /* субтитры */
+  const pos = C.subtitle_position || 'middle', lb = lkBadge(C, ED.d.streamer, () => {}), bb = ED.bb = lb ? lkPlace(C, H, lb) : null, sy = subPos((pos === 'middle' ? H : pos === 'bottom' ? H + B / 2 : H / 2) + (C.subtitle_offset || 0), C.subtitle_size || 92, bb), n = C.subtitle_words || 1; let gr = [], cur = null; if (bb) c.drawImage(lb, bb.x, bb.y);
+  for (const w of ED.words) { if (w.e < ED.start || w.t > ED.end || inCut((w.t + w.e) / 2)) continue; const l = gr[gr.length - 1]; if (!l || l.length >= n || w.t - l[l.length - 1].e > .6 || /[.!?…]$/.test(l[l.length - 1].text.trim())) gr.push([w]); else l.push(w); }
+  cur = gr.find(g => t >= g[0].t - .03 && t < Math.max(g[g.length - 1].e, g[0].t + .25)) || (!ED.playing && gr.slice().sort((a, b) => Math.abs(a[0].t - t) - Math.abs(b[0].t - t))[0]);
+  const sz = C.subtitle_size || 92; if (cur) { const tx = cur.map(w => { let s = w.text.replace(/[.,!?…]+$/, ''); if (w.mute && C.mute_swears && s.length > 2) s = s[0] + '*'.repeat(s.length - 2) + s.slice(-1); return C.subtitle_uppercase ? s.toUpperCase() : s; }), now = cur.findIndex(w => t < w.e);
+    c.font = `900 ${sz * .8}px "Arial Black",Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineJoin = 'round'; const sp = sz * .28, ws = tx.map(s => c.measureText(s).width); let x = 540 - (ws.reduce((a, b) => a + b, 0) + sp * (tx.length - 1)) / 2;
+    tx.forEach((s, i) => { if (C.subtitle_outline) { c.lineWidth = C.subtitle_outline * 2; c.strokeStyle = '#000'; c.strokeText(s, x, sy); } c.fillStyle = '#' + (n > 1 && i === (now < 0 ? tx.length - 1 : now) ? C.subtitle_highlight : C.subtitle_color); c.fillText(s, x, sy); x += ws[i] + sp; }); }
+  /* чат: та же очередь строк, что в render.py (overlay_lines) */
+  if (ED.chatOn) { const cs = C.chat_size || 40, rows = C.chat_rows || 3, st = Math.floor(cs * 1.75), right = C.chat_pos[0] === 'r', gm = !!q.bot && C.chat_pos[1] !== 't', up = gm || C.chat_pos[1] === 't', half = sz * .6 + 16, tot = keptLen(), slot = Array(rows).fill(0), o = outT(t); let y0 = gm ? H + 40 : up ? (ED.d.part ? 130 : 50) : H - 60, last = -9, k = 0;
+    if (!up && sy - half < y0 && y0 < sy + half + 200) y0 = sy - half; if (up && y0 - 20 < sy + half && sy - half < y0 + rows * st) y0 = sy + half + 10; if (bb && up && y0 < bb.y + bb.h + 10 && y0 + rows * st > bb.y) y0 = Math.max(y0, bb.y + bb.h + 14); if (bb && !up && y0 > bb.y - 14 && y0 - rows * st < bb.y + bb.h) y0 = bb.y - 14; c.font = `700 ${cs * .82}px Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left';
+    for (const m of ED.d.chat || []) { if (ED.chatOff.has(m.i) || m.t < ED.start || m.t > ED.end || inCut(m.t)) continue; const a = outT(m.t); if (a - last < .45 || k >= C.chat_max || a > tot - .8) continue; const r = slot.findIndex(z => z <= a); if (r < 0) continue; last = a; k++; slot[r] = a + C.chat_seconds; if (o < a || o > slot[r]) continue;
+      const nk = m.nick + ':', nw = c.measureText(nk).width + cs * .3, w = Math.min(1000, nw + c.measureText(m.msg).width), h = cs * 1.4, x = right ? 1040 - w - 28 : 40, y = up ? y0 + r * st : y0 - r * st - h; c.fillStyle = `rgba(0,0,0,${(C.chat_bg ?? 55) / 100})`; c.beginPath(); c.roundRect(x, y, w + 28, h, 14); c.fill();
+      c.fillStyle = ['#8c8cff', '#ffd966', '#8cffa8', '#8cb4ff', '#ff8cf0'][[...m.nick].reduce((s, z) => s + z.charCodeAt(0), 0) % 5]; c.fillText(nk, x + 14, y + h / 2); c.fillStyle = '#fff'; c.fillText(m.msg, x + 14 + nw, y + h / 2, w - nw + 2); } } }
 
 /* ===================== Telegram и Twitch в настройках ===================== */
 function tgStatus(st){ const el = $('#tgStatus'); el.className = st.connected ? 'status-ok' : 'status-bad';

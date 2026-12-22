@@ -1,5 +1,6 @@
 """Монтаж вертикального ролика: стример сверху, залипалка снизу, субтитры по одному слову на стыке."""
 import glob
+import json
 import os
 import random
 import re
@@ -9,11 +10,19 @@ import threading
 import cv2
 import numpy as np
 
+import emotes
 import faces
+import link
+import scene
 import swears
-from util import BACKGROUNDS, FONTS, NO_WINDOW, WORK, ffmpeg_bin, log, probe_duration, probe_size, run, video_encoder_args
+from util import BACKGROUNDS, FONTS, STREAMER_BG, NO_WINDOW, WORK, ffmpeg_bin, ffprobe_bin, log, probe_duration, probe_size, run, video_encoder_args
 
 OUT_W, OUT_H = 1080, 1920
+# настройки, от которых зависит вид ролика: у каждого ролика своя копия (project.json → cfg), в редакторе их можно менять
+MONTAGE = ["top_height", "top_zoom", "target_mb", "clarity", "zoom_moments", "smooth", "glow", "game_layout", "speaker_switch", "speaker_speed",
+           "subtitle_size", "subtitle_words", "subtitle_position", "subtitle_offset", "subtitle_outline", "subtitle_color", "subtitle_highlight",
+           "subtitle_uppercase", "chat_overlay", "chat_pos", "chat_size", "chat_rows", "chat_seconds", "chat_bg", "chat_max", "mute_swears", "max_pause",
+           "link_on", "link_text", "link_icon", "link_style", "link_color", "link_pos", "link_size", "link_x", "link_y"]
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 
 
@@ -104,6 +113,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         txt = txt.replace("{", "(").replace("}", ")").replace("\\", "")
         if txt:
             ws.append({**w, "txt": txt, "j": len(ws)})
+    # Whisper иногда ставит несколько слов в одну и ту же долю секунды — разводим, чтобы они не рисовались друг на друге
+    for a, b in zip(ws, ws[1:]):
+        if b["start"] < a["start"] + .12:
+            b["start"] = a["start"] + .12
+            b["end"] = max(b["end"], b["start"] + .05)
     hl_tag = "\\c" + _ass_col(hl) + "&"
     base_tag = "\\c" + _ass_col(col) + "&"
     for g in _chunks(ws, n):
@@ -120,13 +134,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     e = min(e, ws[j + 1]["start"] - clip_start)
             else:
                 e = nxt
-            e = max(e, s + 0.12)
+            e = max(e, s + 0.1)
             if len(g) == 1:
                 body = w["txt"]
             else:
                 body = " ".join((("{" + hl_tag + "}") + x["txt"] + ("{" + base_tag + "}")) if k == i else x["txt"]
                                 for k, x in enumerate(g))
-            pop = r"\fscx118\fscy118\t(0,90,\fscx{0}\fscy{0})".format(sc) if i == 0 else rf"\fscx{sc}\fscy{sc}"
+            big = max(sc, min(int(sc * 1.18), int(105000 / est) if est > 0 else 118))  # скачок при появлении не вылезает за экран
+            pop = r"\fscx{1}\fscy{1}\t(0,90,\fscx{0}\fscy{0})".format(sc, big) if i == 0 else rf"\fscx{sc}\fscy{sc}"
             lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},W,,0,0,0,,{{{pop}\\pos(540,{y})}}{body}")
     lines += list(extra or [])
     with open(path, "w", encoding="utf-8") as f:
@@ -135,12 +150,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 # ---------- нижняя половина ----------
 
-def folder_backgrounds():
+def folder_backgrounds(only=None):
+    """Свои видео для низа. only — папка стримера (у него свои фоны); без неё — общие, без папок стримеров."""
     files = []
     for ext in VIDEO_EXT:
-        files += glob.glob(os.path.join(BACKGROUNDS, "**", "*" + ext), recursive=True)
-        files += glob.glob(os.path.join(BACKGROUNDS, "**", "*" + ext.upper()), recursive=True)
-    return sorted(set(files))
+        files += glob.glob(os.path.join(glob.escape(only or BACKGROUNDS), "**", "*" + ext), recursive=True)
+        files += glob.glob(os.path.join(glob.escape(only or BACKGROUNDS), "**", "*" + ext.upper()), recursive=True)
+    own = os.path.abspath(STREAMER_BG) + os.sep
+    return sorted({f for f in files if only or not os.path.abspath(f).startswith(own)})
 
 
 def cleanup_animations():
@@ -159,7 +176,7 @@ def balls_enabled(cfg):
 def pick_background(work, idx, dur, cfg, H, only=None):
     """Видео для низа и смещение начала: наугад из своих видео и отмеченных сцен с шариками.
     Ничего нет — None (низом будет размытый стример). only — конкретная сцена (выбор в редакторе)."""
-    files = folder_backgrounds()
+    files = folder_backgrounds(cfg.get("_bg_dir"))
     f = "balls:" + only if only else random.choice((files + ["balls:" + k for k in balls_enabled(cfg)]) or [None])
     if f and f.startswith("balls:"):
         import balls
@@ -249,11 +266,135 @@ def _keys_for(keys, x, y):
     return [first] + inner + [last]
 
 
+GLIDE = .35  # за сколько секунд кадр переезжает в новое положение, поставленное вручную
+
+
+def _cached(proj_dir, name, make):
+    """Результат make() с запасом в файле проекта: лица и вебку ищем один раз на ролик."""
+    path = os.path.join(proj_dir, name)
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    v = make()
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(v, f)
+    os.replace(path + ".tmp", path)
+    return v
+
+
+def _box(p, aspect, sw, sh):
+    """Рамка, поставленная вручную: {"w": ширина, "keys": [[t, центр x, центр y]]} → (ширина, высота, ключи левого верхнего угла)."""
+    w = min(max(64.0, float(p["w"])), sw, sh * aspect)
+    w, h = max(2, int(w) // 2 * 2), max(2, min(sh, int(round(w / aspect / 2)) * 2))
+    pos = lambda k: (float(min(max(0, k[1] - w / 2), sw - w)), float(min(max(0, k[2] - h / 2), sh - h)))
+    ks = sorted(([float(v) for v in k] for k in p["keys"]), key=lambda k: k[0])
+    out = [(ks[0][0], *pos(ks[0]))]
+    for a, b in zip(ks, ks[1:]):  # стоит на месте, а к следующему положению подъезжает плавно
+        t0 = max(a[0] + .01, b[0] - GLIDE)
+        out += [(t0, *pos(a)), (max(t0 + .01, b[0]), *pos(b))]
+    return w, h, out
+
+
+def game_default(found, sw, sh):
+    """Раскладка «вебка сверху, игра снизу» по найденной вебке (или просто с угла, если не нашли)."""
+    if found:
+        x, y, w, h = found["cam"]
+        d = max(2, round(w * .008))  # рамку вокруг вебки не показываем
+        x, y, w, h = x + d, y + d, w - 2 * d, h - 2 * d
+        fx, fy = found["face"][:2]
+    else:  # вебки нет: сверху весь экран целиком, снизу он же крупно
+        x, y, w, h = 0.0, 0.0, float(sw), float(sh)
+        fx, fy = sw / 2, sh / 2
+    top_h = int(min(800, max(640, OUT_W / (w / h)))) // 2 * 2
+    a = OUT_W / top_h
+    cw = min(w, h * a)
+    ch = cw / a
+    cx = min(max(fx, x + cw / 2), x + w - cw / 2)
+    cy = min(max(fy + ch * .06, y + ch / 2), y + h - ch / 2)
+    # игра: по центру главного экрана; если вебка немного залезает — отодвигаемся от неё, но прицел держим в кадре
+    gx, gy, gw, gh = found["game"] if found else (0, 0, sw, sh)
+    b = OUT_W / (OUT_H - top_h)
+    bw = min(gw, gh * b)
+    bh = bw / b
+    mx, my = gx + gw / 2, gy + gh / 2
+    if found:
+        l, r2, far = mx - bw / 2, mx + bw / 2, sw * .14
+        if x + w / 2 < mx and 0 < x + w - l <= far:
+            mx += min(x + w - l, max(0, gx + gw - r2))
+        elif x + w / 2 > mx and 0 < r2 - x <= far:
+            mx -= min(r2 - x, max(0, l - gx))
+    rd = lambda v: round(float(v), 1)
+    return {"top_h": top_h, "top": {"w": rd(cw), "keys": [[0, rd(cx), rd(cy)]]}, "bot": {"w": rd(bw), "keys": [[0, rd(mx), rd(my)]]}}
+
+
+def game_start(cfg, found, sw, sh):
+    """С чего начать раскладку «вебка и игра»: рамки, запомненные для этого стримера, иначе — найденная вебка."""
+    g = cfg.get("game_frame")
+    if not g:
+        return game_default(found, sw, sh)
+    kx, ky = sw / g["sw"], sh / g["sh"]
+    part = lambda p: {"w": p["w"] * kx, "keys": [[0, p["keys"][0][1] * kx, p["keys"][0][2] * ky]]}
+    return {"top_h": g["top_h"], "top": part(g["top"]), "bot": part(g["bot"])}
+
+
+def plan(proj, cfg, scan, found):
+    """Что и откуда показываем: {"mode": face | hand | game, "top_h", "top": (ширина, высота, ключи), "bot": … или None}."""
+    fr = proj.get("frame") or {}
+    sw, sh = scan["w"], scan["h"]
+    mode = fr.get("mode") or "auto"
+    if mode == "auto":
+        how = cfg.get("game_layout", "auto")  # on — стример всегда играет
+        mode = "game" if how == "on" or how != "off" and found and not found.get("weak") else "face"
+    if mode == "game":
+        g = {**game_start(cfg, found, sw, sh), **{k: fr[k] for k in ("top_h", "top", "bot") if fr.get("mode") == "game" and fr.get(k)}}
+        top_h = min(1400, max(400, int(g["top_h"]))) // 2 * 2
+        return {"mode": mode, "top_h": top_h, "top": _box(g["top"], OUT_W / top_h, sw, sh), "bot": _box(g["bot"], OUT_W / (OUT_H - top_h), sw, sh)}
+    top_h = int(cfg.get("top_height", 960)) // 2 * 2
+    aspect = OUT_W / top_h
+    if mode == "hand" and fr.get("top"):
+        return {"mode": mode, "top_h": top_h, "top": _box(fr["top"], aspect, sw, sh), "bot": None}
+    crop_h = sh / max(1.0, float(cfg.get("top_zoom", 1.0)))
+    crop_w = crop_h * aspect
+    if crop_w > sw:
+        crop_w, crop_h = sw, sw / aspect
+    crop_w, crop_h = int(crop_w) // 2 * 2, int(crop_h) // 2 * 2
+    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"],
+                           speed=int(cfg.get("speaker_speed", 5)), switch=bool(cfg.get("speaker_switch", True)))
+    return {"mode": "face", "top_h": top_h, "top": (crop_w, crop_h, keys), "bot": None}
+
+
+def clip_cfg(proj, cfg):
+    """Настройки монтажа этого ролика поверх общих."""
+    return {**cfg, **{k: v for k, v in (proj.get("cfg") or {}).items() if k in MONTAGE}}
+
+
+def look(proj_dir, src, cfg):
+    """Лица и вебка в исходнике ролика."""
+    scan = _cached(proj_dir, "faces.json", lambda: faces.scan(src))
+    try:
+        found = _cached(proj_dir, "scene.json", lambda: scene.find(src, cfg))
+    except Exception as e:
+        log(f"Вебку искать не получилось: {str(e)[:150]}")
+        found = None
+    return scan, found
+
+
+def _src_fps(path):
+    try:
+        a, b = run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", path]).strip().strip(",").split("/")
+        return float(a) / float(b)
+    except Exception:
+        return 30.0
+
+
 def mute_ranges(words_out):
     rng = []
     for w in words_out:
         if w.get("mute"):
-            rng.append((max(0.0, w["start"] - 0.06), w["end"] + 0.06))
+            rng.append((max(0.0, w["start"] - 0.06), min(w["end"], w["start"] + 1.5) + 0.06))
     return rng
 
 
@@ -317,11 +458,11 @@ def zoom_moments(src, segs, proj, scan, keys, crop_w, crop_h):
     return sorted(out)
 
 
-def _zoom_chain(moments, power=.25):
+def _zoom_chain(moments, power=.25, fps=30):
     """Приближение без дрожания (perspective двигает картинку дробными пикселями): резко внутрь, подержать, вернуться."""
     if not moments:
         return ""
-    env = [f"{power}*clip((on/30-{a:.3f})/0.13,0,1)*clip(({b:.3f}-on/30)/0.35,0,1)" for a, b, _, _ in moments]
+    env = [f"{power}*clip((on/{fps}-{a:.3f})/0.13,0,1)*clip(({b:.3f}-on/{fps})/0.35,0,1)" for a, b, _, _ in moments]
     x0 = "+".join(f"{e}*{m[2]:.3f}" for e, m in zip(env, moments))
     x1 = "+".join(f"{e}*{1 - m[2]:.3f}" for e, m in zip(env, moments))
     y0 = "+".join(f"{e}*{m[3]:.3f}" for e, m in zip(env, moments))
@@ -353,14 +494,19 @@ def _ass_esc(t):
     return str(t).replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def subtitle_y(cfg, top_h):
+def subtitle_y(cfg, top_h, badge=None):
+    """Центр субтитров. badge — (верх, низ) плашки со ссылкой: если они на одном месте, субтитры встают под неё."""
     pos = cfg.get("subtitle_position", "middle")
     bot_h = OUT_H - top_h
     y = top_h if pos == "middle" else (top_h + bot_h // 2 if pos == "bottom" else top_h // 2)
-    return max(80, min(OUT_H - 80, y + int(cfg.get("subtitle_offset", 0))))
+    y = max(80, min(OUT_H - 80, y + int(cfg.get("subtitle_offset", 0))))
+    half = int(int(cfg.get("subtitle_size", 92)) * .55) + 6
+    if badge and badge[0] - half < y < badge[1] + half:
+        y = badge[1] + half if badge[1] + half < OUT_H - 80 else badge[0] - half
+    return y
 
 
-def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None):
+def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None, game=False, badge=None, proj_dir=""):
     """Чат на экране, метка «Часть N», «продолжение в профиле» и вспышка после хука."""
     out = []
     if hook_len > 0:  # короткая белая вспышка: «а теперь с начала»
@@ -385,16 +531,25 @@ def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None):
         x = OUT_W - 40 if right else 40
         an = (9 if right else 7) if top else (3 if right else 1)
         y0 = (130 if proj.get("part") else 50) if top else top_h - 60
-        sy, half = subtitle_y(cfg, top_h), int(cfg.get("subtitle_size", 92)) * 0.6 + 16
+        if game and not top:  # вебка маленькая — чат не закрывает лицо, а идёт вниз по игре
+            top, y0 = True, top_h + 40
+            an = 9 if right else 7
+        sy, half = subtitle_y(cfg, top_h, badge), int(cfg.get("subtitle_size", 92)) * 0.6 + 16
         if not top and sy - half < y0 < sy + half + 200:
             y0 = int(sy - half)  # чат не налезает на субтитры
         if top and y0 - 20 < sy + half and sy - half < y0 + rows * step:
             y0 = int(sy + half + 10)
+        if badge:  # и на плашку со ссылкой тоже не налезает
+            if top and y0 < badge[1] + 10 and y0 + rows * step > badge[0]:
+                y0 = max(y0, badge[1] + 14)
+            elif not top and y0 > badge[0] - 14 and y0 - rows * step < badge[1]:
+                y0 = badge[0] - 14
         shown, slot_end = 0, [0.0] * rows
+        known = {k: os.path.join(proj_dir, v) for k, v in (proj.get("emotes") or {}).items()} if proj_dir else {}
         colors = ["&H00FF8C8C&", "&H0066D9FF&", "&H00A8FF8C&", "&H00FFB48C&", "&H00F08CFF&"]
         last_t = -9
         for idx, (t, nick, msg) in enumerate(proj["chat"]):
-            if idx in hidden:
+            if idx in hidden or not emotes.visible(msg, known):
                 continue
             o = to_output(segs, t - off)
             if o is None:
@@ -443,7 +598,6 @@ def _chat_pictures(proj_dir, proj, pics, cfg):
     """Сообщения чата -> PNG-плашки (со смайликами) и цепочка overlay для ffmpeg."""
     if not pics:
         return [], ""
-    import emotes
     emap = {k: os.path.join(proj_dir, v) for k, v in (proj.get("emotes") or {}).items()}
     size = int(cfg.get("chat_size", 40))
     bg_a = int(cfg.get("chat_bg", 55))
@@ -476,9 +630,9 @@ def _chat_pictures(proj_dir, proj, pics, cfg):
 
 def render_project(proj_dir, cfg, out_path, quality="final"):
     """Собирает ролик из проекта (исходник с запасом + границы + вырезы + слова + фон)."""
-    import json
     with open(os.path.join(proj_dir, "project.json"), encoding="utf-8") as f:
         proj = json.load(f)
+    cfg = clip_cfg(proj, cfg)
     src = os.path.join(proj_dir, proj.get("source", "source.mp4"))
     segs = segments(proj)
     # границы кусков — ровно по кадрам (1/30 сек), чтобы звук и картинка резались одинаково и не разъезжались
@@ -492,46 +646,27 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     hook_len = (hook_seg[1] - hook_seg[0]) if hook_seg else 0.0
     total = sum(y - x for x, y in segs) + hook_len
 
-    top_h = int(cfg.get("top_height", 960))
-    top_h -= top_h % 2
+    scan, found = look(proj_dir, src, cfg)
+    p = plan(proj, cfg, scan, found)
+    game = p["mode"] == "game"
+    top_h = p["top_h"]
     bot_h = OUT_H - top_h
-    sw, sh = probe_size(src)
-    aspect = OUT_W / top_h
-    zoom = max(1.0, float(cfg.get("top_zoom", 1.0)))
-    crop_h = sh / zoom
-    crop_w = crop_h * aspect
-    if crop_w > sw:
-        crop_w = sw
-        crop_h = sw / aspect
-    crop_w, crop_h = int(crop_w) // 2 * 2, int(crop_h) // 2 * 2
-
-    scan_path = os.path.join(proj_dir, "faces.json")
-    scan = None
-    if os.path.exists(scan_path):
-        try:
-            with open(scan_path, encoding="utf-8") as f:
-                scan = json.load(f)
-        except Exception:
-            scan = None
-    if scan is None:
-        scan = faces.scan(src)
-        tmp = scan_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(scan, f)
-        os.replace(tmp, scan_path)
-    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"],
-                           speed=int(cfg.get("speaker_speed", 5)), switch=bool(cfg.get("speaker_switch", True)))
+    crop_w, crop_h, keys = p["top"]
 
     # фон снизу: тот же, что был (с новой длиной), или подобрать
     bg = proj.get("bg") or {}
-    if not bg.get("path") or not os.path.exists(bg["path"]) or "anim_cache" in str(bg.get("path")):
+    if game:  # снизу игра — фон не нужен
+        bg = {"note": "вебка и игра"}
+    elif not bg.get("path") or not os.path.exists(bg["path"]) or "anim_cache" in str(bg.get("path")):
         path, off, note = pick_background(proj_dir, 0, total, cfg, bot_h, bg.get("balls"))
         bg = {"path": path, "offset": off, "note": note}
     elif bg.get("path"):
         d = probe_duration(bg["path"])
         if bg.get("offset", 0) + total > d - 0.5:
             bg["offset"] = max(0.0, random.uniform(0, max(0.0, d - total - 1)))
-    proj["bg"] = bg
+    if not game:
+        proj["bg"] = bg
+    proj["layout"] = p["mode"]
     proj["duration"] = round(total, 2)
     with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
         json.dump(proj, f, ensure_ascii=False, indent=1)
@@ -541,19 +676,31 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         hw = output_words({**proj, "start": hook[0], "end": hook[1], "cuts": []}, [hook_seg])
         words_out = hw + words_out
     chat_pics = [] if _pil_ok() else None
-    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics)
-    pic_inputs, pic_chain = _chat_pictures(proj_dir, proj, chat_pics or [], cfg)
+    plate = badge = None
+    try:
+        plate = link.image(cfg, proj.get("streamer") or "") if chat_pics is not None else None
+    except Exception as e:
+        log(f"Плашка со ссылкой пропущена: {str(e)[:120]}")
+    if plate:
+        px, py = link.place(cfg, top_h, plate.width, plate.height)
+        badge = (py, py + plate.height)
+        plate.save(os.path.join(proj_dir, "link.png"))
+    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics, game, badge, proj_dir)
+    pic_inputs, pic_chain = _chat_pictures(proj_dir, {**proj, "bg": bg}, chat_pics or [], cfg)
     ass = os.path.join(proj_dir, "subs.ass")
-    y = subtitle_y(cfg, top_h)
+    y = subtitle_y(cfg, top_h, badge)
     write_ass(ass, words_out, 0.0, total, cfg, y, extra)
 
     # куски идут по порядку — выбираем их одним проходом (select), а не отдельными trim + concat:
     # так ffmpeg не держит в памяти тысячи кадров «на потом» (раньше доходило до 3–5 ГБ)
     all_segs = segs
-    kk_all, o = [], 0.0
-    for x, y2 in all_segs:
-        kk_all += [(o + t, a, b) for t, a, b in _keys_for(keys, x, y2)]
-        o += y2 - x
+    def on_clip(ks):
+        out, o = [], 0.0
+        for x, y2 in all_segs:
+            out += [(o + t, a, b) for t, a, b in _keys_for(ks, x, y2)]
+            o += y2 - x
+        return out
+    kk_all = on_clip(keys)
     zooms = []
     if cfg.get("zoom_moments"):
         try:
@@ -564,10 +711,16 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     skip = max(0, int(all_segs[0][0]) - 1)
     span = all_segs[-1][1] - skip + 1
     sel = "+".join(f"gte(t,{x - skip - 0.001:.4f})*lt(t,{y2 - skip - 0.001:.4f})" for x, y2 in all_segs)
+    smooth = cfg.get("smooth", "off") == "strong" and quality == "final"
+    fps_out = 60 if smooth else 30
+    fps_in = 60 if smooth and game and _src_fps(src) > 45 else 30  # у игры обычно свои 60 кадров — дорисовывать не нужно
+    if fps_in == 60:
+        smooth = False
+    crop = lambda w, h, ks: f"crop={w}:{h}:'{_piecewise(ks, 1)}':'{_piecewise(ks, 2)}'"
     parts = [
-        f"[0:v]fps=30,select='{sel}',setpts=N/30/TB,"
-        f"crop={crop_w}:{crop_h}:'{_piecewise(kk_all, 1)}':'{_piecewise(kk_all, 2)}',"
-        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms)}{_clarity_chain(cfg.get('clarity'))}[top0];"
+        f"[0:v]fps={fps_in},select='{sel}',setpts=N/{fps_in}/TB{',split[ga][gb];[ga]' if game else ','}"
+        f"{crop(crop_w, crop_h, kk_all)},"
+        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms, fps=fps_in)}{_clarity_chain(cfg.get('clarity'))}[top0];"
         f"[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
     labels = []
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
@@ -576,8 +729,6 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in mutes)
         vol = f"asetnsamples=n=256:p=0,volume=enable='{cond}':volume=0,"  # мелкие кадры звука — тишина ровно по слову
     fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
-    smooth = cfg.get("smooth", "off") == "strong" and quality == "final"
-    fps_out = 60 if smooth else 30
     glow = max(0, min(100, int(cfg.get("glow", 0) or 0)))
     # плавность как Pixel Motion + motion blur в AE: дорисовываем кадры до 120 и смешиваем по 4 в 60 (только стример)
     # движение считаем в половинном размере: на глаз почти то же, а в разы быстрее
@@ -589,16 +740,23 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     is_balls = bool(bg.get("path")) and os.path.basename(os.path.dirname(str(bg["path"]))) == "balls"
     if bot_h < 960 and is_balls:  # низ узкий — уменьшаем круг целиком, а не обрезаем
         ball_fit = f"crop={OUT_W}:960,scale=-2:{bot_h},pad={OUT_W}:{bot_h}:(ow-iw)/2:0:0x0b0b0d,"
+    if game:
+        gw, gh, gk = p["bot"]
+        low = (f"[top0]{top_fx}[top];[gb]{crop(gw, gh, on_clip(gk))},scale={OUT_W}:{bot_h}:flags=lanczos,setsar=1,fps={fps_out}[bot];")
+    link_fx = ""
+    if plate:  # плашка под субтитрами и чатом; её картинка — последний вход
+        n_in = (2 if bg.get("path") else 1) + pic_inputs.count("-i")
+        link_fx = f"null[lk0];[lk0][{n_in}:v]overlay={px}:{py},"
+        pic_inputs = [*pic_inputs, "-i", os.path.join(os.path.abspath(proj_dir), "link.png")]
     graph = (
         "".join(parts) +
-        "" +
-        (f"[top0]{top_fx}[top];[1:v]{ball_fit}scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+        (low if game else f"[top0]{top_fx}[top];[1:v]{ball_fit}scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
          f"setsar=1,fps={fps_out}[bot];" if bg.get("path") else
          # фонов нет — снизу тот же стример, увеличенный и размытый
          f"[top0]split[top1][tb];[top1]{top_fx}[top];"
          f"[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
          f"boxblur=20:2,eq=brightness=-0.08,setsar=1,fps={fps_out}[bot];") +
-        f"[top][bot]vstack=2,{glow_fx}subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
+        f"[top][bot]vstack=2,{glow_fx}{link_fx}subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
         f"{'[v0];' + pic_chain.format(first='v0') if pic_chain else ''}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     )
@@ -611,7 +769,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", str(skip), "-t", f"{span:.3f}", "-i", os.path.abspath(src), *bg_in,
            *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-           *video_encoder_args(quality, video_bitrate(cfg, fps_out, is_balls)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
+           *video_encoder_args(quality, video_bitrate(cfg, fps_out, is_balls or game)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
         try:

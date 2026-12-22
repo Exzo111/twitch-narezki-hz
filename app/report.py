@@ -14,12 +14,13 @@ LOG_TAIL = 150_000
 def clean(text, cfg):
     """Убирает из лога всё личное: ключи, коды, имя пользователя Windows и хвосты ссылок (в них бывают пропуска)."""
     secrets = [v for k, v in cfg.items() if isinstance(v, str) and len(v) > 5 and re.search("token|secret|code|key|client_id", k)]
+    secrets += [str(v) for v in (cfg.get("ai_keys") or {}).values() if len(str(v)) > 5]
     for v in secrets:
         if v:
             text = text.replace(v, "<скрыто>")
     text = notify.hide_token(text)
     text = re.sub(r"SC-[A-Z0-9]{4}-[A-Z0-9]{4}", "SC-<код>", text)
-    text = re.sub(r"sk-ant-[\w-]+", "<ключ>", text)
+    text = re.sub(r"\b(?:sk|xai|gsk|AIza|AQ)[-_.]?[\w-]{16,}", "<ключ>", text)
     text = re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]+", r"\1?…", text)
     return re.sub(r"(?i)([\\/]+(?:users|home)[\\/]+)[^\\/\r\n]+", r"\1<имя>", text)
 

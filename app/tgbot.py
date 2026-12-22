@@ -16,7 +16,7 @@ from util import OUTPUT, WORK, load_config, log
 
 OFFSET_FILE = os.path.join(WORK, "tg_offset.json")
 HELP = ("✂️ StreamClipper на связи. Команды:\n"
-        "/cut — нарезать последний стрим (можно добавить ссылку)\n"
+        "/cut — нарезать последний стрим (можно добавить ник или ссылку; если уже режу, встанет в очередь)\n"
         "/status — что сейчас происходит\n"
         "/stop — остановить нарезку\n"
         "/last — прислать ролики последнего стрима\n"
@@ -148,19 +148,25 @@ def handle(api, what, arg, cfg):
         api.cancel()
         return "⏹ Останавливаю нарезку. Уже готовые ролики останутся."
     if what == "cut":
-        if api.busy():
-            return "Уже режу стрим. " + api.status_text()
-        ok = api.start(arg.strip() or None)
-        return ("▶️ Начинаю нарезку " + ("стрима по ссылке" if arg.strip() else "последнего стрима") +
+        a = arg.strip()
+        who = a.lower().lstrip("@") if a and "/" not in a else ""
+        if who and who not in api._channels():
+            return f"Стримера {who} нет в программе. Есть: " + (", ".join(api._channels()) or "никого")
+        ok = api.start(None if who else a or None, who or None)
+        if ok == "queued":
+            return "➕ Поставил в очередь, начну сразу после текущего. " + api.status_text()
+        if not ok and api.busy():
+            return "Этот стрим уже режется или стоит в очереди. " + api.status_text()
+        return ("▶️ Начинаю нарезку " + ("стрима по ссылке" if a and not who else f"последнего стрима {who}" if who else "последнего стрима") +
                 ". Пришлю ролики, когда будут готовы.") if ok else "Не получилось запустить нарезку."
     if what == "last":
-        dirs = [d for _, d in api._stream_dirs()]
+        dirs = api._stream_dirs()
         if not dirs:
             return "Готовых роликов пока нет."
-        files = sorted(glob.glob(os.path.join(dirs[0], "*.mp4")),
+        files = sorted(glob.glob(os.path.join(dirs[0][1], "*.mp4")),
                        key=lambda p: int(os.path.splitext(os.path.basename(p))[0])
                        if os.path.splitext(os.path.basename(p))[0].isdigit() else 999)
-        n = notify.telegram_batch(dict(cfg, telegram_enabled=True), files)
+        n = notify.telegram_batch(dict(cfg, telegram_enabled=True), files, who=dirs[0][0] or "", head=True)
         return None if n else "Не получилось отправить ролики."
     if what == "channels":
         st = api.channel_status()

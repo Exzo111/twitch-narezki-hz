@@ -261,6 +261,30 @@ def _run_limited(m, audio, cfg, p, vad, plain=False):
     return box["words"]
 
 
+def glue(words):
+    """«какая», «-то» → «какая-то», «25», «%» → «25%»: Whisper отдаёт их отдельными словами, на экране это выглядит как ошибка."""
+    out = []
+    for s, e, t in words:
+        if out and s - out[-1][1] < .4 and (re.match(r"-[^\W\d_]", t) and re.search(r"\w$", out[-1][2]) or t.strip(".,!?") == "%"):
+            out[-1] = (out[-1][0], max(e, out[-1][1]), out[-1][2] + t)
+        elif t.strip("-–—.,!?… "):
+            out.append((s, e, t))
+        elif out and t.strip() and not re.search(r"[.!?…,]$", out[-1][2]) and t.strip()[0] in ".,!?…":
+            out[-1] = (out[-1][0], out[-1][1], out[-1][2] + t.strip())
+    return out
+
+
+def merge(words):
+    """Соседние расшифрованные куски немного перекрываются — слово на стыке не должно повториться."""
+    key = lambda w: re.sub(r"\W+", "", w["text"].lower())
+    out = []
+    for w in sorted(words, key=lambda q: q["start"]):
+        if any(key(p) == key(w) and abs(p["start"] - w["start"]) < .25 for p in out[-3:]):
+            continue
+        out.append(w)
+    return out
+
+
 def transcribe(wav_path, start, end, cfg):
     """Слова в отрезке [start, end] со временем относительно начала стрима."""
     pad = 1.0  # чуть шире, чтобы не обрезать слова на краях
@@ -295,7 +319,7 @@ def transcribe(wav_path, start, end, cfg):
             words = _run(m, audio, cfg, p, vad=True)
         else:
             raise
-    words = fix_with_dictionary(words, cfg)
+    words = glue(fix_with_dictionary(words, cfg))
     out = []
     for s, e, txt in words:
         s, e = a0 + s, a0 + e

@@ -224,6 +224,23 @@ class TwitchSource:
     def name(self):
         return f"{self.cfg['channel']}_{self.date or 'stream'}_{self.vod_id}"
 
+    def freshen(self, wav_path, chat_path):
+        """Прошлый раз эту запись начали резать, пока стрим ещё шёл, — тот звук и чат неполные, скачаем заново."""
+        import wave
+        try:
+            with wave.open(wav_path, "rb") as w:
+                if not self.duration or w.getnframes() / w.getframerate() > self.duration - 60:
+                    return
+        except FileNotFoundError:
+            return
+        except (OSError, EOFError, wave.Error):
+            pass
+        for p in (wav_path, wav_path + ".ok3", chat_path):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
     def get_audio(self, wav_path):
         mark = wav_path + ".ok3"  # звук, скачанный старыми версиями, мог «съехать» по времени — качаем заново
         if os.path.exists(wav_path) and os.path.exists(mark):
@@ -295,7 +312,10 @@ class TwitchSource:
 
     def get_chat(self, json_path):
         if os.path.exists(json_path):
-            return parse_chat(json_path)
+            try:
+                return parse_chat(json_path)
+            except ValueError:  # прошлая загрузка оборвалась на середине
+                os.remove(json_path)
         tool = chat_tool()
         if not tool:
             log("TwitchDownloaderCLI не найден — ищу моменты только по звуку.")
@@ -340,7 +360,8 @@ class LocalSource:
         log(f"Файл: {self.title}, {self.duration/3600:.2f} ч")
 
     def name(self):
-        return re.sub(r"[^\w\-]+", "_", self.title)[:60]
+        st = os.stat(self.video_path)  # у разных файлов бывает одно имя — звук прошлого не должен достаться новому
+        return re.sub(r"[^\w\-]+", "_", self.title)[:60] + f"_{(st.st_size + int(st.st_mtime)) % 1000000}"
 
     def get_audio(self, wav_path):
         if os.path.exists(wav_path):

@@ -17,6 +17,8 @@ TOOLS = os.path.join(ROOT, "tools")
 FONTS = os.path.join(ROOT, "fonts")
 BACKGROUNDS = os.path.join(ROOT, "фоны")
 OUTPUT = os.path.join(ROOT, "готовые_ролики")
+STREAMER_BG = os.path.join(BACKGROUNDS, "стримеры")  # фоны/стримеры/<ник> — свои фоны стримера, в общие не попадают
+ICONS = os.path.join(ROOT, "значки")  # свои значки для плашки со ссылкой
 WORK = os.path.join(ROOT, "temp")
 
 DEFAULTS = {
@@ -28,6 +30,7 @@ DEFAULTS = {
     "whisper_model": "large-v3-turbo",
     "background": "folder",
     "top_height": 960,
+    "game_layout": "auto",  # стример играет: вебка сверху, игра снизу; off — всегда следить за лицом
     "top_zoom": 1.0,
     "subtitle_font": "Arial Black",
     "subtitle_size": 92,
@@ -38,7 +41,11 @@ DEFAULTS = {
     "end_padding_seconds": 1.5,
     "max_quality": 1080,
     "anthropic_api_key": "",
-    "claude_model": "claude-sonnet-5-5",
+    "ai_provider": None,  # нейросеть (ai.py): openai, claude, gemini, deepseek, grok, other; "" — выключена
+    "ai_keys": {},
+    "ai_models": {},  # пусто — самая новая подходящая модель
+    "ai_url": "",
+    "ai_vision": True,
     "watch_interval_minutes": 20,
     "keep_temp_files": False,
     "animations": [],
@@ -56,7 +63,7 @@ DEFAULTS = {
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "use_viewer_clips": True,
-    "target_mb": 12,
+    "target_mb": 25,
     "smooth": "off",
     "glow": 0,
     "clarity": 0,
@@ -83,6 +90,16 @@ DEFAULTS = {
     "chat_seconds": 2.6,
     "chat_bg": 55,
     "chat_max": 14,
+    "link_on": False,  # плашка со ссылкой на экране (link.py)
+    "link_text": "twitch: {ник}",
+    "link_icon": "twitch",
+    "link_style": "plain",
+    "link_color": "FFFFFF",
+    "link_pos": "seam",
+    "link_size": 50,
+    "link_x": 0,
+    "link_y": 0,
+    "profiles": {},  # разделы стримеров: {ник: {own, own_bg, balls, game_frame, cfg}}
 }
 
 
@@ -158,7 +175,7 @@ def read_json(path, default=None):
 VISIBLE_ITEMS = {"StreamClipper.exe", "готовые_ролики", "фоны"}
 HIDDEN_ITEMS = [".venv", "app", "fonts", "python", "temp", "tools", "relay", "_setup_tmp", ".gitattributes",
                 ".gitignore", "config.json", "config.json.bak", "config.broken.json", "README.md", "CLAUDE.md", "setup.log",
-                "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat", "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat",
+                "значки", "НАРЕЗАТЬ_ПОСЛЕДНИЙ_СТРИМ.bat", "ОБНОВИТЬ.bat", "СЛЕДИТЬ_ЗА_СТРИМАМИ.bat", "УСТАНОВКА.bat",
                 "StreamClipperSetup.exe", "ИНСТРУКЦИЯ.txt"]
 
 
@@ -236,6 +253,39 @@ def load_config():
     if "curves" in (cfg.get("balls") or []):  # «Узоры» заменены на «Битву цветов» — галочка переходит к ней
         cfg["balls"] = list(dict.fromkeys("battle" if k == "curves" else k for k in cfg["balls"]))
     return cfg
+
+
+def clean_nick(s):
+    """Ник из ника, @ника или ссылки на канал."""
+    import re
+    s = str(s or "").strip().lower().split("?")[0].rstrip("/").split("/")[-1].lstrip("@")
+    return re.sub(r"[^\w.-]+", "", s).strip(".")
+
+
+def for_streamer(cfg, nick):
+    """Настройки раздела стримера поверх общих. Раздела нет или он без своих настроек — остаются общие."""
+    nick = clean_nick(nick)
+    if not nick:
+        return dict(cfg)
+    p = (cfg.get("profiles") or {}).get(nick) or {}
+    out = {**cfg, "_streamer": nick}
+    if p.get("own"):
+        out.update(p.get("cfg") or {})
+    if p.get("own_bg"):
+        out["balls"] = list(p.get("balls") or [])
+        out["_bg_dir"] = os.path.join(STREAMER_BG, nick)
+    if p.get("game_frame"):
+        out["game_frame"] = p["game_frame"]
+    return out
+
+
+def all_balls(cfg):
+    """Сцены с шариками, отмеченные хоть где-то: в общих фонах или в разделах стримеров."""
+    on = list(cfg.get("balls") or [])
+    for p in (cfg.get("profiles") or {}).values():
+        if p.get("own_bg"):
+            on += [k for k in p.get("balls") or [] if k not in on]
+    return on
 
 
 def save_config(cfg):

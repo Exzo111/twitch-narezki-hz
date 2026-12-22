@@ -246,21 +246,42 @@ def light_copy(path, limit):
     raise RuntimeError("копия всё равно слишком большая")
 
 
-def _caption(path, num):
+def _caption(path, num, who=""):
     from util import probe_duration
     try:
         d = int(round(probe_duration(path)))
     except Exception:
         d = 0
     mb = os.path.getsize(path) / 1048576
-    return f"#{num} · {d // 60}:{d % 60:02d} · {mb:.1f} МБ"
+    return (f"{who} · " if who else "") + f"#{num} · {d // 60}:{d % 60:02d} · {mb:.1f} МБ"
 
 
-def telegram_batch(cfg, paths, size=5, nums=None):
-    """Отправляет ролики альбомами по 5 штук. Подпись — только номер, длина и вес."""
+def _heading(cfg, who, title, n):
+    """Плашка перед роликами нового стрима: чьи они. Так ролики разных стримеров в чате не смешиваются."""
+    tag = "#" + re.sub(r"\W+", "_", who) if who else ""
+    lines = ["▬" * 14, f"🎬 {(who or 'Ролики').upper()}"]
+    if title:
+        lines.append(title.strip()[:150])
+    lines.append(f"{time.strftime('%d.%m.%Y')} · роликов: {n}" + (f" · {tag}" if tag else ""))
+    lines.append("▬" * 14)
+    for attempt in range(2):
+        try:
+            call(cfg, "sendMessage", data={"text": "\n".join(lines)})
+            return
+        except Exception as e:
+            if attempt:
+                log(f"Telegram: плашка со стримером не отправилась ({str(e)[:100]})")
+            else:
+                time.sleep(3)
+
+
+def telegram_batch(cfg, paths, size=5, nums=None, who="", title="", head=False):
+    """Отправляет ролики альбомами по 5 штук. Подпись — стример, номер, длина и вес. head — сначала плашка с именем стримера."""
     if not (cfg.get("telegram_enabled") and ready(cfg)) or not paths:
         return 0
     sent = 0
+    if head:
+        _heading(cfg, who, title, len(paths))
     nums = nums or list(range(1, len(paths) + 1))
     ok_paths = list(zip(nums, paths))
     limit = _limit(cfg)
@@ -291,7 +312,7 @@ def telegram_batch(cfg, paths, size=5, nums=None):
                     continue
             ready_group.append((num, p, src))
         try:
-            sent += _send_group(cfg, ready_group) if ready_group else 0
+            sent += _send_group(cfg, ready_group, who) if ready_group else 0
         finally:
             for c in copies:
                 try:
@@ -301,7 +322,7 @@ def telegram_batch(cfg, paths, size=5, nums=None):
     return sent
 
 
-def _send_group(cfg, group):
+def _send_group(cfg, group, who=""):
     """Один альбом: [(номер, ролик, что отправляем — сам ролик или его облегчённая копия)]. Возвращает, сколько ушло."""
     import json as _json
     for attempt in range(3):
@@ -312,11 +333,11 @@ def _send_group(cfg, group):
                 f = open(p, "rb")
                 handles.append(f)
                 files[f"v{j}"] = (os.path.basename(p), f, "video/mp4")
-                media.append({"type": "video", "media": f"attach://v{j}", "caption": _caption(p, num) + ("" if p == orig else LIGHT),
+                media.append({"type": "video", "media": f"attach://v{j}", "caption": _caption(p, num, who) + ("" if p == orig else LIGHT),
                               "supports_streaming": True, "width": 1080, "height": 1920})
             if len(group) == 1:
                 num, orig, p = group[0]
-                call(cfg, "sendVideo", timeout=600, data={"caption": _caption(p, num) + ("" if p == orig else LIGHT), "supports_streaming": "true",
+                call(cfg, "sendVideo", timeout=600, data={"caption": _caption(p, num, who) + ("" if p == orig else LIGHT), "supports_streaming": "true",
                                                           "width": 1080, "height": 1920},
                      files={"video": files["v0"]})
             else:
@@ -328,7 +349,7 @@ def _send_group(cfg, group):
         except Exception as e:
             if len(group) > 1 and ("too large" in str(e).lower() or "413" in str(e)):
                 log("Telegram: альбом слишком тяжёлый — отправляю по одному")
-                return sum(_send_group(cfg, [g]) for g in group)
+                return sum(_send_group(cfg, [g], who) for g in group)
             if attempt == 2:
                 log(f"Telegram: не отправились ролики {group[0][0]}–{group[-1][0]}: {e}")
                 for _n, orig, _p in group:
@@ -359,13 +380,13 @@ def done(cfg, count, out_dir):
         toast("Ролики готовы ✂️", f"Нарезал {count} роликов. Нажми, чтобы открыть папку.", out_dir)
 
 
-def send_file_now(cfg, path):
+def send_file_now(cfg, path, who=""):
     """Кнопка «В Telegram» в редакторе."""
     if not ready(cfg):
         raise RuntimeError("Сначала подключи Telegram в Настройках")
     m = re.search(r"(\d+)", os.path.splitext(os.path.basename(path))[0])
     num = int(m.group(1)) if m else 1
-    return bool(telegram_batch(dict(cfg, telegram_enabled=True), [path], nums=[num]))
+    return bool(telegram_batch(dict(cfg, telegram_enabled=True), [path], nums=[num], who=who))
 
 
 _ = ROOT

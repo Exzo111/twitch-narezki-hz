@@ -19,6 +19,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ai
 import align
 import emotes  # noqa: E402
 import moments  # noqa: E402
@@ -27,7 +28,7 @@ import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
 import transcribe  # noqa: E402
-from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, load_config, log, progress, render_parallel  # noqa: E402
+from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, for_streamer, load_config, log, progress, render_parallel  # noqa: E402
 
 STATE = os.path.join(WORK, "processed.json")
 PARALLEL = 3  # сколько роликов монтируется одновременно
@@ -137,6 +138,10 @@ def process(source, cfg):
 
 
 def _process(source, cfg):
+    who = getattr(source, "channel", None) or cfg.get("_who") or ""
+    cfg = for_streamer(cfg, who)
+    if who and ((cfg.get("profiles") or {}).get(cfg.get("_streamer")) or {}).get("own"):
+        log(f"Беру настройки раздела «{cfg['_streamer']}»")
     name = source.name()
     work = os.path.join(WORK, name)
     os.makedirs(work, exist_ok=True)
@@ -145,10 +150,12 @@ def _process(source, cfg):
     timer = {}
     t0 = time.time()
     render.cleanup_animations()
-    if not render.folder_backgrounds() and not render.balls_enabled(cfg):
+    if not render.folder_backgrounds(cfg.get("_bg_dir")) and not render.balls_enabled(cfg):
         log("⚠ Фонов нет — снизу будет размытый стример. Добавь видео или отметь шарики на вкладке «Фоны».")
 
     wav = os.path.join(work, "audio.wav")
+    if hasattr(source, "freshen"):
+        source.freshen(wav, os.path.join(work, "chat.json"))
     progress(0.02, "audio", "Скачиваю звук и чат")
     chat_box = {}
 
@@ -178,7 +185,7 @@ def _process(source, cfg):
     loud = moments.loudness_per_second(wav)
     duration = source.duration or len(loud)
     want = int(cfg["clips_per_stream"])
-    n_cand = want * 2 + 2 if cfg.get("anthropic_api_key") else want + 2
+    n_cand = want * 2 + 2 if ai.active(cfg) else want + 2
     clip_points = []
     if getattr(source, "vod_id", None):
         import twitch_api
@@ -233,18 +240,18 @@ def _process(source, cfg):
         log(f"   слов: {len(got)} ({len(got) / max(1.0, b0 - a0):.1f} в секунду)")
         all_words += got
         covered.append((a0, b0))
-        if not cfg.get("anthropic_api_key"):
+        if not ai.active(cfg):
             for m, (ws, we) in zip(found, wins):
                 if a0 <= ws and we <= b0:
                     fetch_early(m, ws, we)
-    all_words.sort(key=lambda w: w["start"])
+    all_words = transcribe.merge(all_words)
     cands = []
     for m, (ws, we) in zip(found, wins):
         cands.append({**m, "win_start": ws, "words": [w for w in all_words if ws <= w["start"] <= we]})
     timer["субтитры"] = time.time() - t1
 
     chosen = pick.split_parts(pick.choose(cands, cfg), cfg)
-    out_dir = next_output_dir(getattr(source, "channel", None) or cfg.get("channel") or "стримы")
+    out_dir = next_output_dir(who or cfg.get("channel") or "стримы")
     CURRENT["out"] = out_dir
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
 
@@ -269,7 +276,7 @@ def _process(source, cfg):
             check_cancel()
             all_words += transcribe.transcribe(wav, x, y, dict(tcfg, _hints=transcribe.chat_hints(chat, x - 20, y + 20)))
             covered.append((x, y))
-        all_words.sort(key=lambda w: w["start"])
+        all_words = transcribe.merge(all_words)
         c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in all_words
                       if c["src_start"] <= w["start"] <= c["src_end"]]
 
@@ -367,7 +374,11 @@ def _process(source, cfg):
         proj = {"name": str(i), "stream": name, "emotes": used, "source": "source.mp4", "source_offset": c["src_start"],
                 "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
                 "bg": None, "why": c.get("why", ""), "hook": hook, "chat": clip_chat, "part": c.get("part"),
-                "peak": c.get("peak")}
+                "peak": c.get("peak"), "streamer": cfg.get("_streamer") or "",
+                "cfg": {k: cfg[k] for k in render.MONTAGE if k in cfg}}
+        for old in ("faces.json", "scene.json"):  # могли остаться от прошлой попытки с другим куском
+            if os.path.exists(os.path.join(proj_dir, old)):
+                os.remove(os.path.join(proj_dir, old))
         with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
             json.dump(proj, f, ensure_ascii=False, indent=1)
         out = os.path.join(out_dir, f"{i}.mp4")
@@ -435,7 +446,7 @@ def _process(source, cfg):
     try:
         import notify
         progress(1.0, "done", "Отправляю ролики в Telegram…") if cfg.get("telegram_enabled") else None
-        notify.telegram_batch(cfg, made)
+        notify.telegram_batch(cfg, made, who=cfg.get("_streamer") or "", title=getattr(source, "title", "") or "", head=True)
     except Exception as e:
         log(f"Telegram: {e}")
     try:
@@ -467,7 +478,7 @@ def run_twitch(url, cfg):
 def watch(cfg):
     ch = cfg["channel"]
     if not ch:
-        log("Сначала впиши ник стримера в программе: Настройки → «Канал и ролики».")
+        log("Сначала впиши ник стримера в программе: раздел «Стримеры».")
         return
     every = max(5, int(cfg.get("watch_interval_minutes", 20)))
     log(f"Слежу за каналом {ch}. Проверка каждые {every} мин. Закрой окно, чтобы остановить.")
@@ -513,7 +524,7 @@ def main():
             process(s, cfg)
         else:
             if not a.vod and not cfg.get("channel"):
-                log("Сначала впиши ник стримера в программе: Настройки → «Канал и ролики».")
+                log("Сначала впиши ник стримера в программе: раздел «Стримеры».")
                 return
             url = a.vod or src_mod.latest_vod_url(cfg["channel"])
             if not url:
