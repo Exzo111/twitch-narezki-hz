@@ -337,14 +337,19 @@ def _clarity_chain(v):
     return f",unsharp=5:5:{1.3 * k:.2f}:5:5:0,eq=contrast={1 + .10 * k:.3f}:saturation={1 + .38 * k:.3f}:gamma={1 + .06 * k:.3f}" if k else ""
 
 
-def video_bitrate(cfg, seconds):
-    """Битрейт видео, чтобы ролик весил около target_mb (0 = максимальное качество без ограничения)."""
+MAX_MB = 46  # больше 50 МБ Telegram от бота не принимает
+
+
+def video_bitrate(cfg, seconds, fps=30, balls=False):
+    """Битрейт видео. target_mb — вес обычного ролика на 35 сек (0 = максимальное качество без ограничения).
+    60 кадров и сотни летящих шариков сжимаются намного хуже, поэтому им даём больше, иначе сыплется вся картинка вместе со стримером."""
     mb = float(cfg.get("target_mb", 12) or 0)
     if mb <= 0:
         return None
-    total_bits = mb * 1024 * 1024 * 8 * 0.94  # небольшой запас на контейнер
-    v = total_bits / max(seconds, 1) - 128_000
-    return int(min(10_000_000, max(1_800_000, v)))
+    v = max(3_000_000, mb * 1024 * 1024 * 8 * 0.94 / 35 - 128_000)
+    v *= (1.4 if fps > 30 else 1) * (1.6 if balls else 1)
+    top = MAX_MB * 1024 * 1024 * 8 * 0.94 / max(seconds, 1) - 128_000
+    return int(max(1_800_000, min(14_000_000, v, top)))
 
 
 def _ass_esc(t):
@@ -584,7 +589,8 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
               f"scale={OUT_W}:{top_h}:flags=lanczos,unsharp=5:5:0.5,setsar=1" if smooth else "null")
     glow_fx = _glow_chain(glow) if glow else ""
     ball_fit = ""
-    if bot_h < 960 and os.path.basename(os.path.dirname(str(bg.get("path")))) == "balls":  # низ узкий — уменьшаем круг целиком, а не обрезаем
+    is_balls = bool(bg.get("path")) and os.path.basename(os.path.dirname(str(bg["path"]))) == "balls"
+    if bot_h < 960 and is_balls:  # низ узкий — уменьшаем круг целиком, а не обрезаем
         ball_fit = f"crop={OUT_W}:960,scale=-2:{bot_h},pad={OUT_W}:{bot_h}:(ow-iw)/2:0:0x0b0b0d,"
     graph = (
         "".join(parts) +
@@ -608,7 +614,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", str(skip), "-t", f"{span:.3f}", "-i", os.path.abspath(src), *bg_in,
            *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-           *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
+           *video_encoder_args(quality, video_bitrate(cfg, total, fps_out, is_balls)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
         try:

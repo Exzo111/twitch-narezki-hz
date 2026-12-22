@@ -396,7 +396,7 @@ def video_encoder_args(quality="final", bitrate=None):
     if bitrate:
         # готовый ролик под заданный размер: средний битрейт + потолок, чтобы файл не раздувался
         kb = int(bitrate // 1000)
-        rate = ["-b:v", f"{kb}k", "-maxrate", f"{int(kb * 1.5)}k", "-bufsize", f"{kb * 2}k"]
+        rate = ["-b:v", f"{kb}k", "-maxrate", f"{int(kb * 2.5)}k", "-bufsize", f"{kb * 4}k"]
         if enc == "h264_nvenc":
             return ["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-multipass", "fullres",
                     "-spatial-aq", "1", "-temporal-aq", "1", *rate, "-profile:v", "high", "-pix_fmt", "yuv420p"]
