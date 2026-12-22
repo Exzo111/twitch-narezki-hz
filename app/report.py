@@ -13,9 +13,7 @@ LOG_TAIL = 150_000
 
 def clean(text, cfg):
     """Убирает из лога всё личное: ключи, коды, имя пользователя Windows и хвосты ссылок (в них бывают пропуска)."""
-    import tw_login
     secrets = [v for k, v in cfg.items() if isinstance(v, str) and len(v) > 5 and re.search("token|secret|code|key|client_id", k)]
-    secrets.append((tw_login.load() or {}).get("token") or "")
     for v in secrets:
         if v:
             text = text.replace(v, "<скрыто>")
@@ -50,9 +48,8 @@ def log_tail(cfg):
 def client_id():
     """Случайный номер этой копии программы: по нему бот понимает, кому передать ответ. Лежит вне папки программы, чтобы не уехал друзьям."""
     import secrets
-
-    import tw_login
-    path = os.path.join(os.path.dirname(tw_login._file()), "support_id.txt")
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    path = os.path.join(base, "StreamClipper", "support_id.txt")
     try:
         with open(path, encoding="utf-8") as f:
             v = f.read().strip()

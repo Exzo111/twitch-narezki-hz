@@ -5,7 +5,10 @@
 //   секрет BOT_TOKEN      — токен бота от @BotFather
 //   секрет WEBHOOK_SECRET — любая длинная случайная строка (пароль для настройки)
 //   привязка D1 с именем DB — база для кодов и команд (таблицы создаются сами)
-//   переменная ADMIN_ID   — куда присылать «Сообщить о проблеме»: твой номер чата, бот скажет его по команде /id
+//
+// «Сообщить о проблеме» — отдельный, второй бот:
+//   секрет REPORT_BOT_TOKEN — токен второго бота от @BotFather (подключается сам, /setup для него не нужен)
+//   переменная ADMIN_ID     — кому присылать сообщения: твой номер, второй бот скажет его по команде /id
 //
 // Как устроено:
 //   человек пишет боту /start → бот выдаёт код SC-XXXX-XXXX → код вставляется в StreamClipper;
@@ -21,7 +24,9 @@ export default {
     const url = new URL(req.url);
     try {
       await schema(env);
+      await supportHook(url, env);
       if (url.pathname === "/tg" && req.method === "POST") return await telegramUpdate(req, env);
+      if (url.pathname === "/tg2" && req.method === "POST") return await supportUpdate(req, env);
       if (url.pathname === "/setup") return await setup(url, env);
       if (url.pathname === "/info") return json({ ok: true, bot: await botName(env) });
       if (url.pathname === "/check") return await check(req, env);
@@ -64,6 +69,7 @@ async function schema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS links (chat INTEGER, msg INTEGER, report INTEGER, PRIMARY KEY (chat, msg))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, report INTEGER, msg TEXT, ts INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bans (who TEXT PRIMARY KEY)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"),
   ]);
   _schemaReady = true;
 }
@@ -101,12 +107,12 @@ async function bump(env, code) {
   return row ? row.n : 0;
 }
 
-let _bot = null;
+const _bots = {};
 async function botName(env) {
-  if (_bot) return _bot;
+  if (_bots[env.BOT_TOKEN]) return _bots[env.BOT_TOKEN];
   const r = await tg(env, "getMe");
-  _bot = r.ok ? r.result.username : "";
-  return _bot;
+  if (r.ok) _bots[env.BOT_TOKEN] = r.result.username;
+  return r.ok ? r.result.username : "";
 }
 
 // ---------- сообщения боту ----------
@@ -119,13 +125,6 @@ async function telegramUpdate(req, env) {
   const text = (m.text || "").trim();
   const cmd = text.split(/\s+/)[0].split("@")[0].toLowerCase();
 
-  const from = cmd === "/start" && /^\/start\s+r([a-f0-9]{32})$/.exec(text);
-  if (from) {
-    await supportStart(env, chat, from[1]);
-    return json({ ok: true });
-  }
-  if (u.message && (await supportMessage(env, m))) return json({ ok: true });
-
   if (cmd === "/start" || cmd === "/code" || cmd === "/newcode") {
     const code = await codeFor(env, chat, cmd === "/newcode");
     await tg(env, "sendMessage", {
@@ -134,11 +133,6 @@ async function telegramUpdate(req, env) {
         `<code>${code}</code>\n\nСкопируй его (нажми на код) и вставь в StreamClipper: <b>Настройки → Telegram → Код из бота</b>.\n\n` +
         "Код — как пароль: не показывай его никому. Сменить код: /newcode",
     });
-    return json({ ok: true });
-  }
-
-  if (cmd === "/id") {
-    await tg(env, "sendMessage", { chat_id: chat, parse_mode: "HTML", text: `Номер этого чата: <code>${chat}</code>` });
     return json({ ok: true });
   }
 
@@ -194,6 +188,38 @@ async function forward(req, env, method) {
 }
 
 // ---------- «Сообщить о проблеме»: приходит создателю, он отвечает реплаем, ответ уходит человеку от имени бота ----------
+// Всё это делает второй бот; support(env) — те же настройки, но с его токеном.
+const support = (env) => ({ DB: env.DB, WEBHOOK_SECRET: env.WEBHOOK_SECRET, ADMIN_ID: env.ADMIN_ID, BOT_TOKEN: env.REPORT_BOT_TOKEN });
+
+// второй бот подключается сам при первом же обращении к серверу после добавления токена
+let _hooked = false;
+async function supportHook(url, env) {
+  if (_hooked || !env.REPORT_BOT_TOKEN || !env.WEBHOOK_SECRET || url.protocol !== "https:") return;
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url.origin + env.REPORT_BOT_TOKEN + env.WEBHOOK_SECRET));
+  const mark = [...new Uint8Array(h)].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
+  const row = await env.DB.prepare("SELECT v FROM meta WHERE k = 'hook2'").first();
+  if (!row || row.v !== mark) {
+    const r = await tg(support(env), "setWebhook", { url: `${url.origin}/tg2`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message"] });
+    if (!r.ok) return;
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('hook2', ?)").bind(mark).run();
+  }
+  _hooked = true;
+}
+
+async function supportUpdate(req, env0) {
+  if (!env0.WEBHOOK_SECRET || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env0.WEBHOOK_SECRET) return new Response("no", { status: 403 });
+  const env = support(env0), m = (await req.json()).message;
+  if (!m || !m.chat || m.chat.type !== "private") return json({ ok: true });
+  const chat = m.chat.id, text = (m.text || "").trim();
+  const from = /^\/start\s+r([a-f0-9]{32})$/.exec(text);
+  if (from) await supportStart(env, chat, from[1]);
+  else if (text === "/id") await tg(env, "sendMessage", { chat_id: chat, parse_mode: "HTML", text: `Твой номер: <code>${chat}</code>` });
+  else if (!(await supportMessage(env, m)))
+    await tg(env, "sendMessage", { chat_id: chat, text: isAdmin(env, chat) ? "Чтобы ответить человеку, сделай реплай на его сообщение."
+      : "👋 Это поддержка StreamClipper. Напиши, что случилось, можно со скриншотом: создатель программы ответит прямо здесь." });
+  return json({ ok: true });
+}
+
 const isAdmin = (env, chat) => !!env.ADMIN_ID && String(chat) === String(env.ADMIN_ID).trim();
 const link = (env, chat, msg, report) =>
   env.DB.prepare("INSERT OR REPLACE INTO links (chat, msg, report) VALUES (?, ?, ?)").bind(chat, msg, report).run();
@@ -203,16 +229,15 @@ async function ipMark(req, env) { // вместо адреса храним ег
   return "ip:" + [...new Uint8Array(h)].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-async function report(req, env) {
-  if (!env.ADMIN_ID) return json({ ok: false, description: "приём сообщений ещё не настроен" }, 503);
+async function report(req, env0) {
+  const env = support(env0);
+  if (!env.ADMIN_ID || !env.BOT_TOKEN) return json({ ok: false, description: "приём сообщений ещё не настроен" }, 503);
   const f = await req.formData();
   const client = String(f.get("client") || ""), text = String(f.get("text") || "").trim(), info = String(f.get("info") || "").slice(0, 400);
   if (!/^[a-f0-9]{32}$/.test(client) || !text) return json({ ok: false, description: "пустое сообщение" }, 400);
   const ip = await ipMark(req, env);
   if (await env.DB.prepare("SELECT 1 FROM bans WHERE who IN (?, ?)").bind(client, ip).first())
     return json({ ok: false, description: "создатель программы отключил приём сообщений от тебя" }, 403);
-  const code = await chatFor(env, req.headers.get("X-SC-Code")); // бот уже подключён — сразу знаем, куда отвечать
-  if (code) await env.DB.prepare("INSERT OR REPLACE INTO clients (client, chat) VALUES (?, ?)").bind(client, code.chat).run();
   const known = await env.DB.prepare("SELECT chat FROM clients WHERE client = ?").bind(client).first();
   const id = (await env.DB.prepare("INSERT INTO reports (client, ip, ts) VALUES (?, ?, ?)").bind(client, ip, Date.now()).run()).meta.last_row_id;
 
@@ -226,7 +251,8 @@ async function report(req, env) {
 }
 
 // файлы идут отдельно, по одному: так их может быть сколько угодно
-async function reportFile(req, env) {
+async function reportFile(req, env0) {
+  const env = support(env0);
   const f = await req.formData(), id = Number(f.get("report")), file = f.get("file");
   const row = await env.DB.prepare("SELECT id FROM reports WHERE id = ? AND client = ? AND ts > ?")
     .bind(id || 0, String(f.get("client") || ""), Date.now() - 3600 * 1000).first();
@@ -291,11 +317,16 @@ async function supportMessage(env, m) {
     return true;
   }
 
-  // человек отвечает реплаем или просто пишет текст (не команду и не ссылку) — это продолжение переписки
-  if (text.startsWith("/") || (!re && /^https?:|twitch\.tv/i.test(text))) return false;
-  const last = re || (await env.DB.prepare(
+  // человек отвечает реплаем или просто пишет — это продолжение переписки
+  if (text.startsWith("/") || !env.ADMIN_ID) return false;
+  let last = re || (await env.DB.prepare(
     "SELECT r.id, r.client, r.ip FROM clients c JOIN reports r ON r.client = c.client WHERE c.chat = ? ORDER BY r.id DESC LIMIT 1").bind(chat).first());
-  if (!last || !env.ADMIN_ID) return false;
+  if (!last) { // написал боту сам, не из программы — заводим новое сообщение о проблеме
+    const me = "tg" + chat;
+    await env.DB.prepare("INSERT OR REPLACE INTO clients (client, chat) VALUES (?, ?)").bind(me, chat).run();
+    const r = await env.DB.prepare("INSERT INTO reports (client, ip, ts) VALUES (?, ?, ?)").bind(me, me, Date.now()).run();
+    last = { id: r.meta.last_row_id, client: me, ip: me };
+  }
   if (await env.DB.prepare("SELECT 1 FROM bans WHERE who IN (?, ?)").bind(last.client, last.ip).first()) return true;
   const from = m.from && m.from.username ? " от @" + m.from.username : "";
   if (await pass(env, m, Number(env.ADMIN_ID), `💬 Сообщение${from} (проблема №${last.id}):`, last.id))

@@ -15,8 +15,7 @@ Windows-приложение: нарезает Twitch-стримы (IRL / just c
   Запас на 60 сек рисует кнопка «Подготовить заранее» (`balls_prepare`, `gui._prep_loop` → отдельный процесс `balls.py <сцена> <вариант>`, на время нарезки пауза).
 - Индикатор скорости в настройках — `spdCost()` в `index.html`; калибруется по `temp/speed.json` последней нарезки. Новая функция, влияющая на скорость, — добавь её туда.
 - `app/notify.py`, `app/tgbot.py` — Telegram: свой бот или общий через Cloudflare Worker (`relay/worker.js`, адрес в `app/relay.txt`).
-- `app/tw_login.py` — вход в Twitch (отдельный процесс с окном; пропуск в `%LOCALAPPDATA%\StreamClipper`, зашифрован DPAPI): без входа часть записей не отдаётся. В лог, окно и отчёты пропуск не попадает.
-- `app/report.py` — «Сообщить о проблеме»: текст, скриншоты, очищенный лог → `/report` воркера → Telegram владельца (`ADMIN_ID`); он отвечает реплаем, воркер передаёт ответ человеку от бота (`supportMessage`).
+- `app/report.py` — «Сообщить о проблеме»: текст, скриншоты, очищенный лог → `/report` воркера → второй бот (`REPORT_BOT_TOKEN`) → Telegram владельца (`ADMIN_ID`); он отвечает реплаем, воркер передаёт ответ человеку от бота (`supportMessage`).
 - `app/updater.py` — обновление из этого GitHub-репозитория (поэтому репозиторий должен быть публичным, иначе обновления и установщик сломаются).
 - `app/setup.cs` — тихий установщик (`StreamClipperSetup.exe` в корне): портативный Python в `python\`, pip, FFmpeg, TwitchDownloaderCLI, скрытие служебных файлов.
 - `app/launcher.cs` — `StreamClipper.exe`, ярлык с AppUserModelID `StreamClipper.App`.

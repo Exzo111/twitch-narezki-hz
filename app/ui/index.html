@@ -323,10 +323,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 .shots{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;max-height:190px;overflow:auto}#rep .tog{margin-top:16px}.shots:empty{margin:5px 0}.shots div{position:relative;width:84px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .shots img{width:100%;height:100%;object-fit:cover}.shots button{position:absolute;top:3px;right:3px;width:20px;height:20px;border:0;border-radius:6px;background:#000b;color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}.shots .i{width:13px;height:13px}
 .sb{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:transparent;color:var(--mute);font-family:inherit;font-size:13px;font-weight:600;line-height:1.3;text-align:left;cursor:pointer}
-.sb:hover{background:#ffffff0a;color:var(--ink)}.sb .i{width:17px;height:17px;flex:none}.sb span{min-width:0;overflow:hidden;text-overflow:ellipsis}.sb small{display:block;font-weight:400;font-size:11px;color:var(--dim)}.sb.in .i{color:#7fd8a0}.side-foot .sb + .sb{margin-top:-4px}
-.sb{position:relative}.sb span{flex:1}.sb .q{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid var(--dim);color:var(--mute);font:600 11px/16px Manrope,sans-serif;text-align:center}
-.tip{position:absolute;left:0;bottom:calc(100% + 10px);width:300px;padding:14px 16px;border-radius:12px;background:#2a2a2d;border:1px solid #ffffff1c;box-shadow:0 16px 40px #000a;color:var(--ink);font-style:normal;font-weight:400;font-size:13px;line-height:1.45;opacity:0;pointer-events:none;transform:translateY(4px);transition:.15s;z-index:25}
-.tip b{display:block;margin-bottom:5px}.sb:hover .tip,.sb:focus-visible .tip{opacity:1;transform:none}.sb.in .tip,.sb:disabled .tip{display:none}
+.sb:hover{background:#ffffff0a;color:var(--ink)}.sb .i{width:17px;height:17px;flex:none}.sb span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand{gap:10px!important;padding:0 0 26px 4px!important}.brand img{width:40px!important;height:40px!important}.brand>div{min-width:0;flex:1;white-space:nowrap}.brand b{font-size:15.5px!important}
 .bell{position:relative;flex:none;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:var(--mute);cursor:pointer}.bell:hover{background:#ffffff12;color:var(--ink)}.bell .i{width:19px;height:19px}.bell.has{color:var(--ink)}
 .bell span{position:absolute;top:-2px;right:-3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#e5484d;color:#fff;font:700 10px/16px Manrope,sans-serif;text-align:center;display:none}.bell.has span{display:block}
@@ -363,7 +360,6 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/></symbol>
  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
- <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.6-4 3.6-6 7.5-6s6.900 2 7.500 6"/></symbol>
  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 21h4"/></symbol>
  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/></symbol>
  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
@@ -380,7 +376,6 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   </nav>
   <div class="side-foot">
     <div class="upd" id="upd"><b>Доступно обновление</b><p id="updV"></p><button class="btn violet sm" style="width:100%" id="updBtn"><svg class="i"><use href="#i-refresh"/></svg>Обновить</button></div>
-    <button class="sb" id="twIn"><svg class="i"><use href="#i-user"/></svg><span id="twInT">Войти в Twitch</span><i class="q" id="twTip">?</i><em class="tip"><b>Зачем входить?</b>Некоторые стримы Twitch показывает только тем, кто вошёл в аккаунт или подписан на канал. Без входа программа их не скачает.<br><br>Обычные стримы режутся и без входа. Пароль программа не видит.</em></button>
     <button class="sb" id="repB"><svg class="i"><use href="#i-flag"/></svg><span>Сообщить о проблеме</span></button>
     <div class="ver" id="ver"></div>
   </div>
@@ -653,7 +648,7 @@ const app = window.app = {
     if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
     BL = d.balls || []; renderBls(); fillSettings(); renderSteps();
     if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('set'); setTimeout(() => { $('#s-channel').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Сохранить»', 'info'); }, 300); }
-    newsInit(d.news || {items: [], unread: 0}); twLogin(d.twitch_login || {}); tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
+    newsInit(d.news || {items: [], unread: 0}); tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
     if (d.busy) setBusy(true);
     loadRecent(); loadBgs();
   },
@@ -1115,18 +1110,6 @@ $('#tgCheck').onclick = async () => { $('#tgCheck').disabled = true; $('#tgStatu
   if (r.ok) { tgStatus({connected: true, enabled: true, mode: 'own'}); toast('Бот @' + r.bot + ' подключён — проверь Telegram', 'ok'); $('#tgToken').value = ''; }
   else { $('#tgStatus').className = 'status-bad'; $('#tgStatus').textContent = 'не получилось'; toast(r.error, 'error'); } };
 $('#tgOn').onchange = e => api().telegram_toggle(e.target.checked);
-let TWL = {}, twUrl = null;
-function twLogin(d){ TWL = d; $('#twIn').disabled = !d.login && !!d.opened; $('#twIn').classList.toggle('in', !!d.login);
-  $('#twInT').innerHTML = d.login ? `${esc(d.login)}<small>вход в Twitch выполнен</small>` : d.opened ? 'Жду входа…<small>войди в открывшемся окне</small>' : 'Войти в Twitch<small>чтобы нарезать закрытые записи</small>';
-  $('#twTip').style.display = d.login ? 'none' : ''; }
-async function twOpen(){ await api().twitch_login(); twLogin({opened: true}); }
-$('#twIn').onclick = async () => {
-  if (TWL.login) { if (await ask('Выйти из Twitch?', 'Записи, которые открываются только после входа, программа больше не нарежет.', 'Выйти')) twLogin(await api().twitch_logout()); }
-  else if (await ask('Войти в Twitch', 'Некоторые записи Twitch показывает только тем, кто вошёл в аккаунт. Пароль вводишь на странице самого Twitch, программа его не видит. Вход хранится только на этом компьютере.', 'Войти')) twOpen(); };
-app.onNeedLogin = async url => { if (await ask('Нужен вход в Twitch', 'Twitch показывает эту запись только тем, кто вошёл в аккаунт. Войди один раз, пароль программа не увидит.', 'Войти')) { twUrl = url; twOpen(); } };
-app.onTwitchLogin = async (d, code) => { twLogin(d); const u = twUrl; twUrl = null;
-  if (code === 0) { toast('Вошёл как ' + d.login, 'ok'); if (u && await ask('Готово, ты вошёл', 'Нарезать теперь ту запись?', 'Нарезать')) start(u); }
-  else if (code !== 2) toast('Окно входа не открылось, подробности в логе', 'error'); };
 $('#twCheck').onclick = async () => { $('#twStatus').className = ''; $('#twStatus').textContent = 'проверяю…';
   const r = await api().twitch_keys($('#twId').value, $('#twSecret').value);
   if (r.ok) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи работают ✓'; $('#twSecret').value = ''; toast('Клипы зрителей включены', 'ok'); }

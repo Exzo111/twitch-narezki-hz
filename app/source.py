@@ -1,69 +1,46 @@
 """Откуда берём стрим: запись с Twitch или локальный файл."""
 import glob
-import http.cookiejar
 import json
 import os
 import re
 import subprocess
 import threading
 
-import tw_login
 from util import CANCEL, NO_WINDOW, Cancelled, chat_tool, ffmpeg_bin, log, probe_duration, run, video_encoder_args
 
 
-def _ydl(opts=None, login=False):
-    """login — смотреть от аккаунта пользователя, если он вошёл в Twitch (часть записей без входа не отдаётся)."""
+def _ydl(opts=None):
     import yt_dlp
     base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30, "retries": 5}
     if opts:
         base.update(opts)
-    y = yt_dlp.YoutubeDL(base)
-    acc = tw_login.load() if login else None
-    if acc:
-        y.cookiejar.set_cookie(http.cookiejar.Cookie(0, "auth-token", acc["token"], None, False, ".twitch.tv", True, True, "/", True, True,
-                                                     None, False, None, None, {}))
-    return y
+    return yt_dlp.YoutubeDL(base)
 
 
 class VodUnavailable(Exception):
-    """Twitch не отдаёт запись — программа тут ни при чём, просто объясняем. need_login — поможет вход в аккаунт."""
-    need_login = False
+    """Twitch не отдаёт запись — программа тут ни при чём, просто объясняем."""
 
 
 def _vod_info(url):
     """Данные записи. Если Twitch знает о записи, но видео не даёт, yt-dlp падает с TypeError — пробуем ещё и объясняем по-человечески."""
-    denied = expired = False
     for k in range(3):
         try:
-            with _ydl({"logger": _Quiet()}, login=True) as ydl:
+            with _ydl({"logger": _Quiet()}) as ydl:
                 return ydl.extract_info(url, download=False)
         except TypeError:
-            denied = True
+            pass
         except Exception as e:
-            msg = str(e)
-            if "does not exist" in msg:
+            if "does not exist" in str(e):
                 raise VodUnavailable("Такой записи на Twitch нет: её удалили или ссылка с ошибкой.")
-            if "subscriber-only" in msg:
-                denied = True
+            if "subscriber-only" in str(e):
                 break
-            if "401" in msg and tw_login.load():
-                log("Вход в Twitch устарел, пробую без него…")
-                tw_login.forget()
-                expired = True
-                continue
             raise
         if k < 2:
             log("Twitch не отдал видео, пробую ещё раз…")
             if CANCEL.wait(3):
                 raise Cancelled()
-    acc = tw_login.load()
-    if acc:
-        raise VodUnavailable(f"Twitch не отдаёт эту запись аккаунту {acc['login']}: {url}\nВозможно, она только для подписчиков канала. "
-                             "Проверь, играет ли она в браузере с этим же аккаунтом, или вставь ссылку на другой стрим.")
-    e = VodUnavailable(f"Twitch показывает эту запись только тем, кто вошёл в аккаунт: {url}\n" +
-                       ("Вход устарел — войди заново: " if expired else "Войди один раз: ") + "кнопка «Войти в Twitch» слева внизу.")
-    e.need_login = denied or expired
-    raise e
+    raise VodUnavailable(f"Twitch пока не отдаёт эту запись: {url}\nТак бывает, если она временно закрыта или доступна только по подписке. "
+                         "Попробуй позже или вставь ссылку на другой стрим.")
 
 
 class _Quiet:
@@ -209,7 +186,7 @@ class TwitchSource:
                 # пропущенный кусок сдвинул бы весь звук после него — субтитры были бы «из другого места»
                 with _ydl({"format": fmt, "outtmpl": tmpl, "concurrent_fragment_downloads": 8, "progress_hooks": [hook],
                            "skip_unavailable_fragments": False, "fragment_retries": 30, "retries": 10,
-                           "ffmpeg_location": os.path.dirname(ffmpeg_bin())}, login=True) as ydl:
+                           "ffmpeg_location": os.path.dirname(ffmpeg_bin())}) as ydl:
                     ydl.download([self.url])
             except BaseException as e:  # noqa
                 box["err"] = e
