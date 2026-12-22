@@ -396,14 +396,99 @@ class Curves:
         disc(tr, b.x, b.y, b.r * .85, hsv(self.hue + .8, .5)); disc(L, b.x, b.y, b.r, (255, 255, 255))
 
 
+class Bubbles:
+    """Пузыри: шарики летают и оставляют пузыри, те раздуваются до соседей и заполняют весь кадр, потом лопаются волной."""
+    fade = .86
+    bw, bh = W / 2, H / 2  # половины поля; render() подставляет размер всего кадра
+
+    def __init__(self, rnd):
+        self.rnd = rnd; self.np = np.random.default_rng(rnd.randrange(1 << 30)); self.sp = Sparks(); self.start()
+
+    def start(self):
+        self.c = np.zeros((0, 2)); self.r = np.zeros(0); self.age = np.zeros(0); self.pop = np.zeros(0); self.hue = self.rnd.random()
+        self.t = 0.0; self.next = .4; self.full = 0.0; self.bs = [Ball(self.rnd, 20, 640, CY) for _ in range(3)]; self.wave = 0.0
+
+    def free(self, q):
+        """Радиус самого большого пузыря, который влезет в точках q."""
+        f = np.minimum(self.bw - np.abs(q[:, 0] - CX), self.bh - np.abs(q[:, 1] - CY))
+        if len(self.r):
+            f = np.minimum(f, (np.hypot(q[:, None, 0] - self.c[None, :, 0], q[:, None, 1] - self.c[None, :, 1]) - self.r).min(1))
+        return f
+
+    def add(self, x, y, rad):
+        self.c = np.vstack([self.c, (x, y)]); self.r = np.append(self.r, rad); self.age = np.append(self.age, 0.0); self.pop = np.append(self.pop, 0.0)
+
+    def size(self):
+        k = np.clip(self.age / .7, 0, 1); return self.r * np.maximum(0, 1 - (1 - k) ** 3 + .10 * np.sin(k * math.pi) * (k < 1) * (1 - k)) - 1.2
+
+    def fly(self, b, dt):
+        b.step(dt, 0)
+        for ax, c, lim in (("x", CX, self.bw), ("y", CY, self.bh)):
+            p, v = getattr(b, ax), getattr(b, "v" + ax)
+            if abs(p - c) > lim - b.r:
+                setattr(b, ax, c + math.copysign(lim - b.r, p - c)); setattr(b, "v" + ax, -math.copysign(abs(v), p - c))
+        if len(self.r):
+            dx, dy = b.x - self.c[:, 0], b.y - self.c[:, 1]; d = np.hypot(dx, dy) + 1e-6; o = self.size() + b.r - d; i = int(o.argmax())
+            if o[i] > 0:
+                nx, ny = dx[i] / d[i], dy[i] / d[i]; vn = b.vx * nx + b.vy * ny
+                b.x += nx * o[i]; b.y += ny * o[i]
+                if vn < 0:
+                    b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny
+
+    def step(self, dt):
+        self.sp.step(dt); self.t += dt; self.age += dt
+        if self.full:
+            self.full += dt
+            if self.full > 1.3:
+                self.wave += 1150 * dt; d = np.hypot(self.c[:, 0] - CX, self.c[:, 1] - CY)
+                for i in np.flatnonzero((self.pop == 0) & (d < self.wave)):
+                    self.pop[i] = 1; self.sp.burst(self.rnd, *self.c[i], self.color(i), int(3 + self.r[i] / 7), 260 + 3 * self.r[i])
+                if self.wave > math.hypot(self.bw, self.bh) + 700:
+                    self.start()
+            return
+        for b in self.bs:
+            self.fly(b, dt)
+        if self.t < self.next:
+            return
+        self.next = self.t + max(.035, .30 * math.exp(-self.t / 5.5))
+        if self.bs and len(self.r) < 60:  # пузырь остаётся там, где пролетел шарик
+            b = self.bs[len(self.r) % len(self.bs)]; f = float(self.free(np.array([[b.x, b.y]]))[0])
+            if f > 26:
+                self.add(b.x, b.y, min(f, self.rnd.uniform(55, 120))); return
+        q = np.stack([CX + self.np.uniform(-self.bw, self.bw, 900), CY + self.np.uniform(-self.bh, self.bh, 900)], 1); f = self.free(q); i = int(f.argmax())
+        for _ in range(3):  # подвинуть в самое свободное место рядом
+            z = q[i] + self.np.normal(0, max(2, f[i] * .35), (60, 2)); g = self.free(z); j = int(g.argmax())
+            if g[j] > f[i]:
+                q[i], f[i] = z[j], g[j]
+        self.bs = [b for b in self.bs if f[i] > 34 or self.sp.burst(self.rnd, b.x, b.y, self.hue, 25, 300)]
+        if f[i] < 8.5:
+            self.full = dt
+        else:
+            self.add(*q[i], min(f[i], 120))
+
+    def color(self, i):
+        return self.hue + math.hypot(self.c[i, 0] - CX, self.c[i, 1] - CY) / 1100 + .05 * math.sin(i * 2.4)
+
+    def draw(self, L, tr, t):
+        z = self.size(); g = 1 + .035 * math.sin(self.full * 22) if self.full else 1
+        for i in np.flatnonzero(self.pop == 0):
+            x, y = self.c[i]; q = max(1.5, z[i]); h = self.color(i) + t * .05; new = max(0, 1 - self.age[i] / .5)
+            disc(L, x, y, q, hsv(h, .82 - .5 * new, min(1, .92 * g))); disc(L, x, y, q * .80, hsv(h + .03, .72 - .4 * new, 1))
+            disc(L, x - q * .36, y - q * .38, q * .17, hsv(h, .15))
+        self.sp.draw(L)
+        for b in self.bs:
+            disc(tr, b.x, b.y, b.r * .8, (220, 220, 220)); disc(L, b.x, b.y, b.r, (255, 255, 255))
+
+
 SCENES = {"split": (Split, "Раздвоение"), "grow": (Grow, "Рост"), "rings": (Rings, "Кольца"), "escape": (Escape, "Выход"),
-          "bounce": (Bounce, "Отскок"), "keys": (Keys, "Мелодия"), "curves": (Curves, "Узоры")}
+          "bounce": (Bounce, "Отскок"), "keys": (Keys, "Мелодия"), "curves": (Curves, "Узоры"), "bubbles": (Bubbles, "Пузыри")}
 
 
 def render(name, out, seconds, height=H, seed=None, start=0.0, width=W):
     """Рисует сцену в файл без звука. start — сколько секунд сцены пропустить."""
     from util import NO_WINDOW, check_cancel, ffmpeg_bin
     sc = SCENES[name][0](random.Random(seed))
+    k = min(width / W, height / H); sc.bw, sc.bh = width / 2 / k, height / 2 / k
     fade = sc.fade; tr = Canvas(np.zeros((height, width, 3), np.uint8))
     yy, xx = np.mgrid[0:height, 0:width]
     q = np.clip(1 - np.hypot(xx - width / 2, yy - height / 2) / (800 * width / W), 0, 1)[..., None]
@@ -425,7 +510,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W):
                 continue
             g = cv2.GaussianBlur(cv2.resize(L.a, small, interpolation=cv2.INTER_AREA), (0, 0), 7 * width / W)
             g = cv2.resize(g, (width, height), interpolation=cv2.INTER_LINEAR)
-            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", ())) / 70)
+            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", getattr(sc, "r", 0) if name == "bubbles" else ())) / (70 if name == "split" else 25))
             p.stdin.write(cv2.add(cv2.add(bg, L.a), cv2.convertScaleAbs(g, None, k)).tobytes())
         p.stdin.close(); ok = p.wait() == 0
     finally:
