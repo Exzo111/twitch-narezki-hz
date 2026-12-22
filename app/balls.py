@@ -89,12 +89,16 @@ class Rings:
     """Побег: шарик вылетает в проём, кольцо лопается, снаружи прирастают новые — бесконечно."""
     fade = 0.90
     COUNT, R0, GAP, TH, HOLES = 8, 118, 45, 7, 1
+    LAST = 9  # после скольких пробитых колец финал
 
     def __init__(self, rnd):
-        self.rnd = rnd; self.n = self.COUNT; self.hue = rnd.random(); self.made = 0
+        self.rnd = rnd; self.sp = Sparks(); self.start()
+
+    def start(self):
+        rnd = self.rnd; self.n = self.COUNT; self.hue = rnd.random(); self.made = 0; self.broke = 0; self.end = 0.0
         self.rings = [self.new(self.R0 + i * self.GAP) for i in range(self.n)]
         self.x, self.y = CX, CY; a = rnd.uniform(0, math.tau)
-        self.vx, self.vy = 420 * math.cos(a), 420 * math.sin(a); self.r = 17; self.sp = Sparks(); self.kick = 0
+        self.vx, self.vy = 420 * math.cos(a), 420 * math.sin(a); self.r = 17; self.kick = 0
 
     def new(self, R):
         self.made += 1
@@ -106,6 +110,11 @@ class Rings:
         for i, g in enumerate(self.rings):
             g["R"] += (self.R0 + i * self.GAP - g["R"]) * min(1, 3.2 * dt); g["a"] += g["w"] * dt
             g["al"] = min(1, g["al"] + 2 * dt); g["hit"] = max(0, g["hit"] - 4 * dt)
+        if self.end:
+            self.sp.step(dt); self.end -= dt
+            if self.end <= 0:
+                self.start()
+            return
         g = self.rings[0]; dx, dy = self.x - CX, self.y - CY; d = math.hypot(dx, dy) or 1e-6
         half = max(.34, 46 / g["R"])
         if d + self.r > g["R"] - 4:
@@ -113,7 +122,11 @@ class Rings:
             if abs(off) < half - self.r * .55 / g["R"]:
                 if d > g["R"] - 2:
                     self.sp.ring(self.rnd, g["R"], g["h"]); self.rings.pop(0)
-                    self.rings.append(self.new(self.R0 + self.n * self.GAP)); self.kick = 1
+                    self.rings.append(self.new(self.R0 + self.n * self.GAP)); self.kick = 1; self.broke += 1
+                    if self.broke == self.LAST:  # финал: лопаются все кольца сразу
+                        for q in self.rings:
+                            self.sp.ring(self.rnd, q["R"], q["h"], 60, 620)
+                        self.rings = []; self.end = 1.4; return
             else:
                 nx, ny = dx / d, dy / d; vn = self.vx * nx + self.vy * ny
                 self.x, self.y = CX + nx * (g["R"] - 4 - self.r), CY + ny * (g["R"] - 4 - self.r)
@@ -290,7 +303,10 @@ class Curves:
         if self.b.bounce(self.R - 5) is not None:
             self.hit = 1
         if self.t > 9:
-            self.t = 0; self.i += 1; self.hue += .21
+            self.start()
+
+    def start(self):
+        self.t = 0; self.i += 1; self.hue += .21
 
     def big(self, n, d):
         u = np.linspace(0, math.tau * d, 1600); r = 395 * np.cos(n / d * u); return r * np.cos(u), r * np.sin(u)
@@ -310,91 +326,6 @@ class Curves:
         u = np.linspace(0, math.tau, 900); self._path(L, 200 * np.sin(f * u + t * .5), 200 * np.sin(q * u), -t * .6, self.hue + .45, 5, lo, hi)
         arc(L, self.R, 0, math.tau, hsv(self.hue, .5, .3 + .7 * self.hit), 6); b = self.b
         disc(tr, b.x, b.y, b.r * .85, hsv(self.hue + .8, .5)); disc(L, b.x, b.y, b.r, (255, 255, 255))
-
-
-class Bubbles:
-    """Пузыри: шарики летают и оставляют пузыри, те раздуваются до соседей и заполняют весь кадр, потом лопаются волной."""
-    fade = .86
-    CAP, RUSH = (55, 120), 1.0  # размеры пузырей, темп
-    bw, bh = W / 2, H / 2  # половины поля; render() подставляет размер всего кадра
-
-    def __init__(self, rnd):
-        self.rnd = rnd; self.np = np.random.default_rng(rnd.randrange(1 << 30)); self.sp = Sparks(); self.start()
-
-    def start(self):
-        self.c = np.zeros((0, 2)); self.r = np.zeros(0); self.age = np.zeros(0); self.pop = np.zeros(0); self.hue = self.rnd.random()
-        self.t = 0.0; self.next = .4; self.full = 0.0; self.bs = [Ball(self.rnd, 20, 640, CY) for _ in range(3)]; self.wave = 0.0
-
-    def free(self, q):
-        """Радиус самого большого пузыря, который влезет в точках q."""
-        f = np.minimum(self.bw - np.abs(q[:, 0] - CX), self.bh - np.abs(q[:, 1] - CY))
-        if len(self.r):
-            f = np.minimum(f, (np.hypot(q[:, None, 0] - self.c[None, :, 0], q[:, None, 1] - self.c[None, :, 1]) - self.r).min(1))
-        return f
-
-    def add(self, x, y, rad):
-        self.c = np.vstack([self.c, (x, y)]); self.r = np.append(self.r, rad); self.age = np.append(self.age, 0.0); self.pop = np.append(self.pop, 0.0)
-
-    def size(self):
-        k = np.clip(self.age / .7, 0, 1); return self.r * np.maximum(0, 1 - (1 - k) ** 3 + .10 * np.sin(k * math.pi) * (k < 1) * (1 - k)) - 1.2
-
-    def fly(self, b, dt):
-        b.step(dt, 0)
-        for ax, c, lim in (("x", CX, self.bw), ("y", CY, self.bh)):
-            p, v = getattr(b, ax), getattr(b, "v" + ax)
-            if abs(p - c) > lim - b.r:
-                setattr(b, ax, c + math.copysign(lim - b.r, p - c)); setattr(b, "v" + ax, -math.copysign(abs(v), p - c))
-        if len(self.r):
-            dx, dy = b.x - self.c[:, 0], b.y - self.c[:, 1]; d = np.hypot(dx, dy) + 1e-6; o = self.size() + b.r - d; i = int(o.argmax())
-            if o[i] > 0:
-                nx, ny = dx[i] / d[i], dy[i] / d[i]; vn = b.vx * nx + b.vy * ny
-                b.x += nx * o[i]; b.y += ny * o[i]
-                if vn < 0:
-                    b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny
-
-    def step(self, dt):
-        self.sp.step(dt); self.t += dt; self.age += dt
-        if self.full:
-            self.full += dt
-            if self.full > 1.3:
-                self.wave += 1150 * dt; d = np.hypot(self.c[:, 0] - CX, self.c[:, 1] - CY)
-                for i in np.flatnonzero((self.pop == 0) & (d < self.wave)):
-                    self.pop[i] = 1; self.sp.burst(self.rnd, *self.c[i], self.color(i), int(3 + self.r[i] / 7), 260 + 3 * self.r[i])
-                if self.wave > math.hypot(self.bw, self.bh) + 700:
-                    self.start()
-            return
-        for b in self.bs:
-            self.fly(b, dt)
-        if self.t < self.next:
-            return
-        self.next = self.t + max(.035, .30 * math.exp(-self.t / 5.5)) / self.RUSH
-        if self.bs and len(self.r) < 60:  # пузырь остаётся там, где пролетел шарик
-            b = self.bs[len(self.r) % len(self.bs)]; f = float(self.free(np.array([[b.x, b.y]]))[0])
-            if f > 26:
-                self.add(b.x, b.y, min(f, self.rnd.uniform(*self.CAP))); return
-        q = np.stack([CX + self.np.uniform(-self.bw, self.bw, 900), CY + self.np.uniform(-self.bh, self.bh, 900)], 1); f = self.free(q); i = int(f.argmax())
-        for _ in range(3):  # подвинуть в самое свободное место рядом
-            z = q[i] + self.np.normal(0, max(2, f[i] * .35), (60, 2)); g = self.free(z); j = int(g.argmax())
-            if g[j] > f[i]:
-                q[i], f[i] = z[j], g[j]
-        self.bs = [b for b in self.bs if f[i] > 34 or self.sp.burst(self.rnd, b.x, b.y, self.hue, 25, 300)]
-        if f[i] < 8.5:
-            self.full = dt
-        else:
-            self.add(*q[i], min(f[i], self.CAP[1]))
-
-    def color(self, i):
-        return self.hue + math.hypot(self.c[i, 0] - CX, self.c[i, 1] - CY) / 1100 + .05 * math.sin(i * 2.4)
-
-    def draw(self, L, tr, t):
-        z = self.size(); g = 1 + .035 * math.sin(self.full * 22) if self.full else 1
-        for i in np.flatnonzero(self.pop == 0):
-            x, y = self.c[i]; q = max(1.5, z[i]); h = self.color(i) + t * .05; new = max(0, 1 - self.age[i] / .5)
-            disc(L, x, y, q, hsv(h, .82 - .5 * new, min(1, .92 * g))); disc(L, x, y, q * .80, hsv(h + .03, .72 - .4 * new, 1))
-            disc(L, x - q * .36, y - q * .38, q * .17, hsv(h, .15))
-        self.sp.draw(L)
-        for b in self.bs:
-            disc(tr, b.x, b.y, b.r * .8, (220, 220, 220)); disc(L, b.x, b.y, b.r, (255, 255, 255))
 
 
 def separate(p, v, r, hit):
@@ -711,6 +642,165 @@ class Press(Claws):
                 disc(L, *(v - d * 4 + n * H * z), 5, STEEL(.18))
 
 
+class Saws:
+    """Пила: диски режут большой шар на половинки, те на четвертинки… Самые мелкие продолжают делиться, пока круг не забьётся."""
+    fade = .84
+    R, BIG, MIN, MAXV, MINV, WAIT = 448, 112., 20., 520, 230, .10  # WAIT — только чтобы одно касание не считалось дважды
+
+    def __init__(self, rnd):
+        self.rnd = rnd; self.sp = Sparks(); self.hue = rnd.random(); self.start()
+
+    def layout(self):
+        """Диски сейчас: (x, y, радиус). Три по треугольнику, медленно кружат."""
+        a = np.arange(3) * math.tau / 3 + self.t * .35; return np.stack([CX + 235 * np.cos(a), CY + 235 * np.sin(a), np.full(3, 52.)], 1)
+
+    def birth(self):
+        return CX, CY
+
+    def start(self):
+        self.hue += .29; self.t = 0.0; self.boom = 0.0; self.shake = 0.0; self.p = np.array([self.birth()], float); a = self.rnd.uniform(0, math.tau)
+        self.v = np.array([[self.MINV * 1.3 * math.cos(a), self.MINV * 1.3 * math.sin(a)]]); self.r = np.array([self.BIG]); self.h = np.array([self.rnd.random()])
+        self.cd = np.array([.6]); self.half = np.zeros(1); self.ha = np.zeros(1); self.saw = self.layout(); self.old = self.saw.copy(); self.hot = np.zeros(len(self.saw)); self.cuts = []
+
+    def cut(self, i, k, nn, sv):
+        """Разрезать шарик i диском k: половинки разлетаются в стороны от линии разреза."""
+        a = math.atan2(nn[1], nn[0]); la = np.array([-nn[1], nn[0]]); r0 = self.r[i]; r = max(self.MIN, r0 / math.sqrt(2)); h = self.h[i]; p = self.p[i].copy(); s = self.MINV * (1.05 + .35 * self.rnd.random())
+        self.hot[k] = 1; self.cuts.append([p[0], p[1], a, r0, 0.0]); self.sp.burst(self.rnd, *(p - nn * r0 * .7), h, int(8 + r0 / 5), 420)
+        self.p[i] = p + la * r * .62; self.v[i] = la * s + nn * (s * .8 + max(0, sv @ nn)); self.r[i] = r; self.cd[i] = self.WAIT; self.half[i] = .45; self.ha[i] = a
+        self.p = np.vstack([self.p, p - la * r * .62]); self.v = np.vstack([self.v, -la * s + nn * (s * .8 + max(0, sv @ nn))]); self.r = np.append(self.r, r)
+        self.h = np.append(self.h, h + self.rnd.uniform(.08, .30)); self.cd = np.append(self.cd, self.WAIT); self.half = np.append(self.half, .45); self.ha = np.append(self.ha, a + math.pi)
+
+    def bump(self, hit):
+        """Столкновения шариков разного размера: крупный толкает мелкого."""
+        n = len(self.p)
+        if n < 2:
+            return
+        D = self.p[:, None] - self.p[None]; q = (D ** 2).sum(2); S = self.r[:, None] + self.r[None]; i, j = np.nonzero(np.triu(q < S ** 2, 1))
+        if not len(i):
+            return
+        d = np.sqrt(q[i, j]) + 1e-6; nn = D[i, j] / d[:, None]; mi, mj = self.r[i] ** 2, self.r[j] ** 2; o = (S[i, j] - d) * .9; wi, wj = mj / (mi + mj), mi / (mi + mj)
+        rv = ((self.v[i] - self.v[j]) * nn).sum(1); imp = np.where(rv < 0, -rv * 1.95, 0); cnt = np.maximum(1, np.bincount(i, minlength=n) + np.bincount(j, minlength=n))
+        for k in (0, 1):
+            self.p[:, k] += np.bincount(i, nn[:, k] * o * wi, n) - np.bincount(j, nn[:, k] * o * wj, n)
+            if hit:
+                self.v[:, k] += (np.bincount(i, nn[:, k] * imp * wi, n) - np.bincount(j, nn[:, k] * imp * wj, n)) / cnt
+
+    def step(self, dt):
+        self.sp.step(dt); self.t += dt; self.cd = np.maximum(0, self.cd - dt); self.half = np.maximum(0, self.half - dt); self.hot = np.maximum(0, self.hot - 3 * dt)
+        for q in self.cuts:
+            q[4] += dt * 4.5
+        self.cuts = [q for q in self.cuts if q[4] < 1]; self.p += self.v * dt
+        room = .84 * ((self.R - 5) ** 2 - .8 * (self.saw[:, 2] ** 2).sum()); fill = (self.r ** 2).sum() / room
+        self.v[:, 1] += (700 if self.boom else 300 * max(0, 1 - 1.3 * fill)) * dt
+        if self.boom:
+            self.boom -= dt
+            if self.boom <= 0:
+                self.start()
+            return
+        self.old = self.saw; self.saw = self.layout(); sv = (self.saw[:, :2] - self.old[:, :2]) / dt
+        for it in range(2 + len(self.p) // 60):
+            self.bump(it == 0); c = self.p - (CX, CY); d = np.hypot(c[:, 0], c[:, 1]) + 1e-6; o = d > self.R - 5 - self.r
+            if o.any():
+                nn = c[o] / d[o][:, None]; vn = (self.v[o] * nn).sum(1); self.v[o] -= np.where(vn > 0, 2 * vn, 0)[:, None] * nn; self.p[o] = (CX, CY) + nn * (self.R - 5 - self.r[o])[:, None]
+        for k, (x, y, R) in enumerate(self.saw):
+            c = self.p - (x, y); d = np.hypot(c[:, 0], c[:, 1]) + 1e-6
+            for i in np.flatnonzero(d < R + self.r):
+                nn = c[i] / d[i]; self.p[i] = (x, y) + nn * (R + self.r[i]); rel = (self.v[i] - sv[k]) @ nn
+                if rel < 0:
+                    self.v[i] -= 2 * rel * nn
+                self.v[i] += np.array([-nn[1], nn[0]]) * 60  # диск крутится и отбрасывает вбок
+                if self.cd[i] == 0 and fill < 1:
+                    self.cut(i, k, nn, sv[k])
+        s = np.hypot(self.v[:, 0], self.v[:, 1]) + 1e-6; lo = self.MINV if fill < .6 else 0; self.v *= (np.clip(s, lo, self.MAXV) / s)[:, None]
+        if fill >= 1:
+            self.shake += dt
+            if self.shake > 1.2:
+                c = self.p - (CX, CY); self.v = c * 3.3; self.v[:, 1] -= 220; self.boom = 1.7
+                for _ in range(3):
+                    self.sp.ring(self.rnd, self.R, self.rnd.random(), 130, 800)
+
+    def arms(self, L, o):
+        pass
+
+    def disk(self, L, x, y, R, hot, k):
+        n = max(14, int(R / 5)); a0 = self.t * (9 if k % 2 == 0 else -9) * (90 / R) ** .5; a = a0 + np.arange(n) * math.tau / n; w = math.tau / n; sg = 1 if k % 2 == 0 else -1; T = 9 + R * .07
+        pts = np.stack([np.stack([x + q * np.cos(a + sg * f * w), y + q * np.sin(a + sg * f * w)], 1) for q, f in ((R - 3, 0), (R + T, .78), (R - 1, .86))], 1).reshape(-1, 2)
+        pl = lambda e: [(((np.array([x, y]) + (pts - (x, y)) * e) * L.k + (L.ox, L.oy)) * 16).astype(np.int32)]  # noqa: E731
+        cv2.fillPoly(L.a, pl(1 + 4 / R), STEEL(.14), cv2.LINE_AA, SH); cv2.fillPoly(L.a, pl(1), STEEL(.86, hot), cv2.LINE_AA, SH)
+        for q, v in ((.93, .50), (.88, .66), (.62, .54), (.57, .70)):
+            disc(L, x, y, R * q, STEEL(v, hot * .8))
+        for i in range(5):  # прорези и блик — видно вращение
+            b = a0 + i * math.tau / 5; disc(L, x + R * .74 * math.cos(b), y + R * .74 * math.sin(b), R * .065, STEEL(.16))
+        b = a0 * .5
+        for f in (0, math.pi):
+            line(L, [(x + R * .30 * math.cos(b + f), y + R * .30 * math.sin(b + f)), (x + R * .54 * math.cos(b + f), y + R * .54 * math.sin(b + f))], STEEL(.92), max(3, R * .05))
+        for q, v in ((.24, .16), (.20, .78), (.09, .16)):
+            disc(L, x, y, R * q, STEEL(v))
+
+    def draw(self, L, tr, t):
+        ox, oy = (self.rnd.uniform(-9, 9) * self.shake * (not self.boom) for _ in "xy")
+        for i in np.argsort(-self.r):
+            x, y = self.p[i]; r = self.r[i]; c = hsv(self.h[i], .78); disc(tr, x, y, r * .75, c); x += ox; y += oy; f = self.half[i] / .45
+            if f > .25:  # свежая половинка: плоский срез, потом округляется
+                g = 1 << SH; R0 = r * (1 + .28 * f); da = self.ha[i] - math.pi / 2; q = np.linspace(-math.pi / 2, math.pi / 2, 22); side = 1 if self.v[i] @ np.array([-math.sin(self.ha[i]), math.cos(self.ha[i])]) > 0 else -1
+                e = self.ha[i] + side * math.pi / 2; fl = 1 - f * .8; P = np.stack([np.cos(q), np.sin(q)], 1); B = np.stack([-np.cos(q[::-1]) * fl, np.sin(q[::-1])], 1); P = np.vstack([P, B]) * R0; ca, sa = math.cos(e), math.sin(e)
+                P = np.stack([x + P[:, 0] * ca - P[:, 1] * sa, y + P[:, 0] * sa + P[:, 1] * ca], 1); P = ((P * L.k + (L.ox, L.oy)) * g).astype(np.int32)
+                cv2.fillPoly(L.a, [P], c, cv2.LINE_AA, SH); cv2.polylines(L.a, [P], True, (255, 255, 255), 2, cv2.LINE_AA, SH)
+            else:
+                disc(L, x, y, r + 2, (8, 6, 6)); disc(L, x, y, r, c); disc(L, x - r * .3, y - r * .35, r * .24, hsv(self.h[i], .2))
+        if not self.boom:
+            self.arms(L, np.array([ox, oy]))
+            for k, (x, y, R) in enumerate(self.saw):
+                self.disk(L, x + ox, y + oy, R, self.hot[k] * .8, k)
+            if self.CLIP:
+                if getattr(self, "mask", None) is None:
+                    m = Canvas(np.zeros_like(L.a)); disc(m, CX, CY, self.R, (255, 255, 255)); self.mask = m.a
+                cv2.bitwise_and(L.a, self.mask, L.a)
+            arc(L, self.R, 0, math.tau, hsv(self.hue, .5, .92), 9)
+        for x, y, a, r, q in self.cuts:  # вспышка разреза
+            d = np.array([math.cos(a), math.sin(a)]) * r * (1.5 + q); line(L, [(x - d[0], y - d[1]), (x + d[0], y + d[1])], hsv(0, 0, 1 - q), 9 * (1 - q) + 1)
+        self.sp.draw(L)
+
+    CLIP = False
+
+
+class SawGiant(Saws):
+    """Одна огромная пила разъезжает по кругу."""
+    BIG, MAXV, MINV = 104., 640, 300
+
+    def layout(self):
+        return np.array([[CX + 215 * math.sin(self.t * .83), CY + 215 * math.sin(self.t * 1.21), 112.]])
+
+    def birth(self):
+        return CX, CY - 300
+
+
+class SawRim(Saws):
+    """Пилы ползут по краю круга."""
+    CLIP = True
+
+    def layout(self):
+        a = np.arange(6) * math.tau / 6 + self.t * .45; return np.stack([CX + self.R * np.cos(a), CY + self.R * np.sin(a), np.full(6, 62.)], 1)
+
+
+class SawSwing(Saws):
+    """Пилы на рычагах качаются из центра."""
+    BIG = 96.
+
+    def layout(self):
+        a = np.array([math.pi / 2, -math.pi / 2]) + 1.25 * math.sin(self.t * 1.15) + self.t * .25; q = 262 + 45 * math.sin(self.t * .8); return np.stack([CX + q * np.cos(a), CY + q * np.sin(a), np.full(2, 66.)], 1)
+
+    def birth(self):
+        return CX + 290, CY
+
+    def arms(self, L, o):
+        for x, y, _ in self.saw:
+            for w, v in ((44, .14), (34, .42), (10, .80)):
+                line(L, [np.array([CX, CY]) + o, np.array([x, y]) + o], STEEL(v), w)
+        for q, v in ((38, .14), (33, .60), (18, .18), (13, .86)):
+            disc(L, CX + o[0], CY + o[1], q, STEEL(v))
+
+
 # ---------- вариации: в программе видна только общая идея, вариант выбирается наугад при монтаже ----------
 
 class PressCross(Press):
@@ -741,14 +831,6 @@ class SplitSwirl(Split):
     BALL, SWIRL = 25., True
 
 
-class BubblesBig(Bubbles):
-    CAP = (90, 205)
-
-
-class BubblesSmall(Bubbles):
-    CAP, RUSH = (30, 62), 2.2
-
-
 class GrowNeon(Grow):
     HOLLOW = True
 
@@ -776,16 +858,29 @@ class CurvesSpiro(Curves):
 
 SCENES = {"claws": ((Claws, ClawsTwo, ClawsRing, ClawOne, ClawsFour, ClawsAll), "Клешни"), "press": ((Press, PressCross, PressSpin), "Прессы"),
           "tentacles": ((Tentacles, Octopus, TentaclesMany), "Щупальца"), "split": ((Split, SplitBig, SplitSwirl), "Раздвоение"),
-          "bubbles": ((Bubbles, BubblesBig, BubblesSmall), "Пузыри"), "grow": ((Grow, GrowNeon, GrowTriple), "Рост"),
+          "saw": ((Saws, SawGiant, SawRim, SawSwing), "Пила"), "grow": ((Grow, GrowNeon, GrowTriple), "Рост"),
           "rings": ((Rings, RingsMany, RingsTwo), "Кольца"), "curves": ((Curves, CurvesSpiro), "Узоры")}
 
 
 def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=0):
-    """Рисует сцену в файл без звука. start — сколько секунд сцены пропустить."""
+    """Рисует сцену в файл без звука. start — сколько секунд сцены пропустить.
+    Начинает с варианта variant; как только сцена закончилась взрывом, идёт другой случайный вариант той же идеи."""
     from util import NO_WINDOW, check_cancel, ffmpeg_bin
-    sc = SCENES[name][0][variant](random.Random(seed))
-    k = min(width / W, height / H); sc.bw, sc.bh = width / 2 / k, height / 2 / k
-    fade = sc.fade; tr = Canvas(np.zeros((height, width, 3), np.uint8))
+    rnd = random.Random(seed); kinds = SCENES[name][0]
+    k = min(width / W, height / H)
+
+    def scene(v, old=None):
+        q = kinds[v](rnd); q.bw, q.bh, q.over = width / 2 / k, height / 2 / k, False
+        if old:
+            q.hue = getattr(old, "hue", 0) + rnd.uniform(.25, .6)
+            if hasattr(q, "sp"):
+                q.sp.p = old.sp.p
+            else:
+                q.b = old.b  # «Узоры»: шарик летит дальше, меняется только рисунок
+        q.start = lambda: setattr(q, "over", True)  # вместо «заново» — сигнал сменить вариант
+        return q
+    sc = scene(variant); seen = [variant]
+    tr = Canvas(np.zeros((height, width, 3), np.uint8))
     yy, xx = np.mgrid[0:height, 0:width]
     q = np.clip(1 - np.hypot(xx - width / 2, yy - height / 2) / (800 * width / W), 0, 1)[..., None]
     bg = (q * (30, 17, 17) + (9, 7, 7)).astype(np.uint8); small = (width // 4, height // 4)
@@ -799,6 +894,10 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
                 check_cancel()
             for _ in range(SUB):
                 sc.step(1 / FPS / SUB)
+                if sc.over:
+                    skip = seen[-2:] if len(kinds) > 3 else seen[-1:]; seen.append(rnd.choice([v for v in range(len(kinds)) if v not in skip] or [0]))
+                    sc = scene(seen[-1], sc)  # наугад, но не то, что только что было
+            fade = sc.fade
             if fade < 1:
                 cv2.convertScaleAbs(tr.a, tr.a, fade); cv2.subtract(tr.a, (1, 1, 1, 0), tr.a)  # без серых следов
             L = Canvas(cv2.convertScaleAbs(tr.a, None, .55 if fade < 1 else .8)); sc.draw(L, tr, f / FPS + start)
@@ -806,7 +905,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
                 continue
             g = cv2.GaussianBlur(cv2.resize(L.a, small, interpolation=cv2.INTER_AREA), (0, 0), 7 * width / W)
             g = cv2.resize(g, (width, height), interpolation=cv2.INTER_LINEAR)
-            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", getattr(sc, "r", 0) if name == "bubbles" else ())) / (25 if name == "bubbles" else 70))
+            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", ())) / 70)
             p.stdin.write(cv2.add(cv2.add(bg, L.a), cv2.convertScaleAbs(g, None, k)).tobytes())
         p.stdin.close(); ok = p.wait() == 0
     finally:
@@ -819,38 +918,36 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
 
 
 # ---------- запас готовых видео: первые разы рисуем новые, потом берём случайный кусок ----------
-POOL = 3  # сколько готовых видео копить на сцену (или по одному на каждый вариант, если вариантов больше)
-REDONE = {"claws": "2", "press": "2"}  # сцены, которые переделали: старый запас стираем (номер увеличивать)
+POOL = 3  # сколько готовых видео копить на сцену (внутри каждого вариации сменяют друг друга)
+REV = 3  # поднять, если сцены переделали: старый запас сотрётся
 _LOCK = threading.Lock()  # по одному: рисование и так занимает процессор
-
-
-def _parse(f, base):
-    """(длина, вариант) из имени файла запаса; у файлов до 3.20 варианта нет — считаем первым."""
-    q = os.path.basename(f)[len(base):-4].split("_"); return int(q[0]), int(q[1]) if len(q) > 2 else 0
 
 
 def background(name, seconds, height):
     """Путь к видео со сценой нужной высоты и случайное начало. Вариант сцены — наугад."""
     from util import WORK, log
     d = os.path.join(WORK, "balls"); os.makedirs(d, exist_ok=True); height -= height % 2
-    if name in REDONE:  # видео прежней версии сцены больше не нужны
-        for f in glob.glob(os.path.join(glob.escape(d), f"{name}_*.mp4")):
+    kinds = len(SCENES[name][0]); length = 60 if seconds <= 58 else int(seconds) + 2; need = max(POOL, kinds)
+    for f in glob.glob(os.path.join(glob.escape(d), "*.mp4")):  # видео прежних версий больше не нужны
+        if not os.path.basename(f).startswith(f"r{REV}_"):
             try:
                 os.remove(f)
             except OSError:
                 pass
-    base = f"{name}{REDONE.get(name, '')}_{height}_"; kinds = len(SCENES[name][0]); length = 60 if seconds <= 58 else int(seconds) + 2
     with _LOCK:
-        fit = [(f, *_parse(f, base)) for f in glob.glob(os.path.join(glob.escape(d), glob.escape(base) + "*.mp4"))]
-        fit = [q for q in fit if q[1] >= seconds and q[2] < kinds]
+        base = os.path.join(d, f"r{REV}_{name}_{height}_"); fit = []  # r<версия>_<сцена>_<высота>_<длина>_<первый вариант>_<время>.mp4
+        for f in glob.glob(glob.escape(base) + "*.mp4"):
+            ln, v = map(int, f[len(base):].split("_")[:2])
+            if ln >= seconds and v < kinds:
+                fit.append((f, ln, v))
         new = [v for v in range(kinds) if v not in {q[2] for q in fit}]
         # запас растёт постепенно: пока готовых мало — рисуем новое, потом то новое, то готовое
-        if len(fit) >= max(POOL, kinds) and not new or len(fit) >= 2 and random.random() < .5:
+        if len(fit) >= need or len(fit) >= 2 and random.random() < .5:
             f, ln, _ = random.choice(fit)
             return f, random.uniform(0, max(0.0, ln - seconds - .5))
         v = random.choice(new or range(kinds))
         log(f"Рисую новый фон с шариками «{SCENES[name][1]}» (потом буду брать готовые)…")
-        out = os.path.join(d, f"{base}{length}_{v}_{int(time.time() * 1000)}.mp4"); tmp = out + ".tmp"
+        out = f"{base}{length}_{v}_{int(time.time() * 1000)}.mp4"; tmp = out + ".tmp"
         render(name, tmp, length, height, variant=v)
         os.replace(tmp, out)
         return out, 0.0
