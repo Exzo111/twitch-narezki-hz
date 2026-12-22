@@ -12,6 +12,8 @@ Windows-приложение: нарезает Twitch-стримы (IRL / just c
 - `app/transcribe.py` — faster-whisper (BatchedInferencePipeline на GPU; «Максимум» — последовательный режим), подсказки из чата, очистка звука, второй проход при малом числе слов.
 - `app/render.py` — ffmpeg + libass; чат картинками через `emotes.py` (PIL); кодировщик NVENC → AMF → QSV → x264 (`util.encoder()`).
 - `app/balls.py` — фоны с шариками (8 идей, у каждой 2–6 вариаций в `SCENES`; после взрыва в том же видео идёт другая случайная вариация; OpenCV); галочки в cfg `balls`, запас видео в `temp/balls` (переделал сцену — подними `REV`), превью в `app/ui/balls`.
+  Запас на 60 сек рисует кнопка «Подготовить заранее» (`balls_prepare`, `gui._prep_loop` → отдельный процесс `balls.py <сцена> <вариант>`, на время нарезки пауза).
+- Индикатор скорости в настройках — `spdCost()` в `index.html`; калибруется по `temp/speed.json` последней нарезки. Новая функция, влияющая на скорость, — добавь её туда.
 - `app/notify.py`, `app/tgbot.py` — Telegram: свой бот или общий через Cloudflare Worker (`relay/worker.js`, адрес в `app/relay.txt`).
 - `app/updater.py` — обновление из этого GitHub-репозитория (поэтому репозиторий должен быть публичным, иначе обновления и установщик сломаются).
 - `app/setup.cs` — тихий установщик (`StreamClipperSetup.exe` в корне): портативный Python в `python\`, pip, FFmpeg, TwitchDownloaderCLI, скрытие служебных файлов.

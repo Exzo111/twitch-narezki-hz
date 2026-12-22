@@ -43,6 +43,7 @@ DEFAULTS = {
     "keep_temp_files": False,
     "animations": [],
     "balls": [],
+    "balls_prepare": False,
     "update_repo": "Exzo111/twitch-narezki-hz",
     "watch_enabled": False,
     "open_folder_when_done": True,
@@ -232,6 +233,8 @@ def load_config():
     with _CFG_LOCK:
         user = _read_user_config()
     cfg.update({k: v for k, v in user.items() if not k.startswith("_")})
+    if "curves" in (cfg.get("balls") or []):  # «Узоры» заменены на «Битву цветов» — галочка переходит к ней
+        cfg["balls"] = list(dict.fromkeys("battle" if k == "curves" else k for k in cfg["balls"]))
     return cfg
 
 

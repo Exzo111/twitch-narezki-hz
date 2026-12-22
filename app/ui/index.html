@@ -311,6 +311,17 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 .ly.zoom .ly-z{animation:lyz 4s infinite}
 @keyframes lyz{0%,45%{transform:none}48.5%,84%{transform:scale(1.33)}92%,100%{transform:none}}
 @media (prefers-reduced-motion:reduce){.ly.zoom .ly-z{animation:none;transform:scale(1.33)}}
+.spd{position:sticky;top:-14px;z-index:30;margin-bottom:16px;padding:16px 22px 14px;box-shadow:0 -24px 0 0 var(--bg),0 14px 30px -18px #000}
+.spd-t{font-size:16px}.spd-l{color:var(--c);font-size:16px}.spd .row{gap:10px}.spd #spdM{font-size:13px}
+.spd-b{position:relative;height:22px;border-radius:11px;margin:12px 0 5px;background:linear-gradient(90deg,#35c46a,#a8cf3c 32%,#f0c23a 52%,#f0862e 74%,#e5403c)}
+.spd-b i{position:absolute;top:0;bottom:0;right:0;left:var(--p);background:#18181ad9;border-radius:0 11px 11px 0;transition:left .35s ease}
+.spd-b u{position:absolute;top:-5px;bottom:-5px;left:var(--p);width:8px;margin-left:-4px;border-radius:5px;background:#fff;box-shadow:0 0 0 3px #1b1b1d,0 0 16px var(--c);transition:left .35s ease}
+.spd-s{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+.spd-c{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:13px;min-height:28px}
+.spd-x{padding:3px 10px;border-radius:8px;background:hsl(var(--h) 60% 50% / .16);color:hsl(var(--h) 75% 72%)}
+.prep{display:flex;align-items:center;gap:18px;padding:14px 18px;margin-bottom:14px}.prep b{display:block;font-size:14px}.prep small{display:block;font-size:12px;min-height:18px}
+.prep .bar{margin-top:6px}.prep .btn{flex:none}.prep.full .bar{display:none}.prep.full b{color:#7fd8a0}
+.bl .rdy{display:none;color:#7fd8a0!important}.bl.ready .rdy{display:block}
 .gx-card{display:flex;flex-direction:column}
 .gx{position:relative;flex:1;min-height:190px;border-radius:12px;overflow:hidden;background:#0e0e10;cursor:ew-resize;touch-action:none}
 .gx img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
@@ -392,6 +403,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   </div>
   <div class="drop" id="drop"><div class="ic"><svg class="i"><use href="#i-up"/></svg></div><b>Перетащи ASMR-видео сюда</b><p>мытьё ковров, резка мыла, паркур в Майнкрафте… или нажми, чтобы выбрать</p></div>
   <div class="sec" style="margin-top:8px"><h2>Шарики</h2><span class="mute" style="font-size:13px;margin-left:12px">отметь идеи — у каждой несколько вариаций, при монтаже программа выберет наугад</span><span class="grow"></span><button class="btn sm" id="blAll"></button></div>
+  <div class="card prep" id="prep"><button class="btn sm" id="prepB">Подготовить заранее</button><div class="grow"><b id="prepT"></b><small class="mute" id="prepS"></small><div class="bar"><i id="prepF"></i></div></div></div>
   <div class="bgs bls" id="bls"></div>
   <div class="sec" style="margin-top:22px"><h2>Мои видео</h2><button class="btn sm" data-dir="bg"><svg class="i"><use href="#i-folder"/></svg>Папка фонов</button></div>
   <div class="bgs" id="bgs"></div>
@@ -449,6 +461,10 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 <!-- НАСТРОЙКИ -->
 <section class="page" id="p-set">
   <div class="head"><div><h1>Настройки</h1><p>Сохраняются для всех следующих нарезок</p></div></div>
+  <div class="card spd" id="spd"><div class="row"><b class="spd-t">Скорость нарезки</b><b class="spd-l" id="spdL"></b><span class="grow"></span><span class="mute" id="spdM"></span></div>
+    <div class="spd-b"><i id="spdF"></i><u id="spdK"></u></div>
+    <div class="spd-s"><span>быстро</span><span>средне</span><span>долго</span></div>
+    <div class="spd-c" id="spdC"></div></div>
   <div class="sets">
     <div class="card"><h2>Канал и ролики</h2>
       <div class="field"><div class="lb">Главный канал на Twitch</div><input type="text" id="s-channel" style="height:44px" placeholder="kawaii_cyka"></div>
@@ -711,19 +727,31 @@ $('#drop').onclick = () => api().add_bg_dialog();
 ['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
 ['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { if (ev === 'drop' || e.target === document.documentElement) $('#drop').classList.remove('over'); }));
 /* шарики: галочки */
-let BL = [], bgCount = 0;
+let BL = [], bgCount = 0, SP = null;
 const bgBadge = () => $('#bgN').textContent = bgCount + BL.filter(x => x.on).length;
 function renderBls(){
-  $('#bls').innerHTML = BL.map(x => `<div class="bg bl ${x.on ? 'on' : ''}" data-bl="${x.id}" role="checkbox" aria-checked="${!!x.on}" tabindex="0"><div class="pic"><img src="balls/${x.id}.jpg" alt=""><video src="balls/${x.id}.webm" muted loop playsinline preload="none"></video><i class="ck"><svg class="i"><use href="#i-check"/></svg></i></div><div class="inf"><b>${esc(x.name)}</b></div></div>`).join('');
+  $('#bls').innerHTML = BL.map(x => `<div class="bg bl ${x.on ? 'on' : ''}" data-bl="${x.id}" role="checkbox" aria-checked="${!!x.on}" tabindex="0"><div class="pic"><img src="balls/${x.id}.jpg" alt=""><video src="balls/${x.id}.webm" muted loop playsinline preload="none"></video><i class="ck"><svg class="i"><use href="#i-check"/></svg></i></div><div class="inf"><b>${esc(x.name)}</b><small class="rdy">готово ✓</small></div></div>`).join('');
   $$('#bls .bl').forEach(el => { const v = el.querySelector('video');
     el.onmouseenter = () => v.play().then(() => el.classList.add('play')).catch(() => {}); el.onmouseleave = () => { v.pause(); el.classList.remove('play'); };
     const tg = () => { const x = BL.find(q => q.id === el.dataset.bl); x.on = !x.on; el.classList.toggle('on', x.on); el.setAttribute('aria-checked', x.on); saveBls(); };
     el.onclick = tg; el.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tg(); } }; });
   blBtn(); }
 const blBtn = () => { $('#blAll').textContent = BL.every(x => x.on) ? 'Снять все' : 'Отметить все'; bgBadge(); };
-async function saveBls(){ blBtn(); await api().set_balls(BL.filter(x => x.on).map(x => x.id)); }
+async function saveBls(){ blBtn(); prepShow(await api().set_balls(BL.filter(x => x.on).map(x => x.id))); }
+/* подготовка запаса */
+const hms = q => q < 60 ? 'меньше минуты' : q < 3600 ? `примерно ${Math.round(q / 60)} мин` : `примерно ${Math.floor(q / 3600)} ч ${Math.round(q % 3600 / 60)} мин`;
+let PR = null;
+function prepShow(d){ if (!d || d.total === undefined) return; PR = d; const full = d.total && d.done >= d.total, b = $('#prepB');
+  $('#prepF').style.width = (d.total ? (d.done + d.frac) / d.total * 100 : 0) + '%'; $('#prep').classList.toggle('full', !!full);
+  b.textContent = d.error && d.on ? 'Попробовать ещё раз' : d.on && !full ? 'Остановить' : 'Подготовить заранее'; b.style.display = full || !d.total ? 'none' : '';
+  $('#prepT').textContent = !d.total ? 'Отметь идеи, чтобы их подготовить' : full ? 'Всё готово: на монтаже шарики больше не рисуются' : d.on && d.error ? 'Не получилось подготовить' : d.on ? (d.paused ? `Пауза, пока идёт нарезка: готово ${d.done} из ${d.total}` : `Готовлю видео с шариками: ${d.done} из ${d.total}`) : `Готово ${d.done} из ${d.total}`;
+  $('#prepS').textContent = full ? 'После перезапуска ничего нажимать не нужно' : !d.total ? '' : d.on && d.error ? 'Шарики нарисуются во время нарезки. Подробности в логе' : d.on ? (d.eta && !d.paused ? 'Осталось ' + hms(d.eta) + '. ' : '') + 'Можно закрыть программу, потом она продолжит сама' : 'Нарисует всё сейчас, чтобы потом нарезка шла быстрее';
+  $$('#bls .bl').forEach(el => el.classList.toggle('ready', d.ready.includes(el.dataset.bl))); }
+app.onPrep = prepShow;
+$('#prepB').onclick = async () => prepShow(await api().prep_toggle(!(PR && PR.on && !PR.error)));
 $('#blAll').onclick = () => { const on = !BL.every(x => x.on); BL.forEach(x => x.on = on); renderBls(); saveBls(); };
 async function loadBgs(){
+  api().prep_state().then(prepShow).catch(() => {});
   const list = await api().list_bgs(); bgCount = list.length; bgBadge(); const b = $('#bgs');
   b.innerHTML = list.length ? list.map(x => `<div class="bg"><div class="pic" data-open="${esc(x.path)}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<button class="icon-btn" data-del="${esc(x.path)}" title="Удалить"><svg class="i"><use href="#i-trash"/></svg></button></div><div class="inf"><b>${esc(x.name)}</b><small>${fmt(x.dur)} · ${x.mb} МБ</small></div></div>`).join('')
     : `<div class="empty" style="grid-column:1/-1"><b>Своих видео пока нет</b>Перетащи их в рамку выше или добавь по ссылке с YouTube. Если нет ни видео, ни отмеченных шариков, снизу будет размытый стример</div>`;
@@ -805,6 +833,26 @@ function preview(){
 }
 $('#p-set').addEventListener('input', preview); $('#p-set').addEventListener('change', preview);
 function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.setProperty('--p', p + '%'); const st = parseFloat(f.dataset.step); const dec = st < 0.1 ? 2 : st < 1 ? 1 : 0; f.querySelector('output').textContent = (+r.value).toFixed(dec) + (f.dataset.u || ''); }
+/* индикатор скорости: сколько займёт нарезка с этими настройками (замеры монтажа — на ролике 31 сек) */
+const SPX = {clarity: .11, zoom: .33, glow: .40, smooth: 6.4};
+function spdNow(){ const sg = (id, d) => ($(id + ' button.on') || {}).dataset?.v || d;
+  return {clips: rv('clips_per_stream') || 8, min: rv('min_clip_seconds') || 12, max: rv('max_clip_seconds') || 45, clarity: rv('clarity') > 0, zoom: $('#s-zoom').checked, glow: rv('glow') > 0, smooth: sg('#s-smooth', 'off') === 'strong', q: sg('#s-quality', 'good'), balls: SP ? SP.balls_left : 0}; }
+function spdCost(c){ const S = SP || {nvidia: true, gpu: true, parallel: 3, own: 0}, L = S.last, mul = x => (S.gpu ? .65 : 1) + SPX.clarity * !!x.clarity + SPX.zoom * !!x.zoom + SPX.glow * !!x.glow + SPX.smooth * !!x.smooth;
+  const Q = S.nvidia ? {fast: 5, good: 7, best: 22} : {fast: 40, good: 60, best: 170}; let km = .8 / S.parallel, kq = 1;
+  if (L && L.clips) { const o = L.cfg || {}; km = L.render / (L.clips * L.seconds * mul({clarity: o.clarity > 0, zoom: o.zoom_moments, glow: o.glow > 0, smooth: o.smooth === 'strong'})); kq = L.subs / (L.cands * (Q[o.subtitle_quality] || Q.good)); km = Math.max(.05, Math.min(8, km)); kq = Math.max(.2, Math.min(6, kq)); }
+  const on = BL.filter(x => x.on).length, len = c.min + .45 * (Math.max(c.max, c.min) - c.min), draw = Math.min(c.clips * on / Math.max(1, on + S.own), c.balls) * 90;
+  return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw; }
+function spdShow(){ if (!$('[data-r="clarity"] input')) return; const c = spdNow(), t = spdCost(c), lite = {clips: 3, min: 8, max: 20, clarity: false, zoom: false, glow: false, smooth: false, q: 'fast', balls: 0};
+  const lo = spdCost(lite), hi = spdCost({clips: 15, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
+  const col = `hsl(${Math.round(130 * (1 - p) ** 1.05)} 75% 52%)`, box = $('#spd'); box.style.setProperty('--p', p * 100 + '%'); box.style.setProperty('--c', col);
+  $('#spdL').textContent = p < .25 ? 'очень быстро' : p < .45 ? 'быстро' : p < .62 ? 'средне' : p < .8 ? 'долго' : 'очень долго';
+  $('#spdM').textContent = SP && SP.last ? `нарезка займёт ${hms(t)}, без скачивания звука` : 'точное время появится после первой нарезки';
+  const N = [['smooth', 'Плавность'], ['glow', 'Свечение'], ['zoom', 'Зум'], ['clarity', 'Чёткость'], ['q', 'Качество субтитров'], ['balls', 'Шарики не подготовлены'], ['clips', `Роликов: ${c.clips}`], ['max', `Длина до ${c.max} сек`]];
+  const w = N.map(([k, n]) => [n, (t - spdCost({...c, [k]: k === 'clips' ? Math.min(8, c.clips) : k === 'max' ? Math.min(45, c.max) : lite[k]})) / t]).filter(x => x[1] > .03).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  $('#spdC').innerHTML = w.length ? '<span class="mute">Замедляет:</span>' + w.map(([n, v]) => `<span class="spd-x" style="--h:${Math.round(120 * (1 - Math.min(1, v * 1.6)))}">${n} <b>${Math.round(v * 100)}%</b></span>`).join('') : '<span class="mute">Ничего лишнего, быстрее уже некуда</span>'; }
+async function spdLoad(){ try { const q = await api().speed_info(); if (q && q.parallel) SP = q; } catch (e) {} spdShow(); }
+$('#p-set').addEventListener('click', () => setTimeout(spdShow, 0)); $('#p-set').addEventListener('input', () => setTimeout(spdShow, 0));
+
 /* живой пример раскладки: те же расчёты кадра, что в render.py и faces.py */
 const LY_SCENE = {w: 1920, h: 1080, cx: 1010, cy: 430, img: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4d7a"/><stop offset="1" stop-color="#2b3550"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><rect x="180" y="160" width="420" height="300" rx="14" fill="#7d92b8"/><rect x="1430" y="240" width="260" height="560" rx="14" fill="#8a6a52"/><path d="M620 1080q30-400 390-400t390 400z" fill="#38435c"/><rect x="940" y="560" width="140" height="180" rx="60" fill="#c99a7b"/><ellipse cx="1010" cy="430" rx="150" ry="195" fill="#dcae8d"/><path d="M850 400q0-215 160-215t160 215q-60-120-160-120t-160 120z" fill="#3a2a22"/><circle cx="955" cy="425" r="14" fill="#2a2020"/><circle cx="1065" cy="425" r="14" fill="#2a2020"/><path d="M960 530q50 38 100 0" stroke="#8a4a40" stroke-width="12" fill="none" stroke-linecap="round"/></svg>')};
 let LY = null, lyBusy = false;
@@ -822,7 +870,7 @@ async function layBg(){ const on = BL.filter(x => x.on); let list = []; try { li
   const a = [...on.map(x => `<video src="balls/${x.id}.webm" autoplay muted loop playsinline></video>`), ...own.map(x => `<img src="${x.thumb}" alt="">`)];
   $('#lyBot').innerHTML = a.length ? a[Math.floor(Math.random() * a.length)] : '<img src="balls/claws.jpg" alt="" style="opacity:.35">'; }
 $('#lyNext').onclick = () => { layFrame(); layBg(); }; $('#s-zoom').onchange = layPv;
-$('nav button[data-p=set]').addEventListener('click', () => { layBg(); if (!LY) { LY = LY_SCENE; $('#lyImg').src = LY.img; layFrame(); } setTimeout(layPv, 0); });
+$('nav button[data-p=set]').addEventListener('click', () => { spdLoad(); layBg(); if (!LY) { LY = LY_SCENE; $('#lyImg').src = LY.img; layFrame(); } setTimeout(layPv, 0); });
 
 /* пример свечения: те же формулы, что в монтаже (render.py, _glow_chain) */
 const GX_SCENE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0f1a"/><stop offset="1" stop-color="#2b2433"/></linearGradient></defs><rect width="960" height="540" fill="url(#s)"/><path d="M0 170h170v370H0zM800 130h160v410H800z" fill="#15151d"/><path d="M170 230h150v310H170zM660 210h140v330H660z" fill="#1c1b26"/><path d="M330 540L455 330h50L630 540z" fill="#262631"/>${[[30,210],[90,210],[30,280],[90,350],[200,270],[260,330],[690,250],[740,310],[840,180],[900,250],[840,320]].map(([x,y]) => `<rect x="${x}" y="${y}" width="32" height="42" fill="#ffd98a"/>`).join('')}${[[250,150,13],[390,230,8],[580,230,8],[720,150,13]].map(([x,y,r]) => `<path d="M${x} ${y}V500" stroke="#0c0c12" stroke-width="${r/2}"/><circle cx="${x}" cy="${y}" r="${r}" fill="#fff6dc"/>`).join('')}<rect x="190" y="410" width="110" height="34" rx="6" fill="none" stroke="#ff5fa8" stroke-width="6"/><rect x="680" y="400" width="100" height="34" rx="6" fill="none" stroke="#6fe8ff" stroke-width="6"/><circle cx="445" cy="420" r="8" fill="#fff"/><circle cx="485" cy="420" r="8" fill="#fff"/></svg>`);

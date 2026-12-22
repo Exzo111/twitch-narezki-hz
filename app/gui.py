@@ -176,6 +176,7 @@ class Api:
         self._window = None
         _yt_update_soon()  # раз в 3 дня тихо обновляем загрузчик YouTube
         self._job_thread = None
+        self._prep = {"proc": None, "frac": 0.0, "paused": False, "speed": None, "fails": 0, "wake": threading.Event()}
         self._cfg = load_config()
         self._lwc = 0
         self._skip_urls = set()
@@ -846,12 +847,126 @@ class Api:
                 log(f"Не удалил: {e}")
         return False
 
+    # подготовка запаса шариков: по одному видео в отдельном процессе с низким приоритетом
+    def prep_state(self):
+        import balls
+        on = [k for k in balls.SCENES if k in (self._cfg.get("balls") or [])]
+        left = balls.missing(on)
+        total = sum(balls.need(k) for k in on)
+        p = self._prep
+        eta = None
+        if p["speed"]:
+            eta = max(0, int(p["speed"] * (len(left) - (p["frac"] if p["proc"] else 0))))
+        return {"on": bool(self._cfg.get("balls_prepare")), "done": total - len(left), "total": total, "frac": p["frac"] if p["proc"] and left else 0,
+                "paused": p["paused"], "error": p["fails"] >= 3, "eta": eta, "ready": [k for k in balls.SCENES if not balls.missing([k])]}
+
+    def prep_toggle(self, on):
+        """Кнопка «Подготовить заранее» / «Остановить». Помнится: после перезапуска программа сама доделает начатое."""
+        save_config({"balls_prepare": bool(on)})
+        self._cfg = load_config()
+        self._prep["fails"] = 0
+        pr = self._prep["proc"]
+        if not on and pr:
+            try:
+                pr.kill()
+            except OSError:
+                pass
+        self._prep["wake"].set()
+        return self.prep_state()
+
+    def _busy(self):
+        e = getattr(self, "_edit_job", None)
+        return bool(self._job_thread and self._job_thread.is_alive() or e and e.is_alive())
+
+    def _prep_loop(self):
+        import balls
+        p = self._prep
+        try:
+            balls.cleanup(0)  # при запуске ничего не рисуется — недорисованное можно стереть
+        except Exception:
+            pass
+        def pause(on):
+            p["paused"] = on
+            try:
+                if on:
+                    open(balls.pause_flag(), "w").close()
+                elif os.path.exists(balls.pause_flag()):
+                    os.remove(balls.pause_flag())
+            except OSError as e:
+                log(f"Подготовка шариков: {str(e)[:150]}")
+
+        while True:
+            pr = None
+            p["wake"].wait(5)
+            p["wake"].clear()
+            try:
+                cfg = load_config()
+                todo = balls.missing([k for k in balls.SCENES if k in (cfg.get("balls") or [])]) if cfg.get("balls_prepare") else []
+                if not todo or self._busy() or p["fails"] >= 3:
+                    if p["paused"] != bool(todo and self._busy()):
+                        p["paused"] = bool(todo and self._busy())
+                        self._js("onPrep", self.prep_state())
+                    continue
+                name, v = todo[0]
+                t0, idle = time.time(), 0.0
+                pause(False)
+                pr = subprocess.Popen([sys.executable, os.path.join(APP_DIR, "balls.py"), name, str(v)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True, creationflags=NO_WINDOW | (0x4000 if os.name == "nt" else 0))
+                p.update(proc=pr, frac=0.0)
+                self._js("onPrep", self.prep_state())
+
+                def read(out=pr.stdout):
+                    for ln in out:
+                        if ln.startswith("@@"):
+                            p["frac"] = float(ln[2:])
+                threading.Thread(target=read, daemon=True).start()
+                shown = 0
+                while pr.poll() is None:
+                    time.sleep(.5)
+                    busy = self._busy()
+                    if busy != p["paused"]:  # идёт нарезка — ждём, чтобы ей не мешать
+                        pause(busy)
+                        self._js("onPrep", self.prep_state())
+                    if p["paused"]:
+                        idle += .5
+                    elif time.time() - shown > 2:
+                        shown = time.time()
+                        self._js("onPrep", self.prep_state())
+                if pr.returncode == 0:
+                    p["speed"] = time.time() - t0 - idle
+                    p["fails"] = 0
+                elif load_config().get("balls_prepare"):
+                    p["fails"] += 1
+                    if p["fails"] == 3:
+                        log("Шарики заранее не рисуются — нарисую по ходу монтажа. Пришли эту строку создателю программы.")
+                    if not self._busy():
+                        balls.cleanup(0)
+                elif not self._busy():
+                    balls.cleanup(0)
+                p.update(proc=None, frac=0.0, paused=False)
+                self._js("onPrep", self.prep_state())
+                p["wake"].set()
+            except Exception as e:
+                if pr and pr.poll() is None:
+                    pr.kill()
+                p.update(proc=None, frac=0.0, paused=False)
+                log(f"Подготовка шариков: {str(e)[:150]}")
+                time.sleep(20)
+
+    def speed_info(self):
+        """Для индикатора скорости: видеокарта, последнее измерение и сколько шариков ещё не готово."""
+        from util import encoder, has_nvidia, read_json, render_parallel
+        import balls
+        return {"gpu": encoder() != "libx264", "nvidia": bool(has_nvidia()), "parallel": render_parallel(), "last": read_json(os.path.join(WORK, "speed.json"), None),
+                "balls_left": len(balls.missing([k for k in (self._cfg.get("balls") or []) if k in balls.SCENES])), "own": len(self._bg_files())}
+
     def set_balls(self, names):
         """Галочки сцен с шариками на вкладке «Фоны»."""
         import balls
         save_config({"balls": [k for k in balls.SCENES if k in (names or [])]})
         self._cfg = load_config()
-        return self._cfg["balls"]
+        self._prep["wake"].set()
+        return self.prep_state()
 
     def bg_options(self, mode, animations):
         save_config({"background": mode, "animations": list(animations)})
@@ -973,6 +1088,7 @@ class Api:
         except Exception as e:
             log(f"Перетаскивание файлов недоступно ({e}) — добавляй фоны кнопкой")
         threading.Thread(target=self._tidy, daemon=True).start()
+        threading.Thread(target=self._prep_loop, daemon=True).start()
         self._background_loops()
 
     def _tidy(self):

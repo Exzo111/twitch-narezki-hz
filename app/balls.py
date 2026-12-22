@@ -288,46 +288,6 @@ class Ball:
         return a
 
 
-class Curves:
-    """Узоры: светящиеся фигуры рисуют сами себя, крутятся и меняются, внутри летает шарик."""
-    fade = .90
-    R = 450
-    ROSE = ((5, 1), (3, 1), (7, 2), (4, 1), (7, 3), (8, 3), (6, 1))
-    LISS = ((3, 4), (5, 4), (2, 3), (5, 6), (3, 5))
-
-    def __init__(self, rnd):
-        self.rnd = rnd; self.b = Ball(rnd, 20, 600); self.hue = rnd.random(); self.i = rnd.randrange(99); self.t = 0.0; self.hit = 0.0
-
-    def step(self, dt):
-        self.b.step(dt, 450); self.t += dt; self.hit = max(0, self.hit - 3 * dt)
-        if self.b.bounce(self.R - 5) is not None:
-            self.hit = 1
-        if self.t > 9:
-            self.start()
-
-    def start(self):
-        self.t = 0; self.i += 1; self.hue += .21
-
-    def big(self, n, d):
-        u = np.linspace(0, math.tau * d, 1600); r = 395 * np.cos(n / d * u); return r * np.cos(u), r * np.sin(u)
-
-    def _path(self, L, x, y, rot, hue, th, lo, hi):
-        c, s = math.cos(rot), math.sin(rot); p = np.stack([CX + x * c - y * s, CY + x * s + y * c], 1); n = len(p); m = 40
-        for i in range(m):
-            a, b = max(lo, i / m), min(hi, (i + 1) / m)
-            if b > a:
-                line(L, p[int(a * n):int(b * n) + 2], hsv(hue + i / m * .55, .8), th)
-
-    def draw(self, L, tr, t):
-        g = lambda v: max(0.0, min(1.0, v)) ** .8  # noqa: E731
-        hi, lo = g(self.t / 3), g((self.t - 6.5) / 2.5); n, d = self.ROSE[self.i % len(self.ROSE)]; f, q = self.LISS[self.i % len(self.LISS)]
-        x, y = self.big(n, d)
-        self._path(L, x, y, t * .35, self.hue, 6, lo, hi)
-        u = np.linspace(0, math.tau, 900); self._path(L, 200 * np.sin(f * u + t * .5), 200 * np.sin(q * u), -t * .6, self.hue + .45, 5, lo, hi)
-        arc(L, self.R, 0, math.tau, hsv(self.hue, .5, .3 + .7 * self.hit), 6); b = self.b
-        disc(tr, b.x, b.y, b.r * .85, hsv(self.hue + .8, .5)); disc(L, b.x, b.y, b.r, (255, 255, 255))
-
-
 def separate(p, v, r, hit):
     """Шарики расталкивают друг друга; hit — заодно обменяться скоростью."""
     n = len(p)
@@ -801,6 +761,148 @@ class SawSwing(Saws):
             disc(L, CX + o[0], CY + o[1], q, STEEL(v))
 
 
+class Battle:
+    """Битва цветов: шарики каждой команды перекрашивают чужие плитки. Захватил много — получил ещё шарик, поймал звезду — закрасил большой кусок.
+    Команда без земли вылетает, последняя заливает весь круг. Кольцо снаружи — у кого сколько земли."""
+    fade = .80
+    R, TEAMS, SHAPE, r = 424, 2, "square", 21.
+    LIFE = 15.0  # после этого времени лидер красит шире, чтобы бой не затянулся
+
+    def __init__(self, rnd):
+        self.rnd = rnd; self.sp = Sparks(); self.hue = rnd.random(); self.map = None; self.cent = self.tiles(); self.start()
+
+    def tiles(self):
+        """Центры плиток и карта «точка поля -> номер плитки»."""
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32); dx, dy = xx - CX, yy - CY; rr = np.hypot(dx, dy); R = self.R
+        if self.SHAPE == "darts":  # кирпичики по кругу
+            ring = np.minimum((rr / (R / 9)).astype(int), 8); cnt = np.array([1, 6, 12, 18, 24, 30, 36, 42, 48]); base = np.concatenate([[0], np.cumsum(cnt)[:-1]])
+            an = (np.arctan2(dy, dx) + math.pi) / math.tau; idx = base[ring] + ((an + ring * .013) % 1 * cnt[ring]).astype(int)
+        else:
+            q = 38 if self.SHAPE == "square" else 42; pts = []
+            for j in range(-14, 15):
+                for i in range(-14, 15):
+                    x, y = (i * q, j * q) if self.SHAPE == "square" else ((i + j % 2 / 2) * q, j * q * .866)
+                    if self.SHAPE == "glass":
+                        x += self.rnd.uniform(-.42, .42) * q; y += self.rnd.uniform(-.42, .42) * q
+                    if math.hypot(x, y) < R + q:
+                        pts.append((x, y))
+            pts = np.array(pts, np.float32)
+            if self.SHAPE == "square":
+                gx, gy = np.round(dx / q).astype(int), np.round(dy / q).astype(int); look = -np.ones((60, 60), int)
+                for n, (x, y) in enumerate(pts):
+                    look[int(round(y / q)) + 30, int(round(x / q)) + 30] = n
+                idx = look[np.clip(gy + 30, 0, 59), np.clip(gx + 30, 0, 59)]
+            else:  # ближайший центр
+                best = np.full((H, W), 1e9, np.float32); idx = np.zeros((H, W), int)
+                for n, (x, y) in enumerate(pts):
+                    x0, x1, y0, y1 = (int(max(0, v)) for v in (CX + x - q * 1.5, CX + x + q * 1.5, CY + y - q * 1.5, CY + y + q * 1.5))
+                    d = (dx[y0:y1, x0:x1] - x) ** 2 + (dy[y0:y1, x0:x1] - y) ** 2; b = best[y0:y1, x0:x1]; m = d < b; b[m] = d[m]; idx[y0:y1, x0:x1][m] = n
+        idx[rr > R] = -1; use, inv = np.unique(idx, return_inverse=True); inv = inv.reshape(idx.shape) - (1 if use[0] == -1 else 0); self.idx = inv; n = inv.max() + 1
+        ok = inv >= 0; c = np.bincount(inv[ok], minlength=n); return np.stack([np.bincount(inv[ok], xx[ok], n) / c, np.bincount(inv[ok], yy[ok], n) / c], 1)
+
+    def start(self):
+        T = self.TEAMS; self.t = 0.0; self.win = None; self.end = 0.0; self.boom = 0; n = len(self.cent); turn = self.rnd.uniform(0, math.tau)
+        a = (np.arctan2(self.cent[:, 1] - CY, self.cent[:, 0] - CX) - turn) % math.tau; self.own = np.minimum((a / math.tau * T).astype(int), T - 1)
+        self.glow = np.zeros(n); self.star = []; self.next = 1.2; self.wave = []; self.got = np.zeros(T); self.balls = []; self.alive = [True] * T; self.th = np.array([k / T for k in range(T)]); self.share = np.bincount(self.own, minlength=T) / n
+        for k in range(T):
+            b = turn + (k + .5) * math.tau / T
+            for q in (250, 160)[:2 if T < 5 else 1]:
+                self.add(k, CX + q * math.cos(b), CY + q * math.sin(b))
+
+    def add(self, k, x, y):
+        a = self.rnd.uniform(0, math.tau); self.balls.append([k, x, y, math.cos(a), math.sin(a)])
+
+    def paint(self, k, x, y, rad):
+        d = np.hypot(self.cent[:, 0] - x, self.cent[:, 1] - y); m = (d < rad) & (self.own != k); self.own[m] = k; self.glow[m] = 1; self.got[k] += m.sum() * .4
+
+    def color(self, k, s=.80, v=1.0):
+        return hsv(self.hue + self.th[k], s, v)
+
+    def step(self, dt):
+        self.sp.step(dt); self.t += dt; self.glow = np.maximum(0, self.glow - 3.2 * dt); now = np.bincount(self.own, minlength=self.TEAMS) / len(self.own); self.share += (now - self.share) * min(1, 6 * dt)
+        if self.win is not None:
+            self.end += dt; d = np.hypot(self.cent[:, 0] - CX, self.cent[:, 1] - CY); m = (d < self.end * 620) & (self.own != self.win); self.own[m] = self.win; self.glow[m] = 1
+            if self.end > 1.7 and not self.boom:
+                self.boom = 1
+                for i in range(0, len(self.cent), 3):
+                    self.sp.burst(self.rnd, *self.cent[i], self.hue + self.th[self.win] + self.rnd.uniform(-.05, .05), 3, 900)
+            if self.end > 3.0:
+                self.start()
+            return
+        self.wave = [(k, x, y, q + dt * 2.2, R) for k, x, y, q, R in self.wave if q < 1]
+        if len(self.star) < 2 and self.t > self.next:
+            self.next = self.t + self.rnd.uniform(.8, 1.8)
+            a, q = self.rnd.uniform(0, math.tau), self.R * .82 * math.sqrt(self.rnd.random()); self.star.append((CX + q * math.cos(a), CY + q * math.sin(a), self.t))
+        for q in list(self.star):
+            for b in self.balls:
+                if math.hypot(b[1] - q[0], b[2] - q[1]) < self.r + 38:
+                    R = 120 + min(100, 3.5 * self.t); self.paint(b[0], *q[:2], R); self.wave.append((b[0], *q[:2], 0.0, R)); self.sp.burst(self.rnd, *q[:2], self.hue + self.th[b[0]], 90, 800); self.star.remove(q); break
+        speed = (470 + 9 * self.t) * dt; A = np.arange(12) * math.tau / 12; ca, sa = np.cos(A), np.sin(A); new = []
+        for b in self.balls:
+            k = b[0]; b[1] += b[3] * speed; b[2] += b[4] * speed; dx, dy = b[1] - CX, b[2] - CY; d = math.hypot(dx, dy)
+            if d > self.R - self.r:
+                nx, ny = dx / d, dy / d; q = b[3] * nx + b[4] * ny; b[1], b[2] = CX + nx * (self.R - self.r), CY + ny * (self.R - self.r)
+                if q > 0:
+                    j = self.rnd.uniform(-.25, .25); b[3] -= 2 * q * nx; b[4] -= 2 * q * ny; b[3], b[4] = b[3] * math.cos(j) - b[4] * math.sin(j), b[3] * math.sin(j) + b[4] * math.cos(j)
+            X = np.clip(b[1] + ca * self.r, 0, W - 1).astype(int); Y = np.clip(b[2] + sa * self.r, 0, H - 1).astype(int); t = self.idx[Y, X]; m = (t >= 0) & (self.own[np.maximum(t, 0)] != k)
+            if m.any():
+                nx, ny = -ca[m].sum(), -sa[m].sum(); q = math.hypot(nx, ny)
+                for i in set(t[m][np.argsort(-(ca[m] * b[3] + sa[m] * b[4]))][:2].tolist()):
+                    self.own[i] = k; self.glow[i] = 1; self.got[k] += 1
+                if self.t > self.LIFE and k == np.bincount(self.own, minlength=self.TEAMS).argmax():
+                    self.paint(k, b[1], b[2], 50 + 3 * (self.t - self.LIFE))
+                if self.rnd.random() < .5:
+                    self.sp.burst(self.rnd, b[1], b[2], self.hue + self.th[k], 3, 200)
+                if q > .3:
+                    nx, ny = nx / q, ny / q; q = b[3] * nx + b[4] * ny
+                    if q < 0:
+                        b[3] -= 2 * q * nx; b[4] -= 2 * q * ny
+                j = self.rnd.uniform(-.10, .10); b[3], b[4] = b[3] * math.cos(j) - b[4] * math.sin(j), b[3] * math.sin(j) + b[4] * math.cos(j)
+        late = self.t > self.LIFE; cnt = np.bincount(self.own, minlength=self.TEAMS); lead = int(cnt.argmax()); have = [sum(b[0] == k for b in self.balls) for k in range(self.TEAMS)]
+        for k in range(self.TEAMS):
+            if self.alive[k] and self.got[k] >= 85 + 25 * have[k] and have[k] < 7:  # награда за захват
+                self.got[k] = 0
+                if late and k != lead:
+                    continue
+                b = next(q for q in self.balls if q[0] == k); new.append((k, b[1], b[2])); self.sp.burst(self.rnd, b[1], b[2], self.hue + self.th[k], 40, 450)
+            if self.alive[k] and cnt[k] < (.10 if late else .05) * 2 / max(2, self.TEAMS * .6) * len(self.own):  # земли не осталось — вылет
+                self.alive[k] = False; foe = [q for q in self.balls if q[0] != k]
+                for b in self.balls:
+                    if b[0] == k:
+                        self.sp.burst(self.rnd, b[1], b[2], self.hue + self.th[k], 70, 700)
+                self.balls = foe; m = np.flatnonzero(self.own == k)
+                for i in m:
+                    o = [j for j in range(self.TEAMS) if self.alive[j]]; self.own[i] = min(o, key=lambda j: min(math.hypot(b[1] - self.cent[i, 0], b[2] - self.cent[i, 1]) for b in self.balls if b[0] == j)); self.glow[i] = 1
+        for q in new:
+            self.add(*q)
+        left = [k for k in range(self.TEAMS) if self.alive[k]]
+        if len(left) == 1 or cnt.max() > .84 * len(self.own):
+            self.win = int(cnt.argmax()); self.balls = [b for b in self.balls if b[0] == self.win]
+
+    def draw(self, L, tr, t):
+        if self.map is None:  # карта под размер картинки и тёмные швы между плитками
+            h, w = L.a.shape[:2]; X = np.clip(((np.arange(w) - L.ox) / L.k).round().astype(int), 0, W - 1); Y = ((np.arange(h) - L.oy) / L.k).round().astype(int); m = self.idx[np.clip(Y, 0, H - 1)][:, X]; m[(Y < 0) | (Y >= H)] = -1
+            e = np.zeros((h, w), np.uint8); e[:, 1:] |= m[:, 1:] != m[:, :-1]; e[1:] |= m[1:] != m[:-1]; e = cv2.dilate(e, np.ones((3, 3), np.uint8)); e = 255 - cv2.GaussianBlur(e * 215, (0, 0), .8 * max(.5, L.k)); self.map = (m + 1).astype(np.int32); self.seam = cv2.merge([e] * 3)
+        if not self.boom:
+            base = np.array([self.color(k, .82, .50) for k in range(self.TEAMS)], float)[self.own]; hot = np.array([self.color(k, .35, 1) for k in range(self.TEAMS)], float)[self.own]; g = self.glow[:, None] * .85
+            lut = np.zeros((len(self.own) + 1, 3), np.uint8); lut[1:] = base * (1 - g) + hot * g; cv2.max(L.a, cv2.multiply(lut[self.map], self.seam, scale=1 / 255), L.a)
+            a = -math.pi / 2
+            for k in range(self.TEAMS):  # кольцо со счётом
+                q = self.share[k] * math.tau
+                if q > .03:
+                    arc(L, self.R + 24, a + .012, a + q - .012, self.color(k), 16)
+                a += q
+        for k, x, y, q, R in self.wave:
+            disc(L, x, y, R * (.3 + .8 * q), self.color(k, .4, 1 - q), 14 * (1 - q) + 2)
+        for x, y, t0 in self.star if self.win is None else ():
+            q = min(1, (self.t - t0) * 4); z = (36 + 4 * math.sin(self.t * 7)) * q; a = self.t * 2 + np.arange(10) * math.pi / 5; w = np.where(np.arange(10) % 2 == 0, z, z * .48)
+            P = np.stack([x + w * np.cos(a), y + w * np.sin(a)], 1); disc(L, x, y, z * 1.35, (40, 40, 40))
+            cv2.fillPoly(L.a, [((P * L.k + (L.ox, L.oy)) * 16).astype(np.int32)], (120, 235, 255), cv2.LINE_AA, SH); line(L, P, (255, 255, 255), 4, True)
+        for k, x, y, *_ in self.balls:
+            c = self.color(k, .55); disc(tr, x, y, self.r * .8, c); disc(L, x, y, self.r + 3, (10, 8, 8)); disc(L, x, y, self.r, (255, 255, 255)); disc(L, x, y, self.r - 5, self.color(k))
+        self.sp.draw(L)
+
+
 # ---------- вариации: в программе видна только общая идея, вариант выбирается наугад при монтаже ----------
 
 class PressCross(Press):
@@ -847,22 +949,28 @@ class RingsTwo(Rings):
     COUNT, R0, GAP, TH, HOLES = 6, 125, 62, 13, 2
 
 
-class CurvesSpiro(Curves):
-    """Спирограф."""
-    ROSE = ((7, 3), (8, 3), (9, 4), (5, 2), (11, 4), (10, 3))
+class BattleHex(Battle):
+    """Три команды на сотах."""
+    TEAMS, SHAPE = 3, "hex"
 
-    def big(self, n, d):
-        R, q = 1.0, d / n; u = np.linspace(0, math.tau * d, 1800); k = (R - q) / q; e = q * 1.9
-        x, y = (R - q) * np.cos(u) + e * np.cos(k * u), (R - q) * np.sin(u) - e * np.sin(k * u); m = 395 / (R - q + e); return x * m, y * m
+
+class BattleGlass(Battle):
+    """Шесть команд на осколках."""
+    TEAMS, SHAPE = 6, "glass"
+
+
+class BattleDarts(Battle):
+    """Четыре команды на мишени."""
+    TEAMS, SHAPE = 4, "darts"
 
 
 SCENES = {"claws": ((Claws, ClawsTwo, ClawsRing, ClawOne, ClawsFour, ClawsAll), "Клешни"), "press": ((Press, PressCross, PressSpin), "Прессы"),
           "tentacles": ((Tentacles, Octopus, TentaclesMany), "Щупальца"), "split": ((Split, SplitBig, SplitSwirl), "Раздвоение"),
           "saw": ((Saws, SawGiant, SawRim, SawSwing), "Пила"), "grow": ((Grow, GrowNeon, GrowTriple), "Рост"),
-          "rings": ((Rings, RingsMany, RingsTwo), "Кольца"), "curves": ((Curves, CurvesSpiro), "Узоры")}
+          "rings": ((Rings, RingsMany, RingsTwo), "Кольца"), "battle": ((Battle, BattleHex, BattleGlass, BattleDarts), "Битва цветов")}
 
 
-def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=0):
+def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=0, tick=None):
     """Рисует сцену в файл без звука. start — сколько секунд сцены пропустить.
     Начинает с варианта variant; как только сцена закончилась взрывом, идёт другой случайный вариант той же идеи."""
     from util import NO_WINDOW, check_cancel, ffmpeg_bin
@@ -873,10 +981,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
         q = kinds[v](rnd); q.bw, q.bh, q.over = width / 2 / k, height / 2 / k, False
         if old:
             q.hue = getattr(old, "hue", 0) + rnd.uniform(.25, .6)
-            if hasattr(q, "sp"):
-                q.sp.p = old.sp.p
-            else:
-                q.b = old.b  # «Узоры»: шарик летит дальше, меняется только рисунок
+            q.sp.p = old.sp.p
         q.start = lambda: setattr(q, "over", True)  # вместо «заново» — сигнал сменить вариант
         return q
     sc = scene(variant); seen = [variant]
@@ -891,7 +996,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
     try:
         for f in range(-int(start * FPS), int(seconds * FPS)):
             if f % 30 == 0:
-                check_cancel()
+                tick(max(0, f) / (seconds * FPS)) if tick else check_cancel()
             for _ in range(SUB):
                 sc.step(1 / FPS / SUB)
                 if sc.over:
@@ -917,37 +1022,92 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
         raise RuntimeError("не получилось записать видео с шариками")
 
 
-# ---------- запас готовых видео: первые разы рисуем новые, потом берём случайный кусок ----------
+# ---------- запас готовых видео: рисуем заранее (кнопка «Подготовить заранее») или по ходу монтажа, потом берём случайный кусок ----------
 POOL = 3  # сколько готовых видео копить на сцену (внутри каждого вариации сменяют друг друга)
 REV = 3  # поднять, если сцены переделали: старый запас сотрётся
+LENGTH = 60  # длина одного видео; если ролик длиннее, оно идёт по кругу
+TALL = 1220  # рисуем с запасом по высоте: одно видео подходит под любую «Высоту стримера»
 _LOCK = threading.Lock()  # по одному: рисование и так занимает процессор
 
 
-def background(name, seconds, height):
-    """Путь к видео со сценой нужной высоты и случайное начало. Вариант сцены — наугад."""
-    from util import WORK, log
-    d = os.path.join(WORK, "balls"); os.makedirs(d, exist_ok=True); height -= height % 2
-    kinds = len(SCENES[name][0]); length = 60 if seconds <= 58 else int(seconds) + 2; need = max(POOL, kinds)
-    for f in glob.glob(os.path.join(glob.escape(d), "*.mp4")):  # видео прежних версий больше не нужны
-        if not os.path.basename(f).startswith(f"r{REV}_"):
+def _dir():
+    from util import WORK
+    d = os.path.join(WORK, "balls"); os.makedirs(d, exist_ok=True); return d
+
+
+def _stock(name, height=None):
+    """Готовые видео сцены: [(файл, длина, первый вариант)]. Имя: r<версия>_<сцена>_<высота>_<длина>_<вариант>_<время>.mp4"""
+    out, base = [], os.path.join(_dir(), f"r{REV}_{name}_")
+    for f in glob.glob(glob.escape(base) + "*.mp4"):
+        try:
+            h, ln, v = map(int, f[len(base):].split("_")[:3])
+        except ValueError:
+            continue
+        if h in (TALL, height) and v < len(SCENES[name][0]):
+            out.append((f, ln, v))
+    return out
+
+
+def need(name):
+    return max(POOL, len(SCENES[name][0]))
+
+
+def missing(names):
+    """Чего не хватает для полного запаса: [(сцена, вариант)]."""
+    out = []
+    for n in names:
+        have = [q[2] for q in _stock(n)]; left = need(n) - len(have)
+        new = [v for v in range(len(SCENES[n][0])) if v not in have] + list(range(len(SCENES[n][0])))
+        out += [(n, v) for v in new[:max(0, left)]]
+    return out
+
+
+def make(name, variant, tick=None):
+    out = os.path.join(_dir(), f"r{REV}_{name}_{TALL}_{LENGTH}_{variant}_{int(time.time() * 1000)}.mp4"); tmp = out + ".tmp"
+    render(name, tmp, LENGTH, TALL, variant=variant, tick=tick)
+    os.replace(tmp, out)
+    return out
+
+
+def cleanup(tmp_age=12 * 3600):
+    """Видео прежних версий сцен и недорисованное больше не нужны."""
+    for f in glob.glob(os.path.join(glob.escape(_dir()), "*.mp4*")):
+        if not os.path.basename(f).startswith(tuple(f"r{REV}_{n}_" for n in SCENES)) or f.endswith(".tmp") and time.time() - os.path.getmtime(f) > tmp_age:
             try:
                 os.remove(f)
             except OSError:
                 pass
+
+
+def background(name, seconds, height, ready_first=False):
+    """Путь к видео со сценой и случайное начало. Запас растёт постепенно: пока готовых мало — рисуем новое, потом чаще берём готовое.
+    ready_first — запас готовит кнопка, поэтому на монтаже ничего не рисуем, если есть хоть одно готовое."""
+    from util import log
+    cleanup()
     with _LOCK:
-        base = os.path.join(d, f"r{REV}_{name}_{height}_"); fit = []  # r<версия>_<сцена>_<высота>_<длина>_<первый вариант>_<время>.mp4
-        for f in glob.glob(glob.escape(base) + "*.mp4"):
-            ln, v = map(int, f[len(base):].split("_")[:2])
-            if ln >= seconds and v < kinds:
-                fit.append((f, ln, v))
-        new = [v for v in range(kinds) if v not in {q[2] for q in fit}]
-        # запас растёт постепенно: пока готовых мало — рисуем новое, потом то новое, то готовое
-        if len(fit) >= need or len(fit) >= 2 and random.random() < .5:
+        fit = _stock(name, height)
+        if len(fit) >= need(name) or fit and ready_first or len(fit) >= 2 and random.random() < .5:
             f, ln, _ = random.choice(fit)
             return f, random.uniform(0, max(0.0, ln - seconds - .5))
-        v = random.choice(new or range(kinds))
+        have = [q[2] for q in fit]; kinds = range(len(SCENES[name][0]))
         log(f"Рисую новый фон с шариками «{SCENES[name][1]}» (потом буду брать готовые)…")
-        out = f"{base}{length}_{v}_{int(time.time() * 1000)}.mp4"; tmp = out + ".tmp"
-        render(name, tmp, length, height, variant=v)
-        os.replace(tmp, out)
-        return out, 0.0
+        return make(name, random.choice([v for v in kinds if v not in have] or kinds)), 0.0
+
+
+def pause_flag():
+    return os.path.join(_dir(), "pause")
+
+
+def _worker(name, variant):
+    """Отдельный процесс для подготовки: не тормозит окно. Пока есть файл pause — ждёт. Программу закрыли — печатать некуда, выходит сам."""
+    def tick(q):
+        print(f"@@{q:.3f}", flush=True)
+        while os.path.exists(pause_flag()):
+            time.sleep(.5)
+            print(f"@@{q:.3f}", flush=True)
+    make(name, variant, tick)
+
+
+if __name__ == "__main__":
+    import sys
+    _worker(sys.argv[1], int(sys.argv[2]))

@@ -60,6 +60,40 @@ def parse_chat(path):
     return out
 
 
+COPY_FROM = 13.0  # ближе к началу файла копирование без пережатия может сдвинуть время — там режем с пережатием
+
+
+def cut_piece(src, start, dur, out_path):
+    """Кусок [start, start+dur]. Если можно — просто копия без пережатия (в десятки раз быстрее и без потери качества):
+    в начале файла остаются лишние кадры до нужной секунды, но они помечены «не показывать»."""
+    if start >= COPY_FROM:
+        try:
+            run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", src, "-t", f"{dur:.3f}",
+                 "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", out_path])
+            if _good_copy(out_path, dur):
+                return
+        except Cancelled:
+            raise
+        except Exception:
+            pass  # не вышло — ниже обычный способ
+    run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", src,
+         "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
+         "-c:a", "aac", "-b:a", "192k", "-f", "mp4", out_path])
+
+
+def _good_copy(path, dur):
+    """Копия годится, если видео H.264 (его понимают и редактор, и монтаж), начинается сразу и нужной длины."""
+    exe = os.path.join(os.path.dirname(ffmpeg_bin()), "ffprobe" + (".exe" if os.name == "nt" else ""))
+    r = subprocess.run([exe if os.path.exists(exe) else "ffprobe", "-v", "error", "-show_entries",
+                        "stream=codec_type,codec_name,start_time,duration", "-of", "json", path],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=60)
+    st = {q["codec_type"]: q for q in json.loads(r.stdout or b"{}").get("streams", [])}
+    v, a = st.get("video"), st.get("audio")
+    if not v or not a or v["codec_name"] != "h264" or a["codec_name"] != "aac":
+        return False
+    return all(abs(float(q.get("start_time") or 0)) < .12 and abs(float(q.get("duration") or 0) - dur) < 1.0 for q in (v, a))
+
+
 class TwitchSource:
     def __init__(self, url, cfg, work):
         self.url = url if url.startswith("http") else f"https://www.twitch.tv/videos/{url}"
@@ -186,9 +220,7 @@ class TwitchSource:
 
     def cut(self, start, dur, out_path):
         """Точный кусок видео [start, start+dur]."""
-        run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", self.video_url,
-             "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
-             "-c:a", "aac", "-b:a", "192k", out_path])
+        cut_piece(self.video_url, start, dur, out_path)
 
 
 class LocalSource:
@@ -223,6 +255,4 @@ class LocalSource:
         return []
 
     def cut(self, start, dur, out_path):
-        run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", self.video_path,
-             "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
-             "-c:a", "aac", "-b:a", "192k", out_path])
+        cut_piece(self.video_path, start, dur, out_path)

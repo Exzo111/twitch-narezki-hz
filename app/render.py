@@ -166,7 +166,7 @@ def pick_background(work, idx, dur, cfg, H, only=None):
         from util import Cancelled
         name = f[6:]
         try:
-            path, off = balls.background(name, dur, H)
+            path, off = balls.background(name, dur, H, bool(cfg.get("balls_prepare")))
             return path, off, "шарики: " + balls.SCENES[name][1]
         except Cancelled:
             raise
@@ -264,13 +264,13 @@ def _glow_chain(strength):
     thr = int(200 - 70 * k)  # чем сильнее, тем больше светлых мест светится
     lut = f"if(gt(val,{thr}),(val-{thr})*255/{255 - thr},0)"
     w4, h4 = OUT_W // 4, OUT_H // 4
-    return (f"format=gbrp,split=3[gb][gs][gw];"
-            f"[gs]scale={w4}:{h4},lutrgb=r='{lut}':g='{lut}':b='{lut}',gblur=sigma=3,"
-            f"scale={OUT_W}:{OUT_H}[gn];"
-            f"[gw]scale={w4}:{h4},lutrgb=r='{lut}':g='{lut}':b='{lut}',gblur=sigma=14,"
-            f"scale={OUT_W}:{OUT_H}[gf];"
-            f"[gn][gf]blend=all_mode=screen[gl];"
-            f"[gb][gl]blend=all_mode=screen:all_opacity={0.35 + 0.6 * k:.2f},format=yuv420p,")
+    op = 0.35 + 0.6 * k
+    # всё свечение собираем в маленьком размере и накладываем на полный кадр один раз
+    return (f"format=gbrp,split[gb][gs];"
+            f"[gs]scale={w4}:{h4}:flags=area,lutrgb=r='{lut}':g='{lut}':b='{lut}',split[g1][g2];"
+            f"[g1]gblur=sigma=3[gn];[g2]gblur=sigma=14[gw];[gn][gw]blend=all_mode=screen,lutrgb=r='val*{op:.3f}':g='val*{op:.3f}':b='val*{op:.3f}',"
+            f"scale={OUT_W}:{OUT_H}:flags=bilinear[gl];"
+            f"[gb][gl]blend=all_mode=screen,format=yuv420p,")
 
 
 def zoom_moments(src, segs, proj, scan, keys, crop_w, crop_h):
@@ -558,12 +558,15 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
             zooms = zoom_moments(src, all_segs, proj, scan, keys, crop_w, crop_h)
         except Exception as e:
             log(f"Приближение в моментах пропущено: {str(e)[:120]}")
-    sel = "+".join(f"gte(t,{x - 0.001:.4f})*lt(t,{y2 - 0.001:.4f})" for x, y2 in all_segs)
+    # читаем только нужную часть исходника, а не весь запас для редактора
+    skip = max(0, int(all_segs[0][0]) - 1)
+    span = all_segs[-1][1] - skip + 1
+    sel = "+".join(f"gte(t,{x - skip - 0.001:.4f})*lt(t,{y2 - skip - 0.001:.4f})" for x, y2 in all_segs)
     parts = [
         f"[0:v]fps=30,select='{sel}',setpts=N/30/TB,"
         f"crop={crop_w}:{crop_h}:'{_piecewise(kk_all, 1)}':'{_piecewise(kk_all, 2)}',"
         f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms)}{_clarity_chain(cfg.get('clarity'))}[top0];"
-        f"[0:a]aresample=48000,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
+        f"[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
     labels = []
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
     vol = ""
@@ -580,10 +583,13 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
               "minterpolate=fps=120:mi_mode=mci:mc_mode=obmc:me_mode=bidir:vsbmc=0,tmix=frames=4,fps=60,"
               f"scale={OUT_W}:{top_h}:flags=lanczos,unsharp=5:5:0.5,setsar=1" if smooth else "null")
     glow_fx = _glow_chain(glow) if glow else ""
+    ball_fit = ""
+    if bot_h < 960 and os.path.basename(os.path.dirname(str(bg.get("path")))) == "balls":  # низ узкий — уменьшаем круг целиком, а не обрезаем
+        ball_fit = f"crop={OUT_W}:960,scale=-2:{bot_h},pad={OUT_W}:{bot_h}:(ow-iw)/2:0:0x0b0b0d,"
     graph = (
         "".join(parts) +
         "" +
-        (f"[top0]{top_fx}[top];[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+        (f"[top0]{top_fx}[top];[1:v]{ball_fit}scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
          f"setsar=1,fps={fps_out}[bot];" if bg.get("path") else
          # фонов нет — снизу тот же стример, увеличенный и размытый
          f"[top0]split[top1][tb];[top1]{top_fx}[top];"
@@ -599,7 +605,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     tmp_out = out_path + ".part"
     bg_in = (["-stream_loop", "-1", "-ss", f"{bg.get('offset', 0):.2f}", "-i", os.path.abspath(bg["path"])]
              if bg.get("path") else [])
-    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src), *bg_in,
+    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", str(skip), "-t", f"{span:.3f}", "-i", os.path.abspath(src), *bg_in,
            *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
            *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",

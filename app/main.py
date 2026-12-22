@@ -31,6 +31,7 @@ from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, loa
 STATE = os.path.join(WORK, "processed.json")
 PARALLEL = 3  # сколько роликов монтируется одновременно
 PAD = 15  # секунд запаса до и после ролика для редактора
+EARLY_PAD = 14  # ещё запас слева у скачанного заранее (см. source.COPY_FROM)
 PROJECTS = ".projects"
 
 
@@ -126,6 +127,15 @@ CURRENT = {"out": None, "work": None}  # что сейчас нарезаетс�
 
 
 def process(source, cfg):
+    try:
+        return _process(source, cfg)
+    finally:
+        pool = CURRENT.pop("pool", None)
+        if pool:  # отмена или ошибка — недокачанное больше не нужно; ждём, чтобы файлы отпустились и папку можно было стереть
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _process(source, cfg):
     name = source.name()
     work = os.path.join(WORK, name)
     os.makedirs(work, exist_ok=True)
@@ -197,6 +207,20 @@ def process(source, cfg):
     if len(spans) < len(wins):
         log(f"Моменты частично совпадают — расшифрую {len(spans)} кусков вместо {len(wins)}")
     covered, all_words = [], []
+    # пока идут субтитры, видео для готовых моментов уже качается — монтаж потом не ждёт сеть
+    early = {}
+    pool = CURRENT["pool"] = ThreadPoolExecutor(max_workers=2)
+
+    def fetch_early(m, ws, we):
+        """Границы момента известны сразу после его расшифровки — качаем кусок с запасом."""
+        try:
+            words = [w for w in all_words if ws <= w["start"] <= we]
+            bs = [pick.auto_bounds(m["peak"], words, cfg, m.get("burst_end"), allow_story=x) for x in (True, False)]
+            a, b = max(0.0, min(q[0] for q in bs) - PAD - EARLY_PAD), min(duration, max(q[1] for q in bs) + PAD + 1)
+            path = os.path.join(work, f"early_{len(early)}.mp4")
+            early[(a, b)] = (path, pool.submit(source.cut, a, b - a, path))
+        except Exception as e:
+            log(f"Видео заранее не скачать ({str(e)[:80]}) — скачаю при монтаже")
     for i, (a0, b0) in enumerate(spans, 1):
         check_cancel()
         progress(0.25 + 0.3 * (i - 1) / len(spans), "transcribe", f"Делаю субтитры: кусок {i} из {len(spans)}")
@@ -206,6 +230,10 @@ def process(source, cfg):
         log(f"   слов: {len(got)} ({len(got) / max(1.0, b0 - a0):.1f} в секунду)")
         all_words += got
         covered.append((a0, b0))
+        if not cfg.get("anthropic_api_key"):
+            for m, (ws, we) in zip(found, wins):
+                if a0 <= ws and we <= b0:
+                    fetch_early(m, ws, we)
     all_words.sort(key=lambda w: w["start"])
     cands = []
     for m, (ws, we) in zip(found, wins):
@@ -252,13 +280,26 @@ def process(source, cfg):
     PARALLEL = render_parallel()
     progress(0.55, "render", f"Монтирую {len(chosen)} роликов (по {PARALLEL} сразу)")
 
+    def get_piece(a, b, out):
+        """Кусок видео: из скачанного заранее, а если его нет — с Twitch."""
+        for (x, y), (path, job) in early.items():
+            if x <= a and b <= y + .05:
+                try:
+                    job.result()
+                    return src_mod.cut_piece(path, a - x, b - a, out)
+                except Cancelled:
+                    raise
+                except Exception:
+                    break
+        source.cut(a, b - a, out)
+
     def make_clip(i, c):
         check_cancel()
         dur = c["end"] - c["start"]
         log(f"Монтирую ролик {i}/{len(chosen)} ({_fmt(c['start'])}, {dur:.0f} сек)…")
         proj_dir = os.path.join(out_dir, PROJECTS, str(i))
         os.makedirs(proj_dir, exist_ok=True)
-        source.cut(c["src_start"], c["src_end"] - c["src_start"], os.path.join(proj_dir, "source.mp4"))
+        get_piece(c["src_start"], c["src_end"], os.path.join(proj_dir, "source.mp4"))
         cuts = []
         if cfg.get("cut_pauses", True):
             try:
@@ -329,6 +370,7 @@ def process(source, cfg):
             raise
         except Exception as e:
             log(f"Ролик {i} не получился: {e}")
+    pool.shutdown(wait=True, cancel_futures=True)
     check_cancel()
     timer["монтаж"] = time.time() - t1
     made = []
@@ -337,6 +379,14 @@ def process(source, cfg):
         report += results[i][1]
     total = time.time() - t0
     log("⏱ Время: " + ", ".join(f"{k} {_mmss(v)}" for k, v in timer.items()) + f" — всего {_mmss(total)}")
+    if made:  # для индикатора скорости в настройках: сколько заняло на этом компьютере и с какими настройками
+        try:
+            from util import write_json
+            write_json(os.path.join(WORK, "speed.json"), {"render": timer["монтаж"], "subs": timer["субтитры"], "clips": len(made), "cands": len(found),
+                       "seconds": sum(c["end"] - c["start"] for c in chosen) / len(chosen),
+                       "cfg": {k: cfg.get(k) for k in ("smooth", "glow", "clarity", "zoom_moments", "chat_overlay", "subtitle_quality", "cut_pauses")}})
+        except Exception:
+            pass
     if not made:
         log("Ни один ролик не смонтировался :(")
         return None
