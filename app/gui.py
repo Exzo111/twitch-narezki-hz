@@ -418,13 +418,18 @@ class Api:
         clips.sort(key=os.path.getmtime, reverse=True)
         return [self._clip(p) for p in clips[:n]]
 
-    def _clip(self, p):
+    def _clip(self, p, failed=None):
+        if failed is None:
+            import notify
+            failed = notify.failed()
         name = os.path.splitext(os.path.basename(p))[0]
         proj = os.path.join(os.path.dirname(p), ".projects", name, "project.json")
         return {"path": p, "name": name, "dur": duration(p), "thumb": thumb_data(p, 240),
-                "editable": os.path.exists(proj), "mb": round(os.path.getsize(p) / 1048576, 1)}
+                "editable": os.path.exists(proj), "mb": round(os.path.getsize(p) / 1048576, 1), "tg": failed.get(os.path.abspath(p), "")}
 
     def list_clips(self):
+        import notify
+        failed = notify.failed()
         out = []
         for channel, d in self._stream_dirs()[:30]:
             files = [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
@@ -434,7 +439,7 @@ class Api:
                 "name": f"{channel} · стрим {os.path.basename(d)}" if channel else os.path.basename(d),
                 "path": d,
                 "date": time.strftime("%d.%m.%Y, %H:%M", time.localtime(os.path.getmtime(d))),
-                "clips": [self._clip(p) for p in files],
+                "clips": [self._clip(p, failed) for p in files],
             })
         return out
 
@@ -617,8 +622,12 @@ class Api:
         def work():
             import notify
             try:
-                notify.send_file_now(load_config(), clip)
-                self._js("toast", "Отправил в Telegram", "ok")
+                if notify.send_file_now(load_config(), clip):
+                    self._js("toast", "Отправил в Telegram", "ok")
+                elif os.path.getsize(clip) > notify.TG_LIMIT:
+                    self._js("toast", "Ролик тяжелее 50 МБ, бот в Telegram такие не принимает", "error")
+                else:
+                    self._js("toast", "Не отправилось, подробности в логе", "error")
             except Exception as e:
                 self._js("toast", "Telegram: " + str(e), "error")
         threading.Thread(target=work, daemon=True).start()

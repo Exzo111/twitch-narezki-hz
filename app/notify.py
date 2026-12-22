@@ -7,9 +7,10 @@
 """
 import os
 import re
+import threading
 import time
 
-from util import APP_DIR, ROOT, log, save_config
+from util import APP_DIR, ROOT, WORK, log, read_json, save_config, write_json
 
 API = "https://api.telegram.org/bot{token}/{method}"
 TG_LIMIT = 49 * 1024 * 1024  # Telegram-боты отправляют файлы до 50 МБ
@@ -190,6 +191,38 @@ def telegram_clip(cfg, path, i, n, text=""):
     return False
 
 
+_FAILED = os.path.join(WORK, "tg_failed.json")
+_failed_lock = threading.Lock()
+
+
+def mark_failed(path, why):
+    """Запоминает, что ролик не ушёл в Telegram (why: "big" — тяжелее 50 МБ, "error" — ошибка), чтобы показать значок в библиотеке. None — ушёл."""
+    try:
+        with _failed_lock:
+            d = {p: v for p, v in (read_json(_FAILED, None) or {}).items() if os.path.exists(p)}
+            key = os.path.abspath(path)
+            if not why and key not in d:
+                return
+            d.pop(key, None)
+            if why:
+                d[key] = {"why": why, "mtime": os.path.getmtime(path)}
+            write_json(_FAILED, d)
+    except Exception as e:
+        log(f"Telegram: не запомнил, что ролик не отправлен ({str(e)[:100]})")
+
+
+def failed():
+    """{путь: причина}. Ролик перемонтировали — старая отметка не считается."""
+    out = {}
+    for p, v in (read_json(_FAILED, None) or {}).items():
+        try:
+            if abs(os.path.getmtime(p) - v["mtime"]) < 1:
+                out[p] = v["why"]
+        except (OSError, KeyError, TypeError):
+            pass
+    return out
+
+
 def _caption(path, num):
     from util import probe_duration
     try:
@@ -210,7 +243,8 @@ def telegram_batch(cfg, paths, size=5, nums=None):
     ok_paths = [(n, p) for n, p in zip(nums, paths) if os.path.getsize(p) <= TG_LIMIT]
     for i, p in zip(nums, paths):
         if os.path.getsize(p) > TG_LIMIT:
-            log(f"Telegram: #{i} весит больше 50 МБ — не отправлен")
+            log(f"Telegram: #{i} весит больше 50 МБ — не отправлен, он в библиотеке")
+            mark_failed(p, "big")
     # альбомы по 5, а через общего бота — ещё и не тяжелее ~40 МБ за раз (ограничение сервера)
     groups, cur, cur_mb = [], [], 0.0
     cap_mb = 40 if mode(cfg) == "relay" else 1e9
@@ -242,6 +276,8 @@ def telegram_batch(cfg, paths, size=5, nums=None):
                 else:
                     call(cfg, "sendMediaGroup", timeout=900, data={"media": _json.dumps(media)}, files=files)
                 sent += len(group)
+                for _n, p in group:
+                    mark_failed(p, None)
                 log(f"Telegram: отправил ролики {group[0][0]}–{group[-1][0]}")
                 break
             except Exception as e:
@@ -252,6 +288,8 @@ def telegram_batch(cfg, paths, size=5, nums=None):
                     break
                 if attempt == 2:
                     log(f"Telegram: не отправились ролики {group[0][0]}–{group[-1][0]}: {e}")
+                    for _n, p in group:
+                        mark_failed(p, "error")
                 else:
                     time.sleep(5)
             finally:

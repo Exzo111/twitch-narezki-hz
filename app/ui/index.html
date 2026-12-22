@@ -258,6 +258,8 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
 .clip:hover .edit{opacity:1}
 .clip .del{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#000000b3;color:#ffb3b3;opacity:0;transition:opacity .2s;border:0;cursor:pointer}
 .clip:hover .del{opacity:1}
+.clip .notg{position:absolute;bottom:38px;left:8px;z-index:1;display:flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 7px;border-radius:9px;background:#d9363ee6;color:#fff;font-size:11px;font-weight:700;white-space:nowrap}.clip .notg .i{width:15px;height:15px}
+.clip:has(.notg){border-color:#d9363e99}
 .clip .del:hover{background:#ff6b6b;color:#fff}
 .steps-help{margin:8px 0 12px;padding-left:20px;color:var(--mute);font-size:13px;line-height:1.8}
 .steps-help b{color:var(--ink)}
@@ -361,6 +363,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/></symbol>
  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 21h4"/></symbol>
+ <symbol id="i-notg" viewBox="0 0 24 24"><path d="M20.500 4.500L3.500 11.300l5.200 1.900M20.500 4.500l-3 14-5-3.600M20.500 4.500L8.700 13.200v5.300l2.700-2.900"/><path d="M3.500 3.500l17 17" stroke-width="2.400"/></symbol>
  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/></symbol>
  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
 </svg>
@@ -754,7 +757,7 @@ $('#url').onkeydown = e => { if (e.key === 'Enter' && !state.busy) start($('#url
 $('#watch').onchange = e => { api().set_watch(e.target.checked); toast(e.target.checked ? 'Слежу за стримами' : 'Слежка выключена', 'info'); };
 
 function clipNum(n){ return /^\d+$/.test(n) ? '#' + n : n.replace('clip_', '#'); }
-function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
+function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${c.tg ? `<div class="notg" title="${c.tg === 'big' ? 'Ролик тяжелее 50 МБ, бот в Telegram такие не принимает. Отправь его сам из папки' : 'Не отправился из-за ошибки. Открой ролик и нажми «В Telegram», чтобы попробовать ещё раз'}"><svg class="i"><use href="#i-notg"/></svg><span>Не ушёл в ТГ</span></div>` : ''}${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
 function bindOpen(root){ root.querySelectorAll('[data-open]').forEach(el => el.onclick = () => api().open(el.dataset.open));
   root.querySelectorAll('[data-delclip]').forEach(el => el.onclick = async e => { e.stopPropagation();
     if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
