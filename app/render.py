@@ -273,6 +273,70 @@ def _glow_chain(strength):
             f"[gb][gl]blend=all_mode=screen:all_opacity={0.35 + 0.6 * k:.2f},format=yuv420p,")
 
 
+def zoom_moments(src, segs, proj, scan, keys, crop_w, crop_h):
+    """Когда приближать: самые громкие всплески голоса и пик чата. [(начало, конец, x, y)] — время ролика, точка лица 0..1."""
+    import numpy as np
+    import pauses
+    loud = pauses._loudness(src)
+    if len(loud) < 20:
+        return []
+    k = max(1, int(round(.25 / pauses.HOP)))
+    loud = np.convolve(loud, np.ones(k) / k, "same")
+    t = np.arange(len(loud)) * pauses.HOP
+    keep = np.zeros(len(loud), bool)
+    for a, b in segs:
+        keep |= (t >= a) & (t < b)
+    if not keep.any():
+        return []
+    base = float(np.median(loud[keep]))
+    score = np.where(keep, loud - base, -99.0)
+    peak = proj.get("peak")
+    if peak is not None:  # рядом с пиком чата момент важнее
+        score = score + 5 * np.exp(-((t - (peak - proj["source_offset"])) / 2.0) ** 2)
+    total = sum(b - a for a, b in segs)
+    limit, out = max(1, int(round(total / 8))), []
+    for i in np.argsort(-score):
+        if score[i] < 5 or len(out) >= limit:
+            break
+        j = i
+        while j > 0 and i - j < int(.5 / pauses.HOP) and score[j - 1] > score[i] * .55:
+            j -= 1  # к началу всплеска
+        o = to_output(segs, t[j])
+        if o is None or o > total - 1.2 or any(abs(o - q[0]) < 4.5 for q in out):
+            continue
+        fx, fy, fr = .5, .42, scan["frames"]
+        for n in range(int(t[i] / faces.STEP), max(-1, int(t[i] / faces.STEP) - 12), -1):
+            if 0 <= n < len(fr) and fr[n]["faces"]:
+                left, top = _value_at(keys, t[i], 1), _value_at(keys, t[i], 2)
+                q = [((f["cx"] - left) / crop_w, (f["cy"] - top) / crop_h) for f in fr[n]["faces"]]
+                q = [z for z in q if 0 < z[0] < 1 and 0 < z[1] < 1]
+                if q:
+                    fx, fy = min(q, key=lambda z: abs(z[0] - .5))
+                break
+        out.append((o, min(total, o + 1.7), min(.85, max(.15, fx)), min(.85, max(.15, fy))))
+    return sorted(out)
+
+
+def _zoom_chain(moments, power=.25):
+    """Приближение без дрожания (perspective двигает картинку дробными пикселями): резко внутрь, подержать, вернуться."""
+    if not moments:
+        return ""
+    env = [f"{power}*clip((on/30-{a:.3f})/0.13,0,1)*clip(({b:.3f}-on/30)/0.35,0,1)" for a, b, _, _ in moments]
+    x0 = "+".join(f"{e}*{m[2]:.3f}" for e, m in zip(env, moments))
+    x1 = "+".join(f"{e}*{1 - m[2]:.3f}" for e, m in zip(env, moments))
+    y0 = "+".join(f"{e}*{m[3]:.3f}" for e, m in zip(env, moments))
+    y1 = "+".join(f"{e}*{1 - m[3]:.3f}" for e, m in zip(env, moments))
+    L, R, T, B = f"W*({x0})", f"W-W*({x1})", f"H*({y0})", f"H-H*({y1})"
+    return (f",perspective=x0='{L}':y0='{T}':x1='{R}':y1='{T}':x2='{L}':y2='{B}':x3='{R}':y3='{B}'"
+            ":interpolation=cubic:eval=frame")
+
+
+def _clarity_chain(v):
+    """Чёткость и цвет картинки стримера, 0–100."""
+    k = max(0, min(100, int(v or 0))) / 100
+    return f",unsharp=5:5:{1.3 * k:.2f}:5:5:0,eq=contrast={1 + .10 * k:.3f}:saturation={1 + .38 * k:.3f}:gamma={1 + .06 * k:.3f}" if k else ""
+
+
 def video_bitrate(cfg, seconds):
     """Битрейт видео, чтобы ролик весил около target_mb (0 = максимальное качество без ограничения)."""
     mb = float(cfg.get("target_mb", 12) or 0)
@@ -488,11 +552,17 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     for x, y2 in all_segs:
         kk_all += [(o + t, a, b) for t, a, b in _keys_for(keys, x, y2)]
         o += y2 - x
+    zooms = []
+    if cfg.get("zoom_moments"):
+        try:
+            zooms = zoom_moments(src, all_segs, proj, scan, keys, crop_w, crop_h)
+        except Exception as e:
+            log(f"Приближение в моментах пропущено: {str(e)[:120]}")
     sel = "+".join(f"gte(t,{x - 0.001:.4f})*lt(t,{y2 - 0.001:.4f})" for x, y2 in all_segs)
     parts = [
         f"[0:v]fps=30,select='{sel}',setpts=N/30/TB,"
         f"crop={crop_w}:{crop_h}:'{_piecewise(kk_all, 1)}':'{_piecewise(kk_all, 2)}',"
-        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1[top0];"
+        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms)}{_clarity_chain(cfg.get('clarity'))}[top0];"
         f"[0:a]aresample=48000,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
     labels = []
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []

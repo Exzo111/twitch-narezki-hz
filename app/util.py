@@ -58,6 +58,8 @@ DEFAULTS = {
     "target_mb": 12,
     "smooth": "off",
     "glow": 0,
+    "clarity": 0,
+    "zoom_moments": False,
     "cut_pauses": True,
     "speaker_switch": True,
     "hook_enabled": False,

@@ -303,6 +303,14 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 .bl .ck svg{width:16px;height:16px;stroke:#121213;stroke-width:3;opacity:0}
 .bl.on{border-color:#ececee}.bl.on .ck{background:#ececee;border-color:#ececee}.bl.on .ck svg{opacity:1}
 .bl:not(.on) .pic img{opacity:.6}
+.lay{display:grid;grid-template-columns:200px 1fr;gap:24px;margin-top:18px;align-items:start}
+.ly{position:relative;width:200px;aspect-ratio:9/16;border-radius:16px;overflow:hidden;background:#0b0b0d;box-shadow:0 0 0 1px var(--line)}
+.ly-top{position:absolute;left:0;right:0;top:0;overflow:hidden}.ly-z{position:absolute;inset:0}.ly-z img{position:absolute;max-width:none;display:block}
+.ly-bot{position:absolute;left:0;right:0;bottom:0;overflow:hidden}.ly-bot img,.ly-bot video{width:100%;height:100%;object-fit:cover;display:block}
+.ly b{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%);font:900 17px 'Arial Black',Arial,sans-serif;color:#fff;-webkit-text-stroke:4px #000;paint-order:stroke fill}
+.ly.zoom .ly-z{animation:lyz 4s infinite}
+@keyframes lyz{0%,45%{transform:none}48.5%,84%{transform:scale(1.33)}92%,100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.ly.zoom .ly-z{animation:none;transform:scale(1.33)}}
 .gx-card{display:flex;flex-direction:column}
 .gx{position:relative;flex:1;min-height:190px;border-radius:12px;overflow:hidden;background:#0e0e10;cursor:ew-resize;touch-action:none}
 .gx img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
@@ -455,6 +463,15 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
       <div class="field" data-r="top_height" data-min="700" data-max="1200" data-step="10" data-u=" px"><div class="lb"><div>Высота стримера <span>· из 1920</span></div><output></output></div></div>
       <div class="field" data-r="top_zoom" data-min="1" data-max="1.8" data-step="0.05" data-u="×"><div class="lb">Приближение лица<output></output></div></div>
       <div class="field" data-r="target_mb" data-min="6" data-max="40" data-step="1" data-u=" МБ"><div class="lb"><div>Размер ролика <span>· примерно, для ~35 сек</span></div><output></output></div></div>
+      <div class="lay">
+        <div class="ly" id="ly"><div class="ly-top" id="lyTop"><div class="ly-z" id="lyZ"><img id="lyImg" alt=""></div></div><div class="ly-bot" id="lyBot"></div><b id="lySub">СЛОВО</b></div>
+        <div class="ly-c">
+          <div class="field" data-r="clarity" data-min="0" data-max="100" data-step="5" data-u="%"><div class="lb"><div>Цвет и чёткость</div><output></output></div></div>
+          <div class="field"><label class="tog"><input type="checkbox" id="s-zoom"><i></i><span>Зум в ярких моментах<small>камера резко приближается, когда стример кричит или чат взрывается</small></span></label></div>
+          <button class="btn sm" id="lyNext" style="margin-top:14px">Другой кадр</button>
+        </div>
+      </div>
+      <svg width="0" height="0" style="position:absolute"><filter id="lyF" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 0 0 0 1 0 0 0 0"/></filter></svg>
     </div>
     <div class="card"><h2>Эффекты</h2>
       <div class="field"><div class="lb"><div>Плавность <span>· 60 FPS с размытием движения, как в After Effects</span></div></div><div class="seg" id="s-smooth"><button data-v="off">Выкл</button><button data-v="strong">Вкл</button></div><div class="mute" style="font-size:12px;margin-top:8px">Монтаж станет в несколько раз дольше</div></div>
@@ -734,7 +751,7 @@ function fillSettings(){
   $('#s-channels').value = (s.channels || []).join('\n'); $('#s-chat').checked = s.chat_overlay !== false;
   $('#s-parts').checked = s.parts_enabled !== false; $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
   $('#s-tgcmd').checked = s.telegram_commands !== false;
-  $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
+  $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-zoom').checked = !!s.zoom_moments; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
   $$('#ytLen button').forEach(b => b.classList.toggle('on', b.dataset.v === String(s.yt_minutes ?? 10)));
   $$('#s-words button').forEach(b => b.classList.toggle('on', b.dataset.v === String(s.subtitle_words || 1)));
@@ -742,7 +759,7 @@ function fillSettings(){
   swatches('#s-col', s.subtitle_color || 'FFFFFF'); swatches('#s-hl', s.subtitle_highlight || 'FFE14D');
   $$('[data-r]').forEach(f => {
     let r = f.querySelector('input'); const k = f.dataset.r;
-    if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => { paint(f, r); if (f.dataset.r === 'glow') glowPv(); }; }
+    if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => { paint(f, r); if (f.dataset.r === 'glow') glowPv(); layPv(); }; }
     r.value = s[k] ?? f.dataset.min; paint(f, r);
   });
   preview();
@@ -788,6 +805,25 @@ function preview(){
 }
 $('#p-set').addEventListener('input', preview); $('#p-set').addEventListener('change', preview);
 function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.setProperty('--p', p + '%'); const st = parseFloat(f.dataset.step); const dec = st < 0.1 ? 2 : st < 1 ? 1 : 0; f.querySelector('output').textContent = (+r.value).toFixed(dec) + (f.dataset.u || ''); }
+/* живой пример раскладки: те же расчёты кадра, что в render.py и faces.py */
+const LY_SCENE = {w: 1920, h: 1080, cx: 1010, cy: 430, img: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4d7a"/><stop offset="1" stop-color="#2b3550"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><rect x="180" y="160" width="420" height="300" rx="14" fill="#7d92b8"/><rect x="1430" y="240" width="260" height="560" rx="14" fill="#8a6a52"/><path d="M620 1080q30-400 390-400t390 400z" fill="#38435c"/><rect x="940" y="560" width="140" height="180" rx="60" fill="#c99a7b"/><ellipse cx="1010" cy="430" rx="150" ry="195" fill="#dcae8d"/><path d="M850 400q0-215 160-215t160 215q-60-120-160-120t-160 120z" fill="#3a2a22"/><circle cx="955" cy="425" r="14" fill="#2a2020"/><circle cx="1065" cy="425" r="14" fill="#2a2020"/><path d="M960 530q50 38 100 0" stroke="#8a4a40" stroke-width="12" fill="none" stroke-linecap="round"/></svg>')};
+let LY = null, lyBusy = false;
+function layPv(){ const box = $('#ly'); if (!LY || !box.clientWidth || !$('[data-r="top_height"] input')) return; const W = box.clientWidth, k = W / 1080, top = rv('top_height') || 960, z = Math.max(1, rv('top_zoom') || 1), im = $('#lyImg');
+  $('#lyTop').style.height = top * k + 'px'; $('#lyBot').style.height = (1920 - top) * k + 'px'; $('#lySub').style.top = top * k + 'px';
+  let ch = LY.h / z, cw = ch * 1080 / top; if (cw > LY.w) { cw = LY.w; ch = LY.w * top / 1080; }
+  const x = Math.min(Math.max(LY.cx - cw / 2, 0), LY.w - cw), y = Math.min(Math.max(LY.cy - ch * .42, 0), LY.h - ch), q = W / cw;
+  im.style.width = LY.w * q + 'px'; im.style.left = -x * q + 'px'; im.style.top = -y * q + 'px'; $('#lyZ').style.transformOrigin = `${(LY.cx - x) / cw * 100}% ${(LY.cy - y) / ch * 100}%`;
+  const c = rv('clarity') / 100, m = c * .55; $('#lyF feConvolveMatrix').setAttribute('kernelMatrix', `0 ${-m} 0 ${-m} ${1 + 4 * m} ${-m} 0 ${-m} 0`);
+  im.style.filter = 'none'; if (c) { void im.offsetWidth; im.style.filter = `url(#lyF) contrast(${1 + .1 * c}) saturate(${1 + .38 * c}) brightness(${1 + .04 * c})`; }
+  box.classList.toggle('zoom', $('#s-zoom').checked); }
+async function layFrame(){ if (lyBusy) return; lyBusy = true; $('#lyNext').disabled = true; let u = null; try { u = await api().layout_frame(); } catch (e) {}
+  lyBusy = false; $('#lyNext').disabled = false; const ok = u && u.img; LY = ok ? u : LY_SCENE; $('#lyImg').src = LY.img; $('#lyNext').style.display = ok ? '' : 'none'; layPv(); }
+async function layBg(){ const on = BL.filter(x => x.on); let list = []; try { list = await api().list_bgs(); } catch (e) {} const own = (Array.isArray(list) ? list : []).filter(x => x.thumb);
+  const a = [...on.map(x => `<video src="balls/${x.id}.webm" autoplay muted loop playsinline></video>`), ...own.map(x => `<img src="${x.thumb}" alt="">`)];
+  $('#lyBot').innerHTML = a.length ? a[Math.floor(Math.random() * a.length)] : '<img src="balls/claws.jpg" alt="" style="opacity:.35">'; }
+$('#lyNext').onclick = () => { layFrame(); layBg(); }; $('#s-zoom').onchange = layPv;
+$('nav button[data-p=set]').addEventListener('click', () => { layBg(); if (!LY) { LY = LY_SCENE; $('#lyImg').src = LY.img; layFrame(); } setTimeout(layPv, 0); });
+
 /* пример свечения: те же формулы, что в монтаже (render.py, _glow_chain) */
 const GX_SCENE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0f1a"/><stop offset="1" stop-color="#2b2433"/></linearGradient></defs><rect width="960" height="540" fill="url(#s)"/><path d="M0 170h170v370H0zM800 130h160v410H800z" fill="#15151d"/><path d="M170 230h150v310H170zM660 210h140v330H660z" fill="#1c1b26"/><path d="M330 540L455 330h50L630 540z" fill="#262631"/>${[[30,210],[90,210],[30,280],[90,350],[200,270],[260,330],[690,250],[740,310],[840,180],[900,250],[840,320]].map(([x,y]) => `<rect x="${x}" y="${y}" width="32" height="42" fill="#ffd98a"/>`).join('')}${[[250,150,13],[390,230,8],[580,230,8],[720,150,13]].map(([x,y,r]) => `<path d="M${x} ${y}V500" stroke="#0c0c12" stroke-width="${r/2}"/><circle cx="${x}" cy="${y}" r="${r}" fill="#fff6dc"/>`).join('')}<rect x="190" y="410" width="110" height="34" rx="6" fill="none" stroke="#ff5fa8" stroke-width="6"/><rect x="680" y="400" width="100" height="34" rx="6" fill="none" stroke="#6fe8ff" stroke-width="6"/><circle cx="445" cy="420" r="8" fill="#fff"/><circle cx="485" cy="420" r="8" fill="#fff"/></svg>`);
 function glowPv(){ const v = rv('glow'), box = $('#gx'), im = box.querySelector('.gx-b'); $('#gxT').textContent = v ? 'Свечение ' + v + '%' : 'Свечение выключено';
@@ -817,7 +853,7 @@ $('#saveBtn').onclick = async () => {
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
              channels: $('#s-channels').value, chat_overlay: $('#s-chat').checked,
              parts_enabled: $('#s-parts').checked, speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
-             telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
+             telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', zoom_moments: $('#s-zoom').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
              subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),
              subtitle_color: segv('#s-col', 'FFFFFF'), subtitle_highlight: segv('#s-hl', 'FFE14D')};

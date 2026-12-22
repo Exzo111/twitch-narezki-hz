@@ -30,7 +30,8 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
                 "chat_overlay", "parts_enabled", "channels", "telegram_commands",
                 "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
-                "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max"]
+                "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max",
+                "smooth", "glow", "clarity", "zoom_moments"]
 
 
 def to_trash(path):
@@ -349,6 +350,32 @@ class Api:
                     out.append((os.path.basename(d), sub))
         out.sort(key=lambda x: os.path.getmtime(x[1]), reverse=True)
         return out
+
+    def layout_frame(self):
+        """Кадр с лицом из исходника случайного недавнего ролика — для живого примера в «Картинке»."""
+        import faces
+        dirs = []
+        for _, d in self._stream_dirs()[:8]:
+            dirs += [os.path.dirname(f) for f in glob.glob(os.path.join(glob.escape(d), ".projects", "*", "faces.json"))]
+        random.shuffle(dirs)
+        for d in dirs[:4]:
+            try:
+                with open(os.path.join(d, "faces.json"), encoding="utf-8") as f:
+                    scan = json.load(f)
+                good = [(i, max(fr["faces"], key=lambda q: q["w"])) for i, fr in enumerate(scan["frames"]) if fr["faces"]]
+                if not good:
+                    continue
+                good.sort(key=lambda q: -q[1]["w"])
+                i, fc = random.choice(good[:max(1, len(good) // 3)])
+                r = subprocess.run([ffmpeg_bin(), "-v", "error", "-ss", f"{i * faces.STEP:.2f}", "-i", os.path.join(d, "source.mp4"),
+                                    "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=20)
+                if r.stdout:
+                    return {"img": "data:image/jpeg;base64," + base64.b64encode(r.stdout).decode(), "w": scan["w"], "h": scan["h"],
+                            "cx": float(fc["cx"]), "cy": float(fc["cy"])}
+            except Exception:
+                continue
+        return None
 
     def glow_frame(self):
         """Кадр для примера свечения: из исходника случайного недавнего ролика (там ещё нет субтитров и эффектов)."""
@@ -836,7 +863,7 @@ class Api:
         new = {}
         ints = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
                 "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed",
-                "subtitle_words", "subtitle_offset", "subtitle_outline", "chat_size", "chat_rows", "chat_bg", "chat_max"}
+                "subtitle_words", "subtitle_offset", "subtitle_outline", "chat_size", "chat_rows", "chat_bg", "chat_max", "glow", "clarity"}
         floats = {"end_padding_seconds", "top_zoom", "max_pause", "chat_seconds"}
         for k in SETTING_KEYS:
             if k not in data:
@@ -848,8 +875,11 @@ class Api:
                 elif k in floats:
                     v = round(float(v), 2)
                 elif k in ("subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses",
-                           "speaker_switch", "hook_enabled", "chat_overlay", "parts_enabled", "telegram_commands"):
+                           "speaker_switch", "hook_enabled", "chat_overlay", "parts_enabled", "telegram_commands",
+                           "zoom_moments"):
                     v = bool(v)
+                elif k == "smooth":
+                    v = "strong" if v == "strong" else "off"
                 elif k in ("subtitle_color", "subtitle_highlight"):
                     v = str(v).strip().lstrip("#").upper()
                     if not __import__("re").fullmatch(r"[0-9A-F]{6}", v):
