@@ -5,6 +5,7 @@
 //   секрет BOT_TOKEN      — токен бота от @BotFather
 //   секрет WEBHOOK_SECRET — любая длинная случайная строка (пароль для настройки)
 //   привязка D1 с именем DB — база для кодов и команд (таблицы создаются сами)
+//   переменная ADMIN_ID   — куда присылать «Сообщить о проблеме»: твой номер чата, бот скажет его по команде /id
 //
 // Как устроено:
 //   человек пишет боту /start → бот выдаёт код SC-XXXX-XXXX → код вставляется в StreamClipper;
@@ -24,6 +25,8 @@ export default {
       if (url.pathname === "/setup") return await setup(url, env);
       if (url.pathname === "/info") return json({ ok: true, bot: await botName(env) });
       if (url.pathname === "/check") return await check(req, env);
+      if (url.pathname === "/report" && req.method === "POST") return await report(req, env);
+      if (url.pathname === "/report/file" && req.method === "POST") return await reportFile(req, env);
       if (url.pathname === "/poll") return await poll(req, env);
       if (url.pathname.startsWith("/tg/") && req.method === "POST") return await forward(req, env, url.pathname.slice(4));
       return new Response("StreamClipper relay работает", { headers: { "content-type": "text/plain; charset=utf-8" } });
@@ -53,6 +56,14 @@ async function schema(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS codes_chat ON codes(chat_id)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS cmds (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, text TEXT, ts INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS usage (code TEXT, day TEXT, n INTEGER, PRIMARY KEY (code, day))"),
+    // «Сообщить о проблеме»: сообщения, чьи они, какому сообщению в Telegram соответствуют, ответы для тех, кто ещё не открыл бота
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, ip TEXT, ts INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS reports_client ON reports(client)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS clients (client TEXT PRIMARY KEY, chat INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS clients_chat ON clients(chat)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS links (chat INTEGER, msg INTEGER, report INTEGER, PRIMARY KEY (chat, msg))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, report INTEGER, msg TEXT, ts INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS bans (who TEXT PRIMARY KEY)"),
   ]);
   _schemaReady = true;
 }
@@ -108,6 +119,13 @@ async function telegramUpdate(req, env) {
   const text = (m.text || "").trim();
   const cmd = text.split(/\s+/)[0].split("@")[0].toLowerCase();
 
+  const from = cmd === "/start" && /^\/start\s+r([a-f0-9]{32})$/.exec(text);
+  if (from) {
+    await supportStart(env, chat, from[1]);
+    return json({ ok: true });
+  }
+  if (u.message && (await supportMessage(env, m))) return json({ ok: true });
+
   if (cmd === "/start" || cmd === "/code" || cmd === "/newcode") {
     const code = await codeFor(env, chat, cmd === "/newcode");
     await tg(env, "sendMessage", {
@@ -116,6 +134,11 @@ async function telegramUpdate(req, env) {
         `<code>${code}</code>\n\nСкопируй его (нажми на код) и вставь в StreamClipper: <b>Настройки → Telegram → Код из бота</b>.\n\n` +
         "Код — как пароль: не показывай его никому. Сменить код: /newcode",
     });
+    return json({ ok: true });
+  }
+
+  if (cmd === "/id") {
+    await tg(env, "sendMessage", { chat_id: chat, parse_mode: "HTML", text: `Номер этого чата: <code>${chat}</code>` });
     return json({ ok: true });
   }
 
@@ -168,6 +191,127 @@ async function forward(req, env, method) {
   }
   const r = await tg(env, method, body);
   return json(r, r.ok ? 200 : 400);
+}
+
+// ---------- «Сообщить о проблеме»: приходит создателю, он отвечает реплаем, ответ уходит человеку от имени бота ----------
+const isAdmin = (env, chat) => !!env.ADMIN_ID && String(chat) === String(env.ADMIN_ID).trim();
+const link = (env, chat, msg, report) =>
+  env.DB.prepare("INSERT OR REPLACE INTO links (chat, msg, report) VALUES (?, ?, ?)").bind(chat, msg, report).run();
+
+async function ipMark(req, env) { // вместо адреса храним его отпечаток
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((req.headers.get("cf-connecting-ip") || "") + env.WEBHOOK_SECRET));
+  return "ip:" + [...new Uint8Array(h)].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function report(req, env) {
+  if (!env.ADMIN_ID) return json({ ok: false, description: "приём сообщений ещё не настроен" }, 503);
+  const f = await req.formData();
+  const client = String(f.get("client") || ""), text = String(f.get("text") || "").trim(), info = String(f.get("info") || "").slice(0, 400);
+  if (!/^[a-f0-9]{32}$/.test(client) || !text) return json({ ok: false, description: "пустое сообщение" }, 400);
+  const ip = await ipMark(req, env);
+  if (await env.DB.prepare("SELECT 1 FROM bans WHERE who IN (?, ?)").bind(client, ip).first())
+    return json({ ok: false, description: "создатель программы отключил приём сообщений от тебя" }, 403);
+  const code = await chatFor(env, req.headers.get("X-SC-Code")); // бот уже подключён — сразу знаем, куда отвечать
+  if (code) await env.DB.prepare("INSERT OR REPLACE INTO clients (client, chat) VALUES (?, ?)").bind(client, code.chat).run();
+  const known = await env.DB.prepare("SELECT chat FROM clients WHERE client = ?").bind(client).first();
+  const id = (await env.DB.prepare("INSERT INTO reports (client, ip, ts) VALUES (?, ?, ?)").bind(client, ip, Date.now()).run()).meta.last_row_id;
+
+  const parts = `🐞 Сообщение о проблеме №${id}\n\n${text}\n\n💻 ${info}\n↩️ Ответь на это сообщение, и человек получит ответ от бота`.match(/[\s\S]{1,4000}/g).slice(0, 30);
+  for (const t of parts) {
+    const r = await tg(env, "sendMessage", { chat_id: env.ADMIN_ID, text: t, link_preview_options: { is_disabled: true } });
+    if (!r.ok) return json({ ok: false, description: "Telegram не принял сообщение: " + r.description }, 502);
+    await link(env, Number(env.ADMIN_ID), r.result.message_id, id);
+  }
+  return json({ ok: true, result: { report: id, chat: !!known, bot: await botName(env) } });
+}
+
+// файлы идут отдельно, по одному: так их может быть сколько угодно
+async function reportFile(req, env) {
+  const f = await req.formData(), id = Number(f.get("report")), file = f.get("file");
+  const row = await env.DB.prepare("SELECT id FROM reports WHERE id = ? AND client = ? AND ts > ?")
+    .bind(id || 0, String(f.get("client") || ""), Date.now() - 3600 * 1000).first();
+  if (!row || !file || typeof file === "string") return json({ ok: false, description: "сообщение не найдено" }, 404);
+  const send = (method, field) => {
+    const b = new FormData();
+    b.append("chat_id", String(env.ADMIN_ID).trim());
+    b.append("caption", `к сообщению №${id}`);
+    b.append(field, file, file.name || "file");
+    return tg(env, method, b);
+  };
+  let r = await (file.type.startsWith("image/") ? send("sendPhoto", "photo") : send("sendDocument", "document"));
+  if (!r.ok && r.error_code === 429) return json({ ok: false, description: "подожди", wait: (r.parameters || {}).retry_after || 5 }, 429);
+  if (!r.ok && file.type.startsWith("image/")) r = await send("sendDocument", "document"); // слишком длинная картинка и т.п.
+  if (!r.ok) return json({ ok: false, description: r.description }, 502);
+  await link(env, Number(env.ADMIN_ID), r.result.message_id, id);
+  return json({ ok: true, result: {} });
+}
+
+// копия сообщения m из одного чата в другой, с заголовком
+async function pass(env, m, to, head, report) {
+  let r;
+  if (m.text && m.text.length < 3800) {
+    r = await tg(env, "sendMessage", { chat_id: to, text: `${head}\n\n${m.text}` });
+  } else {
+    r = await tg(env, "sendMessage", { chat_id: to, text: head });
+    if (r.ok) {
+      await link(env, to, r.result.message_id, report);
+      r = await tg(env, "copyMessage", { chat_id: to, from_chat_id: m.chat.id, message_id: m.message_id });
+    }
+  }
+  if (r.ok) await link(env, to, r.result.message_id, report);
+  return r.ok;
+}
+const FROM_ADMIN = "💬 Ответ создателя StreamClipper:";
+
+// true — сообщение относится к переписке о проблеме и уже обработано
+async function supportMessage(env, m) {
+  const chat = m.chat.id, text = (m.text || "").trim();
+  const re = m.reply_to_message && (await env.DB.prepare(
+    "SELECT r.id, r.client, r.ip, c.chat FROM links l JOIN reports r ON r.id = l.report LEFT JOIN clients c ON c.client = r.client WHERE l.chat = ? AND l.msg = ?")
+    .bind(chat, m.reply_to_message.message_id).first());
+  const say = async (t) => { // на ответ бота тоже можно сделать реплай
+    const r = await tg(env, "sendMessage", { chat_id: chat, text: t, reply_parameters: { message_id: m.message_id } });
+    if (r.ok && re) await link(env, chat, r.result.message_id, re.id);
+  };
+
+  if (isAdmin(env, chat)) {
+    if (!re) return false;
+    if (text === "/ban" || text === "/unban") {
+      for (const w of [re.client, re.ip])
+        await env.DB.prepare(text === "/ban" ? "INSERT OR IGNORE INTO bans (who) VALUES (?)" : "DELETE FROM bans WHERE who = ?").bind(w).run();
+      await say(text === "/ban" ? "🚫 Больше не буду принимать сообщения от этого человека. Вернуть: ответь /unban" : "✅ Снова принимаю сообщения от этого человека");
+    } else if (!re.chat) {
+      await env.DB.prepare("INSERT INTO pending (client, report, msg, ts) VALUES (?, ?, ?, ?)").bind(re.client, re.id, JSON.stringify({
+        text: m.text, message_id: m.message_id, chat: { id: chat } }), Date.now()).run();
+      await say("⏳ Человек ещё не открыл бота. Ответ придёт ему, как только он нажмёт Start.");
+    } else if (await pass(env, m, re.chat, FROM_ADMIN, re.id)) {
+      const ok = await tg(env, "setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👍" }] });
+      if (!ok.ok) await say("✅ Доставлено");
+    } else await say("❌ Не доставлено: похоже, человек заблокировал бота");
+    return true;
+  }
+
+  // человек отвечает реплаем или просто пишет текст (не команду и не ссылку) — это продолжение переписки
+  if (text.startsWith("/") || (!re && /^https?:|twitch\.tv/i.test(text))) return false;
+  const last = re || (await env.DB.prepare(
+    "SELECT r.id, r.client, r.ip FROM clients c JOIN reports r ON r.client = c.client WHERE c.chat = ? ORDER BY r.id DESC LIMIT 1").bind(chat).first());
+  if (!last || !env.ADMIN_ID) return false;
+  if (await env.DB.prepare("SELECT 1 FROM bans WHERE who IN (?, ?)").bind(last.client, last.ip).first()) return true;
+  const from = m.from && m.from.username ? " от @" + m.from.username : "";
+  if (await pass(env, m, Number(env.ADMIN_ID), `💬 Сообщение${from} (проблема №${last.id}):`, last.id))
+    await tg(env, "setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👍" }] });
+  else await say("Не получилось передать сообщение, попробуй позже");
+  return true;
+}
+
+// /start r<номер программы>: человек открыл бота из программы, чтобы получить ответ
+async function supportStart(env, chat, client) {
+  await env.DB.prepare("INSERT OR REPLACE INTO clients (client, chat) VALUES (?, ?)").bind(client, chat).run();
+  await tg(env, "sendMessage", { chat_id: chat, text: "✅ Готово! Ответ на твоё сообщение о проблеме придёт сюда. Можешь и сам дописать что-нибудь: просто отправь текст или скриншот." });
+  const rows = (await env.DB.prepare("SELECT id, report, msg FROM pending WHERE client = ? ORDER BY id").bind(client).all()).results || [];
+  for (const p of rows) {
+    if (await pass(env, JSON.parse(p.msg), chat, FROM_ADMIN, p.report)) await env.DB.prepare("DELETE FROM pending WHERE id = ?").bind(p.id).run();
+  }
 }
 
 // ---------- одноразовая настройка: /setup?key=WEBHOOK_SECRET ----------

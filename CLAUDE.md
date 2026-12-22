@@ -15,13 +15,15 @@ Windows-приложение: нарезает Twitch-стримы (IRL / just c
   Запас на 60 сек рисует кнопка «Подготовить заранее» (`balls_prepare`, `gui._prep_loop` → отдельный процесс `balls.py <сцена> <вариант>`, на время нарезки пауза).
 - Индикатор скорости в настройках — `spdCost()` в `index.html`; калибруется по `temp/speed.json` последней нарезки. Новая функция, влияющая на скорость, — добавь её туда.
 - `app/notify.py`, `app/tgbot.py` — Telegram: свой бот или общий через Cloudflare Worker (`relay/worker.js`, адрес в `app/relay.txt`).
+- `app/tw_login.py` — вход в Twitch (отдельный процесс с окном; пропуск в `%LOCALAPPDATA%\StreamClipper`, зашифрован DPAPI): без входа часть записей не отдаётся. В лог, окно и отчёты пропуск не попадает.
+- `app/report.py` — «Сообщить о проблеме»: текст, скриншоты, очищенный лог → `/report` воркера → Telegram владельца (`ADMIN_ID`); он отвечает реплаем, воркер передаёт ответ человеку от бота (`supportMessage`).
 - `app/updater.py` — обновление из этого GitHub-репозитория (поэтому репозиторий должен быть публичным, иначе обновления и установщик сломаются).
 - `app/setup.cs` — тихий установщик (`StreamClipperSetup.exe` в корне): портативный Python в `python\`, pip, FFmpeg, TwitchDownloaderCLI, скрытие служебных файлов.
 - `app/launcher.cs` — `StreamClipper.exe`, ярлык с AppUserModelID `StreamClipper.App`.
 - `app/util.py` — конфиг (атомарная запись + `.bak`), скрытые файлы, пути, кодировщики.
 
 ## Выпуск новой версии
-1. Поднять номер в `app/version.txt` — по нему у всех появляется «Обновить».
+1. Поднять номер в `app/version.txt` — по нему у всех появляется «Обновить». Добавить запись наверх `app/news.json` (колокольчик «Что нового»): только то, что заметит человек, простыми словами.
 2. Не коммитить изменённый тестами `config.json` (в репозитории — чистый шаблон) и `config.json.bak`.
 3. Если менялся `app/setup.cs` — пересобрать `StreamClipperSetup.exe`
    (Windows: csc из .NET Framework; Linux: `mcs -target:winexe -codepage:utf8 -optimize+ -win32icon:app/icon.ico -resource:logo128.png,logo.png -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -sdk:4.5 -out:StreamClipperSetup.exe app/setup.cs`, logo128.png — logo.png 128×128).

@@ -180,6 +180,8 @@ class Api:
         self._cfg = load_config()
         self._lwc = 0
         self._skip_urls = set()
+        self._tw_proc = None
+        self._bad_vods = {}  # записи, которые Twitch не отдаёт: слежка вернётся к ним через 3 часа
         self._discard = False
         self._cur_url = None
         self._live = None
@@ -237,6 +239,8 @@ class Api:
             "busy": bool(self._job_thread and self._job_thread.is_alive()),
             "live": self._live,
             "telegram": self._tg_state(),
+            "twitch_login": self.twitch_login_state(),
+            "news": self._news(),
             "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
             "channels": self._channels(),
             "chan_status": self.channel_status(),
@@ -321,10 +325,15 @@ class Api:
                 self._discard_job()
             else:
                 log("Остановлено. Готовые ролики остались в папке.")
+        except src_mod.VodUnavailable as e:
+            log(str(e))
+            self._bad_vods[url] = time.time()
+            if e.need_login:
+                self._js("onNeedLogin", url)
         except Exception as e:
             log("Ошибка: " + str(e))
             log(traceback.format_exc()[-1500:])
-            log("Скопируй текст ошибки и пришли создателю программы.")
+            log("Нажми «Сообщить о проблеме» слева внизу: лог приложится сам.")
         finally:
             self._cur_url = None
             self._discard = False
@@ -657,6 +666,58 @@ class Api:
         if str(url).startswith("https://"):
             webbrowser.open(url)
         return True
+
+    def _news(self):
+        """Колокольчик «Что нового»: список из news.json (новые сверху) и сколько ещё не прочитано."""
+        from util import read_json
+        items = read_json(os.path.join(APP_DIR, "news.json"), None) or []
+        ids = [x["id"] for x in items]
+        seen = self._cfg.get("news_seen")
+        return {"items": items, "unread": ids.index(seen) if seen in ids else len(ids)}
+
+    def news_seen(self):
+        items = self._news()["items"]
+        if items:
+            save_config({"news_seen": items[0]["id"]})
+            self._cfg = load_config()
+        return True
+
+    def report(self, text, shots, with_log):
+        """Кнопка «Сообщить о проблеме»."""
+        import report
+        try:
+            res = report.send(text, shots, bool(with_log), app_version(), lambda i, n: self._js("onRep", i, n))
+        except Exception as e:
+            res = {"ok": False, "error": f"Не отправилось: {str(e)[:150]}"}
+        log("Сообщение о проблеме отправлено." if res["ok"] else "Сообщение о проблеме: " + res["error"])
+        return res
+
+    # вход в Twitch (записи, которые без входа не отдаются); сам пропуск в окно программы и в лог не попадает
+    def twitch_login_state(self):
+        import tw_login
+        return {"login": (tw_login.load() or {}).get("login"), "opened": bool(self._tw_proc and self._tw_proc.poll() is None)}
+
+    def twitch_login(self):
+        if self._tw_proc and self._tw_proc.poll() is None:
+            return False  # окно входа уже открыто
+        self._tw_proc = pr = subprocess.Popen([sys.executable, os.path.join(APP_DIR, "tw_login.py")], stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+
+        def wait():
+            code = pr.wait()
+            if code == 0:
+                self._bad_vods.clear()
+                log("Вход в Twitch выполнен.")
+            elif code != 2:
+                log(f"Окно входа в Twitch не сработало (код {code}). Пришли эту строку создателю программы.")
+            self._js("onTwitchLogin", self.twitch_login_state(), code)
+        threading.Thread(target=wait, daemon=True).start()
+        return True
+
+    def twitch_logout(self):
+        import tw_login
+        tw_login.forget()
+        return self.twitch_login_state()
 
     def twitch_keys(self, cid, secret):
         import twitch_api
@@ -1153,7 +1214,7 @@ class Api:
                     try:
                         url = src_mod.latest_vod_url(ch)
                         vid = src_mod.vod_id_from(url) if url else None
-                        if url in self._skip_urls:
+                        if url in self._skip_urls or time.time() - self._bad_vods.get(url, 0) < 3 * 3600:
                             continue
                         if vid and vid not in main._state():
                             log(f"Новый стрим у {ch}: {url}")
