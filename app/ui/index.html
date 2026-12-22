@@ -297,6 +297,14 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 .orbit::before{border-top-color:#d4d4d8;border-right-color:#ffffff22}
 .prog .pct,.field .lb output,.tl-bar .time{font-weight:800}
 .pv-top{background:radial-gradient(120% 80% at 50% 35%,#3a3a3e,#161618)}
+.gx-card{display:flex;flex-direction:column}
+.gx{position:relative;flex:1;min-height:190px;border-radius:12px;overflow:hidden;background:#0e0e10;cursor:ew-resize;touch-action:none}
+.gx img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.gx-b{clip-path:inset(0 0 0 var(--x,50%))}
+.gx-l{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:#ffffffcc}
+.gx-l::after{content:"";position:absolute;left:-10px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:#ececee;box-shadow:0 2px 8px #0009}
+.gx-t{position:absolute;bottom:10px;padding:3px 9px;border-radius:8px;background:#000000a6;font-size:12px;font-weight:700}
+.gx-t.l{left:10px}.gx-t.r{right:10px}
 </style>
 </head>
 <body>
@@ -443,6 +451,15 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="card"><h2>Эффекты</h2>
       <div class="field"><div class="lb"><div>Плавность <span>· 60 FPS с размытием движения, как в After Effects</span></div></div><div class="seg" id="s-smooth"><button data-v="off">Выкл</button><button data-v="strong">Вкл</button></div><div class="mute" style="font-size:12px;margin-top:8px">Монтаж станет в несколько раз дольше</div></div>
       <div class="field" data-r="glow" data-min="0" data-max="100" data-step="5" data-u="%"><div class="lb"><div>Свечение <span>· светлые места мягко светятся, 0 — выкл</span></div><output></output></div></div>
+    </div>
+    <div class="card gx-card"><div class="row" style="margin-bottom:12px"><h2>Пример свечения</h2><span class="grow"></span><button class="btn sm" id="gxNext">Другой кадр</button></div>
+      <div class="gx" id="gx"><img class="gx-a" alt=""><img class="gx-b" alt=""><i class="gx-l"></i><span class="gx-t l">Без</span><span class="gx-t r" id="gxT"></span></div>
+      <svg width="0" height="0" style="position:absolute"><filter id="gxF" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feComponentTransfer in="SourceGraphic" result="hi"><feFuncR type="linear"/><feFuncG type="linear"/><feFuncB type="linear"/></feComponentTransfer>
+        <feGaussianBlur in="hi" result="n"/><feGaussianBlur in="hi" result="w"/>
+        <feBlend in="n" in2="w" mode="screen" result="g"/>
+        <feComponentTransfer in="g" result="go"><feFuncR type="linear"/><feFuncG type="linear"/><feFuncB type="linear"/></feComponentTransfer>
+        <feBlend in="go" in2="SourceGraphic" mode="screen"/></filter></svg>
     </div>
 
 
@@ -704,7 +721,7 @@ function fillSettings(){
   swatches('#s-col', s.subtitle_color || 'FFFFFF'); swatches('#s-hl', s.subtitle_highlight || 'FFE14D');
   $$('[data-r]').forEach(f => {
     let r = f.querySelector('input'); const k = f.dataset.r;
-    if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => paint(f, r); }
+    if (!r) { r = document.createElement('input'); r.type = 'range'; r.min = f.dataset.min; r.max = f.dataset.max; r.step = f.dataset.step; f.append(r); r.oninput = () => { paint(f, r); if (f.dataset.r === 'glow') glowPv(); }; }
     r.value = s[k] ?? f.dataset.min; paint(f, r);
   });
   preview();
@@ -750,6 +767,25 @@ function preview(){
 }
 $('#p-set').addEventListener('input', preview); $('#p-set').addEventListener('change', preview);
 function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.setProperty('--p', p + '%'); const st = parseFloat(f.dataset.step); const dec = st < 0.1 ? 2 : st < 1 ? 1 : 0; f.querySelector('output').textContent = (+r.value).toFixed(dec) + (f.dataset.u || ''); }
+/* пример свечения: те же формулы, что в монтаже (render.py, _glow_chain) */
+const GX_SCENE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0f1a"/><stop offset="1" stop-color="#2b2433"/></linearGradient></defs><rect width="960" height="540" fill="url(#s)"/><path d="M0 170h170v370H0zM800 130h160v410H800z" fill="#15151d"/><path d="M170 230h150v310H170zM660 210h140v330H660z" fill="#1c1b26"/><path d="M330 540L455 330h50L630 540z" fill="#262631"/>${[[30,210],[90,210],[30,280],[90,350],[200,270],[260,330],[690,250],[740,310],[840,180],[900,250],[840,320]].map(([x,y]) => `<rect x="${x}" y="${y}" width="32" height="42" fill="#ffd98a"/>`).join('')}${[[250,150,13],[390,230,8],[580,230,8],[720,150,13]].map(([x,y,r]) => `<path d="M${x} ${y}V500" stroke="#0c0c12" stroke-width="${r/2}"/><circle cx="${x}" cy="${y}" r="${r}" fill="#fff6dc"/>`).join('')}<rect x="190" y="410" width="110" height="34" rx="6" fill="none" stroke="#ff5fa8" stroke-width="6"/><rect x="680" y="400" width="100" height="34" rx="6" fill="none" stroke="#6fe8ff" stroke-width="6"/><circle cx="445" cy="420" r="8" fill="#fff"/><circle cx="485" cy="420" r="8" fill="#fff"/></svg>`);
+function glowPv(){ const v = rv('glow'), box = $('#gx'), im = box.querySelector('.gx-b'); $('#gxT').textContent = v ? 'Свечение ' + v + '%' : 'Свечение выключено';
+  if (!v) { im.style.filter = 'none'; return; }
+  const k = v / 100, thr = Math.floor(200 - 70 * k), op = 0.35 + 0.6 * k, f = $('#gxF'), [hi, go] = f.querySelectorAll('feComponentTransfer'), [n, w] = f.querySelectorAll('feGaussianBlur');
+  [...hi.children].forEach(c => { c.setAttribute('slope', 255 / (255 - thr)); c.setAttribute('intercept', -thr / (255 - thr)); });
+  [...go.children].forEach(c => c.setAttribute('slope', op));
+  const nw = im.naturalWidth || 960, nh = im.naturalHeight || 540, z = Math.max(box.clientWidth / nw, box.clientHeight / nh) * nh / 960; // кадр стримера в ролике — 960 px в высоту
+  n.setAttribute('stdDeviation', 12 * z); w.setAttribute('stdDeviation', 56 * z);
+  im.style.filter = 'none'; void im.offsetWidth; im.style.filter = 'url(#gxF)'; }
+let gxBusy = false;
+async function glowFrame(){ if (gxBusy) return; gxBusy = true; $('#gxNext').disabled = true; let u = null;
+  try { u = await api().glow_frame(); } catch (e) {}
+  gxBusy = false; $('#gxNext').disabled = false; glowSet(typeof u === 'string' ? u : GX_SCENE); $('#gxNext').style.display = typeof u === 'string' ? '' : 'none'; }
+function glowSet(u){ $$('#gx img').forEach(i => { i.onload = glowPv; i.src = u; }); }
+$('#gxNext').onclick = glowFrame;
+$('#gx').onpointerdown = e => { const box = $('#gx'); box.setPointerCapture(e.pointerId); const mv = ev => { const r = box.getBoundingClientRect(); box.style.setProperty('--x', Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100)) + '%'); }; mv(e); box.onpointermove = mv; box.onpointerup = box.onpointercancel = () => box.onpointermove = null; };
+$('nav button[data-p=set]').addEventListener('click', () => { if (!$('#gx .gx-b').getAttribute('src')) glowSet(GX_SCENE), glowFrame(); else setTimeout(glowPv, 0); });
+window.addEventListener('resize', () => { if ($('#gx').clientWidth) glowPv(); });
 $$('#s-pos button').forEach(b => b.onclick = () => $$('#s-pos button').forEach(x => x.classList.toggle('on', x === b)));
 $$('#s-quality button').forEach(b => b.onclick = () => $$('#s-quality button').forEach(x => x.classList.toggle('on', x === b)));
 $$('#s-smooth button').forEach(b => b.onclick = () => $$('#s-smooth button').forEach(x => x.classList.toggle('on', x === b)));

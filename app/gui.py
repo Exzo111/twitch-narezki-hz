@@ -4,6 +4,7 @@ import glob
 import hashlib
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -346,6 +347,34 @@ class Api:
                     out.append((os.path.basename(d), sub))
         out.sort(key=lambda x: os.path.getmtime(x[1]), reverse=True)
         return out
+
+    def glow_frame(self):
+        """Кадр для примера свечения: из исходника случайного недавнего ролика (там ещё нет субтитров и эффектов)."""
+        srcs = []
+        for _, d in self._stream_dirs()[:8]:
+            srcs += glob.glob(os.path.join(glob.escape(d), ".projects", "*", "source.mp4"))
+        random.shuffle(srcs)
+        best, best_score = None, -1.0
+        for src in srcs[:3]:
+            dur = duration(src) or 10
+            for _ in range(2):
+                try:
+                    r = subprocess.run([ffmpeg_bin(), "-v", "error", "-ss", f"{random.uniform(0.1, 0.9) * dur:.2f}",
+                                        "-i", src, "-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "3",
+                                        "-f", "image2pipe", "-c:v", "mjpeg", "-"], stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=20)
+                    if not r.stdout:
+                        continue
+                    import cv2
+                    import numpy as np
+                    g = cv2.imdecode(np.frombuffer(r.stdout, np.uint8), cv2.IMREAD_GRAYSCALE)
+                    share = float((g > 190).mean())  # нужны светлые места, но не весь кадр
+                    score = share if share < 0.2 else max(0.0, 0.4 - share)
+                except Exception:
+                    continue
+                if score > best_score:
+                    best, best_score = r.stdout, score
+        return "data:image/jpeg;base64," + base64.b64encode(best).decode() if best else None
 
     def recent(self, n=8):
         clips = []
