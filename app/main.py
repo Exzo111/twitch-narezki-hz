@@ -19,6 +19,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import align
 import emotes  # noqa: E402
 import moments  # noqa: E402
 import swears  # noqa: E402
@@ -217,6 +218,8 @@ def _process(source, cfg):
             words = [w for w in all_words if ws <= w["start"] <= we]
             bs = [pick.auto_bounds(m["peak"], words, cfg, m.get("burst_end"), allow_story=x) for x in (True, False)]
             a, b = max(0.0, min(q[0] for q in bs) - PAD - EARLY_PAD), min(duration, max(q[1] for q in bs) + PAD + 1)
+            if (a, b) in early:
+                return  # у соседних моментов границы совпали — этот кусок уже качается
             path = os.path.join(work, f"early_{len(early)}.mp4")
             early[(a, b)] = (path, pool.submit(source.cut, a, b - a, path))
         except Exception as e:
@@ -280,7 +283,38 @@ def _process(source, cfg):
     PARALLEL = render_parallel()
     progress(0.55, "render", f"Монтирую {len(chosen)} роликов (по {PARALLEL} сразу)")
 
+    def off(a, b, out):
+        """Сдвиг видео относительно субтитров в секундах; 0 — всё на месте или не проверить (тишина)."""
+        try:
+            d = align.shift(out, wav, a, (b - a) / 2)
+        except Exception as e:
+            log(f"Не проверил, совпадает ли звук с субтитрами ({str(e)[:80]})")
+            d = None
+        return 0.0 if d is None or abs(d) <= align.OK else d
+
     def get_piece(a, b, out):
+        """Кусок видео точно из того места, по которому сделаны субтитры: сверяем звук и, если не совпал, вырезаем заново."""
+        fetch_piece(a, b, out)
+        d = off(a, b, out)
+        if not d:
+            return
+        log(f"Видео не из того места, что субтитры ({_fmt(a)}, сдвиг {d:+.1f} сек) — вырезаю заново…")
+        source.cut(a, b - a, out)  # сначала то же место напрямую: заранее скачанный файл мог быть не тот
+        if not off(a, b, out):
+            return
+        total = 0.0  # в записи были обрывы: идём по её сегментам и подбираем место по звуку
+        for _ in range(4):
+            source.cut_safe(max(0.0, a - total), b - a, out)
+            d = off(a, b, out)
+            if not d:
+                return
+            if d != d:  # звука куска нет в стриме — сдвигать некуда
+                break
+            total += d
+        if off(a, b, out):
+            log("⚠ Субтитры в этом ролике могут не совпадать с видео. Нажми «Сообщить о проблеме».")
+
+    def fetch_piece(a, b, out):
         """Кусок видео: из скачанного заранее, а если его нет — с Twitch."""
         for (x, y), (path, job) in early.items():
             if x <= a and b <= y + .05:

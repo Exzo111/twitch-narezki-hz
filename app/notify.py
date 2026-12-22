@@ -14,6 +14,7 @@ from util import APP_DIR, ROOT, WORK, log, read_json, save_config, write_json
 
 API = "https://api.telegram.org/bot{token}/{method}"
 TG_LIMIT = 49 * 1024 * 1024  # Telegram-боты отправляют файлы до 50 МБ
+LIGHT = "\nКопия для Telegram, оригинал в лучшем качестве на компьютере"
 
 
 def hide_token(text, token=None):
@@ -223,6 +224,28 @@ def failed():
     return out
 
 
+def _limit(cfg):
+    """Сколько можно отправить за раз: общий бот идёт через сервер, у него запас меньше."""
+    return 40 * 1024 * 1024 if mode(cfg) == "relay" else TG_LIMIT
+
+
+def light_copy(path, limit):
+    """Облегчённая копия для Telegram. Оригинал остаётся на компьютере нетронутым."""
+    from util import probe_duration, ffmpeg_bin, run, video_encoder_args
+    d = os.path.join(WORK, "tg_copy")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, f"{int(time.time() * 1000)}_{os.path.basename(path)}")
+    sec = max(1.0, probe_duration(path))
+    for share in (.93, .8, .65):  # кодировщик может немного перебрать — тогда ещё раз поменьше
+        kb = max(300, int((limit * 8 * share / sec - 128_000) / 1000))
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", path, *video_encoder_args("final", kb * 1000), "-maxrate", f"{int(kb * 1.5)}k",
+             "-bufsize", f"{kb * 2}k", "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", out])
+        if os.path.getsize(out) <= limit:
+            return out
+    os.remove(out)
+    raise RuntimeError("копия всё равно слишком большая")
+
+
 def _caption(path, num):
     from util import probe_duration
     try:
@@ -235,21 +258,17 @@ def _caption(path, num):
 
 def telegram_batch(cfg, paths, size=5, nums=None):
     """Отправляет ролики альбомами по 5 штук. Подпись — только номер, длина и вес."""
-    import json as _json
     if not (cfg.get("telegram_enabled") and ready(cfg)) or not paths:
         return 0
     sent = 0
     nums = nums or list(range(1, len(paths) + 1))
-    ok_paths = [(n, p) for n, p in zip(nums, paths) if os.path.getsize(p) <= TG_LIMIT]
-    for i, p in zip(nums, paths):
-        if os.path.getsize(p) > TG_LIMIT:
-            log(f"Telegram: #{i} весит больше 50 МБ — не отправлен, он в библиотеке")
-            mark_failed(p, "big")
-    # альбомы по 5, а через общего бота — ещё и не тяжелее ~40 МБ за раз (ограничение сервера)
+    ok_paths = list(zip(nums, paths))
+    limit = _limit(cfg)
+    # альбомы по 5, но не тяжелее, чем Telegram (или сервер общего бота) принимает за раз
     groups, cur, cur_mb = [], [], 0.0
-    cap_mb = 40 if mode(cfg) == "relay" else 1e9
+    cap_mb = limit / 1048576
     for item in ok_paths:
-        mb = os.path.getsize(item[1]) / 1048576
+        mb = min(os.path.getsize(item[1]), limit) / 1048576
         if cur and (len(cur) >= size or cur_mb + mb > cap_mb):
             groups.append(cur)
             cur, cur_mb = [], 0.0
@@ -258,44 +277,68 @@ def telegram_batch(cfg, paths, size=5, nums=None):
     if cur:
         groups.append(cur)
     for group in groups:
-        for attempt in range(3):
-            files, media = {}, []
-            handles = []
-            try:
-                for j, (num, p) in enumerate(group):
-                    f = open(p, "rb")
-                    handles.append(f)
-                    files[f"v{j}"] = (os.path.basename(p), f, "video/mp4")
-                    media.append({"type": "video", "media": f"attach://v{j}", "caption": _caption(p, num),
-                                  "supports_streaming": True, "width": 1080, "height": 1920})
-                if len(group) == 1:
-                    num, p = group[0]
-                    call(cfg, "sendVideo", timeout=600, data={"caption": _caption(p, num), "supports_streaming": "true",
-                                                              "width": 1080, "height": 1920},
-                         files={"video": files["v0"]})
-                else:
-                    call(cfg, "sendMediaGroup", timeout=900, data={"media": _json.dumps(media)}, files=files)
-                sent += len(group)
-                for _n, p in group:
-                    mark_failed(p, None)
-                log(f"Telegram: отправил ролики {group[0][0]}–{group[-1][0]}")
-                break
-            except Exception as e:
-                if len(group) > 1 and ("too large" in str(e).lower() or "413" in str(e)):
-                    log("Telegram: альбом слишком тяжёлый — отправляю по одному")
-                    for num, p in group:
-                        sent += telegram_batch(cfg, [p], nums=[num])
-                    break
-                if attempt == 2:
-                    log(f"Telegram: не отправились ролики {group[0][0]}–{group[-1][0]}: {e}")
-                    for _n, p in group:
-                        mark_failed(p, "error")
-                else:
-                    time.sleep(5)
-            finally:
-                for f in handles:
-                    f.close()
+        ready_group, copies = [], []
+        for num, p in group:
+            src = p
+            if os.path.getsize(p) > limit:
+                log(f"Telegram: #{num} весит {os.path.getsize(p) // 1048576} МБ — делаю для Telegram копию полегче, оригинал не трогаю")
+                try:
+                    src = light_copy(p, limit)
+                    copies.append(src)
+                except Exception as e:
+                    log(f"Telegram: #{num} не отправлен, копия не получилась ({str(e)[:120]})")
+                    mark_failed(p, "big")
+                    continue
+            ready_group.append((num, p, src))
+        try:
+            sent += _send_group(cfg, ready_group) if ready_group else 0
+        finally:
+            for c in copies:
+                try:
+                    os.remove(c)
+                except OSError:
+                    pass
     return sent
+
+
+def _send_group(cfg, group):
+    """Один альбом: [(номер, ролик, что отправляем — сам ролик или его облегчённая копия)]. Возвращает, сколько ушло."""
+    import json as _json
+    for attempt in range(3):
+        files, media = {}, []
+        handles = []
+        try:
+            for j, (num, orig, p) in enumerate(group):
+                f = open(p, "rb")
+                handles.append(f)
+                files[f"v{j}"] = (os.path.basename(p), f, "video/mp4")
+                media.append({"type": "video", "media": f"attach://v{j}", "caption": _caption(p, num) + ("" if p == orig else LIGHT),
+                              "supports_streaming": True, "width": 1080, "height": 1920})
+            if len(group) == 1:
+                num, orig, p = group[0]
+                call(cfg, "sendVideo", timeout=600, data={"caption": _caption(p, num) + ("" if p == orig else LIGHT), "supports_streaming": "true",
+                                                          "width": 1080, "height": 1920},
+                     files={"video": files["v0"]})
+            else:
+                call(cfg, "sendMediaGroup", timeout=900, data={"media": _json.dumps(media)}, files=files)
+            for _n, orig, _p in group:
+                mark_failed(orig, None)
+            log(f"Telegram: отправил ролики {group[0][0]}–{group[-1][0]}")
+            return len(group)
+        except Exception as e:
+            if len(group) > 1 and ("too large" in str(e).lower() or "413" in str(e)):
+                log("Telegram: альбом слишком тяжёлый — отправляю по одному")
+                return sum(_send_group(cfg, [g]) for g in group)
+            if attempt == 2:
+                log(f"Telegram: не отправились ролики {group[0][0]}–{group[-1][0]}: {e}")
+                for _n, orig, _p in group:
+                    mark_failed(orig, "error")
+            else:
+                time.sleep(5)
+        finally:
+            for f in handles:
+                f.close()
+    return 0
 
 
 def toast(title, msg, open_path=None):

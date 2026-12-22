@@ -10,6 +10,7 @@ Windows-приложение: нарезает Twitch-стримы (IRL / just c
 - `app/main.py` — конвейер: звук → чат → моменты (`moments.py`) → расшифровка (`transcribe.py`) → границы (`pick.py`) → рендер (`render.py`).
 - `app/source.py` — Twitch VOD (yt-dlp, звук только audio_only, `aresample=async` чтобы не съезжал) и локальные файлы; чат — TwitchDownloaderCLI с `-E` (картинки смайликов).
 - `app/transcribe.py` — faster-whisper (BatchedInferencePipeline на GPU; «Максимум» — последовательный режим), подсказки из чата, очистка звука, второй проход при малом числе слов.
+- `app/align.py` — сверяет звук вырезанного куска с `audio.wav` (по нему сделаны субтитры); не совпал — `main.get_piece` вырезает заново, в крайнем случае по сегментам (`source.cut_segments`).
 - `app/render.py` — ffmpeg + libass; чат картинками через `emotes.py` (PIL); кодировщик NVENC → AMF → QSV → x264 (`util.encoder()`).
 - `app/balls.py` — фоны с шариками (8 идей, у каждой 2–6 вариаций в `SCENES`; после взрыва в том же видео идёт другая случайная вариация; OpenCV); галочки в cfg `balls`, запас видео в `temp/balls` (переделал сцену — подними `REV`), превью в `app/ui/balls`.
   Запас на 60 сек рисует кнопка «Подготовить заранее» (`balls_prepare`, `gui._prep_loop` → отдельный процесс `balls.py <сцена> <вариант>`, на время нарезки пауза).

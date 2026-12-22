@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import threading
+import time
+from urllib.parse import urljoin
 
 from util import CANCEL, NO_WINDOW, Cancelled, chat_tool, ffmpeg_bin, log, probe_duration, run, video_encoder_args
 
@@ -123,6 +125,75 @@ def _good_copy(path, dur):
     if not v or not a or v["codec_name"] != "h264" or a["codec_name"] != "aac":
         return False
     return all(abs(float(q.get("start_time") or 0)) < .12 and abs(float(q.get("duration") or 0) - dur) < 1.0 for q in (v, a))
+
+
+def _playlist(url):
+    """Сегменты записи: ([(начало, длина, адрес)], адрес общего заголовка или None)."""
+    if re.match(r"https?://", url):
+        import requests
+        r = requests.get(url, timeout=30)
+        r.raise_for_status()
+        text = r.text
+    else:
+        with open(url, encoding="utf-8") as f:
+            text = f.read()
+    segs, t, d, init = [], 0.0, None, None
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith("#EXTINF:"):
+            d = float(ln[8:].split(",")[0])
+        elif ln.startswith("#EXT-X-MAP:"):
+            m = re.search(r'URI="([^"]+)"', ln)
+            init = urljoin(url, m.group(1)) if m else None
+        elif ln and not ln.startswith("#") and d is not None:
+            segs.append((t, d, urljoin(url, ln)))
+            t += d
+            d = None
+    return segs, init
+
+
+def _fetch(url, out):
+    if not re.match(r"https?://", url):
+        with open(url, "rb") as f:
+            out.write(f.read())
+        return
+    import requests
+    for k in range(4):
+        if CANCEL.is_set():
+            raise Cancelled()
+        r = requests.get(url, timeout=60)
+        if r.status_code == 403 and "-unmuted" in url:  # кусок с отключённым звуком лежит под другим именем
+            url = url.replace("-unmuted", "-muted")
+            continue
+        if r.ok:
+            out.write(r.content)
+            return
+        time.sleep(2)
+    raise RuntimeError(f"сегмент записи не скачался (код {r.status_code})")
+
+
+def cut_segments(src, start, dur, out_path):
+    """Как cut_piece, но без перемотки: берём сегменты записи прямо из списка. Медленнее, зато не сбивается,
+    если у стрима были обрывы и метки времени внутри записи прыгают."""
+    segs, init = _playlist(src)
+    use = [q for q in segs if q[0] + q[1] > start - 24 and q[0] < start + dur + 12]
+    if not use:
+        raise RuntimeError("в записи нет такого места")
+    raw, whole = out_path + ".seg", out_path + ".whole.mp4"
+    try:
+        with open(raw, "wb") as f:
+            if init:
+                _fetch(init, f)
+            for q in use:
+                _fetch(q[2], f)
+        run([ffmpeg_bin(), "-y", "-v", "error", "-i", raw, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "mp4", whole])
+        cut_piece(whole, max(0.0, start - use[0][0]), dur, out_path)
+    finally:
+        for p in (raw, whole):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 class TwitchSource:
@@ -252,6 +323,9 @@ class TwitchSource:
         """Точный кусок видео [start, start+dur]."""
         cut_piece(self.video_url, start, dur, out_path)
 
+    def cut_safe(self, start, dur, out_path):
+        cut_segments(self.video_url, start, dur, out_path)
+
 
 class LocalSource:
     """Стрим, который уже скачан на компьютер (+ необязательный файл чата)."""
@@ -286,3 +360,6 @@ class LocalSource:
 
     def cut(self, start, dur, out_path):
         cut_piece(self.video_path, start, dur, out_path)
+
+    def cut_safe(self, start, dur, out_path):
+        (cut_segments if self.video_path.endswith(".m3u8") else cut_piece)(self.video_path, start, dur, out_path)
