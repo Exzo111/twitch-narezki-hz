@@ -238,6 +238,22 @@ def mute_ranges(words_out):
     return rng
 
 
+def _glow_chain(strength):
+    """Deep glow: светлые места мягко светятся — узкое свечение + широкий ореол (считаем в 1/4 размера, это быстро).
+    strength 1–100. Возвращает кусок цепочки фильтров, заканчивающийся запятой."""
+    k = strength / 100.0
+    thr = int(200 - 70 * k)  # чем сильнее, тем больше светлых мест светится
+    lut = f"if(gt(val,{thr}),(val-{thr})*255/{255 - thr},0)"
+    w4, h4 = OUT_W // 4, OUT_H // 4
+    return (f"format=gbrp,split=3[gb][gs][gw];"
+            f"[gs]scale={w4}:{h4},lutrgb=r='{lut}':g='{lut}':b='{lut}',gblur=sigma=3,"
+            f"scale={OUT_W}:{OUT_H}[gn];"
+            f"[gw]scale={w4}:{h4},lutrgb=r='{lut}':g='{lut}':b='{lut}',gblur=sigma=14,"
+            f"scale={OUT_W}:{OUT_H}[gf];"
+            f"[gn][gf]blend=all_mode=screen[gl];"
+            f"[gb][gl]blend=all_mode=screen:all_opacity={0.35 + 0.6 * k:.2f},format=yuv420p,")
+
+
 def video_bitrate(cfg, seconds):
     """Битрейт видео, чтобы ролик весил около target_mb (0 = максимальное качество без ограничения)."""
     mb = float(cfg.get("target_mb", 12) or 0)
@@ -380,10 +396,13 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         proj = json.load(f)
     src = os.path.join(proj_dir, proj.get("source", "source.mp4"))
     segs = segments(proj)
+    # границы кусков — ровно по кадрам (1/30 сек), чтобы звук и картинка резались одинаково и не разъезжались
+    segs = [(round(x * 30) / 30, round(y * 30) / 30) for x, y in segs]
+    segs = [(x, y) for x, y in segs if y > x]
     if not segs:
         raise RuntimeError("После вырезов ничего не осталось")
     off = proj["source_offset"]
-    hook = proj.get("hook") if cfg.get("hook_enabled", True) else None
+    hook = None  # хук в начале убран (3.16)
     hook_seg = (hook[0] - off, hook[1] - off) if hook else None
     hook_len = (hook_seg[1] - hook_seg[0]) if hook_seg else 0.0
     total = sum(y - x for x, y in segs) + hook_len
@@ -443,32 +462,45 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     y = subtitle_y(cfg, top_h)
     write_ass(ass, words_out, 0.0, total, cfg, y, extra)
 
-    parts = []
+    # куски идут по порядку — выбираем их одним проходом (select), а не отдельными trim + concat:
+    # так ffmpeg не держит в памяти тысячи кадров «на потом» (раньше доходило до 3–5 ГБ)
+    all_segs = segs
+    kk_all, o = [], 0.0
+    for x, y2 in all_segs:
+        kk_all += [(o + t, a, b) for t, a, b in _keys_for(keys, x, y2)]
+        o += y2 - x
+    sel = "+".join(f"gte(t,{x - 0.001:.4f})*lt(t,{y2 - 0.001:.4f})" for x, y2 in all_segs)
+    parts = [
+        f"[0:v]fps=30,select='{sel}',setpts=N/30/TB,"
+        f"crop={crop_w}:{crop_h}:'{_piecewise(kk_all, 1)}':'{_piecewise(kk_all, 2)}',"
+        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1[top0];"
+        f"[0:a]aresample=48000,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
     labels = []
-    all_segs = ([hook_seg] if hook_seg else []) + segs
-    for i, (x, y2) in enumerate(all_segs):
-        kk = _keys_for(keys, x, y2)
-        parts.append(
-            f"[0:v]trim=start={x:.3f}:end={y2:.3f},setpts=PTS-STARTPTS,"
-            f"crop={crop_w}:{crop_h}:'{_piecewise(kk, 1)}':'{_piecewise(kk, 2)}',"
-            f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1,fps=30[v{i}];"
-            f"[0:a]atrim=start={x:.3f}:end={y2:.3f},asetpts=PTS-STARTPTS[a{i}];")
-        labels.append(f"[v{i}][a{i}]")
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
     vol = ""
     if mutes:
         cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in mutes)
         vol = f"asetnsamples=n=256:p=0,volume=enable='{cond}':volume=0,"  # мелкие кадры звука — тишина ровно по слову
     fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
+    smooth = cfg.get("smooth", "off") == "strong" and quality == "final"
+    fps_out = 60 if smooth else 30
+    glow = max(0, min(100, int(cfg.get("glow", 0) or 0)))
+    # плавность как Pixel Motion + motion blur в AE: дорисовываем кадры до 120 и смешиваем по 4 в 60 (только стример)
+    # движение считаем в половинном размере: на глаз почти то же, а в разы быстрее
+    top_fx = (f"scale={OUT_W // 2}:{top_h // 4 * 2},"
+              "minterpolate=fps=120:mi_mode=mci:mc_mode=obmc:me_mode=bidir:vsbmc=0,tmix=frames=4,fps=60,"
+              f"scale={OUT_W}:{top_h}:flags=lanczos,unsharp=5:5:0.5,setsar=1" if smooth else "null")
+    glow_fx = _glow_chain(glow) if glow else ""
     graph = (
         "".join(parts) +
-        f"{''.join(labels)}concat=n={len(all_segs)}:v=1:a=1[top0][acat];" +
-        (f"[top0]null[top];[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
-         f"setsar=1,fps=30[bot];" if bg.get("path") else
+        "" +
+        (f"[top0]{top_fx}[top];[1:v]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+         f"setsar=1,fps={fps_out}[bot];" if bg.get("path") else
          # фонов нет — снизу тот же стример, увеличенный и размытый
-         f"[top0]split[top][tb];[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
-         f"boxblur=20:2,eq=brightness=-0.08,setsar=1[bot];") +
-        f"[top][bot]vstack=2,subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
+         f"[top0]split[top1][tb];[top1]{top_fx}[top];"
+         f"[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
+         f"boxblur=20:2,eq=brightness=-0.08,setsar=1,fps={fps_out}[bot];") +
+        f"[top][bot]vstack=2,{glow_fx}subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
         f"{'[v0];' + pic_chain.format(first='v0') if pic_chain else ''}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     )
@@ -481,7 +513,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", os.path.abspath(src), *bg_in,
            *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-           *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", "30", "-c:a", "aac", "-b:a", "128k",
+           *video_encoder_args(quality, video_bitrate(cfg, total)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
         try:

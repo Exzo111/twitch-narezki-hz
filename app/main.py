@@ -271,7 +271,7 @@ def process(source, cfg):
             except Exception as e:
                 log(f"Паузы не обработаны: {e}")
         hook = None
-        if cfg.get("hook_enabled", True) and c.get("peak") is not None:
+        if False:  # хук убран (3.16)
             try:
                 hook = pick_hook(os.path.join(proj_dir, "source.mp4"), c["src_start"], c["peak"], c["start"], c["end"],
                                  float(cfg.get("hook_seconds", 1.6)), cuts)
