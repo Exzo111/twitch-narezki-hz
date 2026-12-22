@@ -425,7 +425,7 @@ class Tentacles:
         self.rnd = rnd; self.sp = Sparks(); self.hue = rnd.random(); self.start()
 
     def start(self):
-        self.hue += .23; self.t = 0.0; self.boom = 0.0; self.shake = 0.0
+        self.hue += .23; self.t = 0.0; self.boom = 0.0; self.shake = 0.0; self.quiet = 0.0
         a = self.rnd.uniform(0, math.tau); self.p = np.array([[CX, CY - (270 if self.HUB else 0)]], float); self.v = np.array([[520 * math.cos(a), 520 * math.sin(a)]])
         self.h = np.array([self.rnd.random()]); self.cd = np.zeros(1); self.cr = np.zeros(1); self.cp = np.zeros((1, 4))
         self.limbs(); self.n = len(self.base); self.hot = np.zeros(self.n); self.mask = None; self.shape()
@@ -441,8 +441,11 @@ class Tentacles:
         """Шарик i превращается в два, разлетаются вокруг направления a."""
         hh = self.h[i] + self.rnd.uniform(.08, .3); self.cd[i] = .7; self.sp.burst(self.rnd, *self.p[i], hh, n, 330)
         o = np.array([-math.sin(a), math.cos(a)]) * 9; self.v[i] = (s * math.cos(a - .5), s * math.sin(a - .5))
-        self.p = np.vstack([self.p, self.p[i] + o]); self.v = np.vstack([self.v, (s * math.cos(a + .5), s * math.sin(a + .5))])
-        self.h = np.append(self.h, hh); self.cd = np.append(self.cd, .7); self.cr = np.append(self.cr, 0.0); self.cp = np.vstack([self.cp, (0, 0, 0, 0)])
+        self.quiet = 0.0; self.new(self.p[i] + o, (s * math.cos(a + .5), s * math.sin(a + .5)), hh)
+
+    def new(self, p, v, h):
+        self.p = np.vstack([self.p, p]); self.v = np.vstack([self.v, v]); self.h = np.append(self.h, h)
+        self.cd = np.append(self.cd, .7); self.cr = np.append(self.cr, 0.0); self.cp = np.vstack([self.cp, (0, 0, 0, 0)])
 
     def crush(self, dt):
         self.hub()
@@ -471,6 +474,10 @@ class Tentacles:
             if self.boom <= 0:
                 self.start()
             return
+        self.quiet += dt
+        if self.quiet > 8 and len(self.p) < 8:  # давно никто не попался — влетает ещё один шарик (никого не притягиваем)
+            self.quiet = 0.0; a = self.rnd.uniform(0, math.tau); q = np.array([CX + 230 * math.cos(a), CY + 230 * math.sin(a)]); h = self.rnd.random()
+            self.sp.burst(self.rnd, *q, h, 30, 380); a = self.rnd.uniform(0, math.tau); self.new(q, (560 * math.cos(a), 560 * math.sin(a)), h)
         self.shape(); Q = self.q.reshape(-1, 2); W_ = np.broadcast_to(self.w, (self.n, self.M)).ravel()
         D = self.p[:, None] - Q[None]; d = np.hypot(D[..., 0], D[..., 1]) + 1e-6; o = W_ + self.r - d; j = o.argmax(1); n = len(self.p)
         for i in np.flatnonzero(o[np.arange(n), j] > 0):
@@ -572,13 +579,6 @@ class Claws(Tentacles):
     def crush(self, dt):
         h0, h1, h2 = self.HOLD; p = self.p1
         self.hub()
-        few = max(0.0, 1 - len(self.p) / 45)
-        if few:  # пока шариков мало, их подтягивает к клешням, которые вот-вот сожмутся
-            w = (p > h0 - .42) & (p < h0); a = self.ang + np.where(np.hypot(*self.b0[:, :2].T) > 1, 0, self.SPIN * (h0 - p) * self.CYC)  # где клешня будет в момент щелчка
-            m = (self.root + np.stack([np.cos(a), np.sin(a)], 1) * np.hypot(*(self.mouth - self.root).T)[:, None])[w]
-            if len(m):
-                D = m[None] - self.p[:, None]; j = np.hypot(D[..., 0], D[..., 1]).argmin(1); f = self.cr == 0
-                self.v[f] += ((D[np.arange(len(j)), j] * 8 - self.v) * few * 8 * dt)[f]
         for c in range(self.nc):
             S = self.S[c]; ax = np.array([math.cos(self.ang[c]), math.sin(self.ang[c])]); la = np.array([-ax[1], ax[0]])
             if self.old[c] < h0 <= p[c]:  # щёлкнула: кто внутри — попался
@@ -682,9 +682,6 @@ class Press(Claws):
 
     def crush(self, dt):
         ax = self.dir[self.turn]; la = np.array([-ax[1], ax[0]]); c = self.p - (CX, CY); u, v = c @ ax, c @ la
-        few = max(0.0, 1 - len(self.p) / 60)
-        if few and self.f < .5:  # пока шариков мало, их тянет под пресс
-            f = self.cr == 0; self.v[f] += (((np.array([CX, CY]) - self.p) * 6 + self.v * .45 - self.v) * few * 5 * dt)[f]
         if .36 < self.f < .56 and self.gap < 330:
             for i in np.flatnonzero((self.cr == 0) & (np.abs(u) < self.gap / 2) & (np.abs(v) < self.HW - 24)):
                 self.cr[i] = 1e-3
@@ -823,6 +820,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W, variant=
 
 # ---------- запас готовых видео: первые разы рисуем новые, потом берём случайный кусок ----------
 POOL = 3  # сколько готовых видео копить на сцену (или по одному на каждый вариант, если вариантов больше)
+REDONE = {"claws": "2", "press": "2"}  # сцены, которые переделали: старый запас стираем (номер увеличивать)
 _LOCK = threading.Lock()  # по одному: рисование и так занимает процессор
 
 
@@ -835,7 +833,13 @@ def background(name, seconds, height):
     """Путь к видео со сценой нужной высоты и случайное начало. Вариант сцены — наугад."""
     from util import WORK, log
     d = os.path.join(WORK, "balls"); os.makedirs(d, exist_ok=True); height -= height % 2
-    base = f"{name}_{height}_"; kinds = len(SCENES[name][0]); length = 60 if seconds <= 58 else int(seconds) + 2
+    if name in REDONE:  # видео прежней версии сцены больше не нужны
+        for f in glob.glob(os.path.join(glob.escape(d), f"{name}_*.mp4")):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    base = f"{name}{REDONE.get(name, '')}_{height}_"; kinds = len(SCENES[name][0]); length = 60 if seconds <= 58 else int(seconds) + 2
     with _LOCK:
         fit = [(f, *_parse(f, base)) for f in glob.glob(os.path.join(glob.escape(d), glob.escape(base) + "*.mp4"))]
         fit = [q for q in fit if q[1] >= seconds and q[2] < kinds]
