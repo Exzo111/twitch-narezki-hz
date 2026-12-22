@@ -38,6 +38,12 @@ def disc(c, x, y, r, col, th=-1):
     cv2.circle(c.a, (int(X), int(Y)), max(1, int(r * c.k * q)), col, th if th < 0 else max(1, round(th * c.k)), cv2.LINE_AA, SH)
 
 
+def oval(c, x, y, a, b, ang, col):
+    q = 1 << SH; p = (int((x * c.k + c.ox) * q), int((y * c.k + c.oy) * q)); deg = math.degrees(ang)
+    cv2.ellipse(c.a, p, (int((a + 2) * c.k * q), int((b + 2) * c.k * q)), deg, 0, 360, (8, 6, 6), -1, cv2.LINE_AA, SH)
+    cv2.ellipse(c.a, p, (int(a * c.k * q), int(b * c.k * q)), deg, 0, 360, col, -1, cv2.LINE_AA, SH)
+
+
 def line(c, pts, col, th, closed=False):
     p = (np.asarray(pts, float) * c.k + (c.ox, c.oy)) * (1 << SH)
     cv2.polylines(c.a, [p.astype(np.int32)], closed, col, max(1, round(th * c.k)), cv2.LINE_AA, SH)
@@ -260,108 +266,6 @@ class Ball:
         return a
 
 
-class Bounce:
-    """Отскок: один шарик с длинным радужным хвостом, от ударов идут волны."""
-    fade = .965
-    R = 445
-
-    def __init__(self, rnd):
-        self.rnd = rnd; self.b = Ball(rnd, 30, 640); self.sp = Sparks(); self.w = []; self.hue = rnd.random()
-
-    def step(self, dt):
-        self.b.step(dt); a = self.b.bounce(self.R - 5); self.sp.step(dt)
-        if a is not None:
-            self.w.append([a, 0.0]); self.sp.burst(self.rnd, CX + math.cos(a) * self.R, CY + math.sin(a) * self.R, self.hue, 22, 380)
-        for q in self.w:
-            q[1] += dt * 1.3
-        self.w = [q for q in self.w if q[1] < 1]
-
-    def draw(self, L, tr, t):
-        self.hue += .12 / FPS; c = hsv(self.hue, .85); b = self.b
-        disc(tr, b.x, b.y, b.r * .9, c); arc(L, self.R, 0, math.tau, hsv(self.hue + .5, .25), 8)
-        for a, q in self.w:
-            arc(L, self.R, a - q * math.pi, a + q * math.pi, hsv(self.hue, .5, (1 - q)), 16)
-        self.sp.draw(L); disc(L, b.x, b.y, b.r, (255, 255, 255)); disc(L, b.x, b.y, b.r - 5, c)
-
-
-class Escape:
-    """Выход: проём крутится, шарики ищут выход; каждый раунд их на один больше."""
-    fade = .90
-    R = 430
-
-    def __init__(self, rnd):
-        self.rnd = rnd; self.sp = Sparks(); self.n = 0; self.a = rnd.uniform(0, math.tau); self.hue = rnd.random(); self.round()
-
-    def round(self):
-        self.n = self.n % 5 + 1; self.al = 0.0; self.end = 0.0; self.dir = self.rnd.choice((-1, 1)); self.hue += .17
-        self.bs = [[Ball(self.rnd, 24, 620, CY), False, i / self.n + self.hue] for i in range(self.n)]
-
-    def step(self, dt):
-        self.a += .95 * self.dir * dt; self.al = min(1, self.al + 2.5 * dt); self.sp.step(dt); half = .30
-        for q in self.bs:
-            b = q[0]; b.step(dt, 500)
-            if q[1]:
-                continue
-            a, d = b.polar()
-            if d + b.r > self.R - 5:
-                if abs((a - self.a + math.pi) % math.tau - math.pi) < half - b.r * .5 / self.R:
-                    if d > self.R:
-                        q[1] = True; self.sp.burst(self.rnd, b.x, b.y, q[2], 50, 520)
-                else:
-                    b.bounce(self.R - 5)
-        if all(q[1] for q in self.bs):
-            if not self.end:
-                self.sp.ring(self.rnd, self.R, self.hue, 170, 620)
-            self.end += dt
-            if self.end > .9:
-                self.round()
-
-    def draw(self, L, tr, t):
-        if not self.end:
-            for i in range(24):
-                w = (math.tau - .6) / 24; a = self.a + .30 + i * w
-                arc(L, self.R, a, a + w * 1.02, hsv(self.hue + i / 60, .75, self.al), 11)
-        for b, out, h in self.bs:
-            disc(tr, b.x, b.y, b.r * .8, hsv(h)); disc(L, b.x, b.y, b.r, (255, 255, 255)); disc(L, b.x, b.y, b.r - 4, hsv(h))
-        self.sp.draw(L)
-
-
-class Keys:
-    """Мелодия: круг из клавиш, каждая вспыхивает от удара и пускает волну."""
-    fade = .93
-    R = 432
-    N = 28
-
-    def __init__(self, rnd):
-        self.rnd = rnd; self.k = [0.0] * self.N; self.w = []; self.sp = Sparks(); self.hue = rnd.random()
-        self.bs = [Ball(rnd, 22, 600) for _ in range(3)]
-
-    def step(self, dt):
-        self.sp.step(dt); self.k = [max(0, v - 1.5 * dt) for v in self.k]
-        for b in self.bs:
-            b.step(dt, 520); a = b.bounce(self.R - 16)
-            if a is not None:
-                i = int(a % math.tau / math.tau * self.N) % self.N; self.k[i] = 1
-                for o in (-1, 1):
-                    self.k[(i + o) % self.N] = max(.45, self.k[(i + o) % self.N])
-                x, y = CX + math.cos(a) * self.R, CY + math.sin(a) * self.R
-                self.w.append([x, y, 0.0, i / self.N + self.hue]); self.sp.burst(self.rnd, x, y, i / self.N + self.hue, 14, 300)
-        for q in self.w:
-            q[2] += dt * 1.2
-        self.w = [q for q in self.w if q[2] < 1]
-
-    def draw(self, L, tr, t):
-        for x, y, q, h in self.w:
-            disc(L, x, y, 20 + 300 * q, hsv(h, .7, .55 * (1 - q) ** 1.5), 4)
-        st = math.tau / self.N
-        for i, v in enumerate(self.k):
-            arc(L, self.R + 8 * v, i * st + .022, (i + 1) * st - .022, hsv(i / self.N + self.hue, .85 - .5 * v, .38 + .62 * v), 24)
-        self.sp.draw(L)
-        for b in self.bs:
-            h = b.polar()[0] / math.tau + self.hue
-            disc(tr, b.x, b.y, b.r * .8, hsv(h, .6)); disc(L, b.x, b.y, b.r, (255, 255, 255)); disc(L, b.x, b.y, b.r - 4, hsv(h, .75))
-
-
 class Curves:
     """Узоры: светящиеся фигуры рисуют сами себя, крутятся и меняются, внутри летает шарик."""
     fade = .90
@@ -480,8 +384,246 @@ class Bubbles:
             disc(tr, b.x, b.y, b.r * .8, (220, 220, 220)); disc(L, b.x, b.y, b.r, (255, 255, 255))
 
 
-SCENES = {"split": (Split, "Раздвоение"), "grow": (Grow, "Рост"), "rings": (Rings, "Кольца"), "escape": (Escape, "Выход"),
-          "bounce": (Bounce, "Отскок"), "keys": (Keys, "Мелодия"), "curves": (Curves, "Узоры"), "bubbles": (Bubbles, "Пузыри")}
+def separate(p, v, r, hit):
+    """Шарики расталкивают друг друга; hit — заодно обменяться скоростью."""
+    n = len(p)
+    if n < 2:
+        return
+    D = p[:, None] - p[None]; q = (D ** 2).sum(2); i, j = np.nonzero(np.triu(q < (2 * r) ** 2, 1))
+    if not len(i):
+        return
+    d = np.sqrt(q[i, j]) + 1e-6; nn = D[i, j] / d[:, None]; push = nn * ((2 * r - d) * .45)[:, None]
+    for k in (0, 1):
+        p[:, k] += np.bincount(i, push[:, k], n) - np.bincount(j, push[:, k], n)
+    if hit:
+        rv = ((v[i] - v[j]) * nn).sum(1); imp = np.where(rv < 0, -rv * .97, 0)[:, None] * nn
+        cnt = np.maximum(1, np.bincount(i, minlength=n) + np.bincount(j, minlength=n))
+        for k in (0, 1):
+            v[:, k] += (np.bincount(i, imp[:, k], n) - np.bincount(j, imp[:, k], n)) / cnt
+
+
+class Tentacles:
+    """Щупальца: растут из стенок круга и сжимаются; задетый шарик раздваивается. Нет места — взрыв."""
+    fade = .84
+    R, r, M, FULL = 450, 21., 16, 300
+
+    def __init__(self, rnd):
+        self.rnd = rnd; self.sp = Sparks(); self.hue = rnd.random(); self.start()
+
+    def start(self):
+        self.hue += .23; self.t = 0.0; self.boom = 0.0; self.shake = 0.0
+        a = self.rnd.uniform(0, math.tau); self.p = np.array([[CX, CY]], float); self.v = np.array([[520 * math.cos(a), 520 * math.sin(a)]])
+        self.h = np.array([self.rnd.random()]); self.cd = np.zeros(1); self.cr = np.zeros(1); self.cp = np.zeros((1, 3))
+        self.limbs(); self.n = len(self.base); self.hot = np.zeros(self.n); self.mask = None; self.shape()
+
+    def limbs(self):
+        a = np.arange(12) * math.tau / 12; self.base = np.stack([np.cos(a) * self.R, np.sin(a) * self.R, a + math.pi], 1); self.ph = np.arange(12) % 2 * math.pi
+
+    def bites(self, i):
+        return True
+
+    def split(self, i, a, s=520, n=9):
+        """Шарик i превращается в два, разлетаются вокруг направления a."""
+        hh = self.h[i] + self.rnd.uniform(.08, .3); self.cd[i] = .7; self.sp.burst(self.rnd, *self.p[i], hh, n, 330)
+        o = np.array([-math.sin(a), math.cos(a)]) * 9; self.v[i] = (s * math.cos(a - .5), s * math.sin(a - .5))
+        self.p = np.vstack([self.p, self.p[i] + o]); self.v = np.vstack([self.v, (s * math.cos(a + .5), s * math.sin(a + .5))])
+        self.h = np.append(self.h, hh); self.cd = np.append(self.cd, .7); self.cr = np.append(self.cr, 0.0); self.cp = np.vstack([self.cp, (0, 0, 0)])
+
+    def crush(self, dt):
+        pass
+
+    def shape(self):
+        """Точки щупалец сейчас: [щупальце, точка, xy]."""
+        s = .5 + .5 * np.sin(self.t * 2.3 + self.ph); self.sq = s ** 1.6
+        L = 95 + 215 * self.sq * min(1, self.t / 1.5); u = np.linspace(0, 1, self.M)
+        a = self.base[:, 2:3] + (.75 * np.sin(self.t * 1.9 + self.ph[:, None] + np.arange(12)[:, None] * 1.3 - u * 3.2) * u + .5 * (1 - self.sq[:, None]) * u ** 2)
+        d = (L / (self.M - 1))[:, None]; x = np.cumsum(np.cos(a) * d, 1) - np.cos(a) * d; y = np.cumsum(np.sin(a) * d, 1) - np.sin(a) * d
+        self.q = np.stack([CX + self.base[:, 0:1] + x, CY + self.base[:, 1:2] + y], 2); self.w = 30 - 21 * u ** .8
+
+    def step(self, dt):
+        self.sp.step(dt); self.t += dt; self.cd = np.maximum(0, self.cd - dt); self.hot = np.maximum(0, self.hot - 3 * dt)
+        self.p += self.v * dt; self.v[:, 1] += (700 if self.boom else 260 * max(0, 1 - 1.3 * len(self.p) / self.FULL)) * dt
+        if self.boom:
+            self.boom -= dt
+            if self.boom <= 0:
+                self.start()
+            return
+        self.shape(); Q = self.q.reshape(-1, 2); W_ = np.tile(self.w, self.n)
+        D = self.p[:, None] - Q[None]; d = np.hypot(D[..., 0], D[..., 1]) + 1e-6; o = W_ + self.r - d; j = o.argmax(1); n = len(self.p)
+        for i in np.flatnonzero(o[np.arange(n), j] > 0):
+            k = j[i]; nn = D[i, k] / d[i, k]; self.p[i] += nn * o[i, k]; vn = self.v[i] @ nn
+            if vn < 0:
+                self.v[i] -= 2 * vn * nn
+            sp = math.hypot(*self.v[i]) or 1; self.v[i] *= min(760, max(430 if n < 220 else 0, sp)) / sp
+            if self.cd[i] == 0 and self.bites(k // self.M) and len(self.p) < min(self.FULL, 3 * 2 ** (self.t / 1.9)):
+                self.hot[k // self.M] = 1; self.split(i, math.atan2(nn[1], nn[0]))
+        self.crush(dt)
+        lim = self.R - 5 - self.r; held = self.cr > 0; keep = self.p[held].copy()
+        for it in range(2 + len(self.p) // 60):
+            separate(self.p, self.v, self.r, it == 0); c = self.p - (CX, CY)
+            d = np.hypot(c[:, 0], c[:, 1]) + 1e-6; o = d > lim
+            if o.any():
+                nn = c[o] / d[o][:, None]; vn = (self.v[o] * nn).sum(1); self.v[o] -= np.where(vn > 0, 2 * vn, 0)[:, None] * nn; self.p[o] = (CX, CY) + nn * lim
+        self.p[held] = keep  # зажатых соседи не выталкивают
+        if len(self.p) >= self.FULL:
+            self.shake += dt
+            if self.shake > 1.2:
+                c = self.p - (CX, CY); self.v = c * 3.3; self.v[:, 1] -= 220; self.boom = 1.7
+                for _ in range(3):
+                    self.sp.ring(self.rnd, self.R, self.rnd.random(), 130, 800)
+
+    def limbs_draw(self, L, ox, oy):
+        for i in range(12):
+            hot = self.hot[i]; c = self.hue + i % 2 * .10
+            for g, (k, sat, val) in enumerate(((1.18, .9, .28), (1, .82 - .5 * hot, .62 + .38 * hot))):  # тёмная обводка, потом тело
+                for u in np.linspace(0, self.M - 1.001, 34):
+                    a = int(u); f = u - a; x, y = self.q[i, a] * (1 - f) + self.q[i, a + 1] * f; w = self.w[a] * (1 - f) + self.w[a + 1] * f
+                    disc(L, x + ox, y + oy, w * k, hsv(c + .10 * u / self.M, sat, val * (.75 + .25 * u / self.M)))
+            for a in range(1, self.M - 1, 2):  # присоски
+                T = self.q[i, a + 1] - self.q[i, a - 1]; T = T / (np.hypot(*T) + 1e-6); w = self.w[a]
+                x, y = self.q[i, a] + (-T[1] * w * .38, T[0] * w * .38); disc(L, x + ox, y + oy, w * .30, hsv(c + .06, .35, .95))
+
+    def draw(self, L, tr, t):
+        ox, oy = (self.rnd.uniform(-9, 9) * self.shake * (not self.boom) for _ in "xy")
+        if not self.boom:
+            if self.mask is None:
+                m = Canvas(np.zeros_like(L.a)); disc(m, CX, CY, self.R, (255, 255, 255))
+                self.mask = m.a
+            self.limbs_draw(L, ox, oy)
+            cv2.bitwise_and(L.a, self.mask, L.a); c = hsv(self.hue + .05, .55, .9)
+            arc(L, self.R, 0, math.tau, c, 9)
+        for (x, y), h, cr, cp in zip(self.p, self.h, self.cr, self.cp):
+            c = hsv(h, .78)
+            if cr:  # сплющен
+                oval(L, x + ox, y + oy, self.r * (1 + .35 * cr), self.r * (1 - .70 * cr), cp[2], c); continue
+            disc(tr, x, y, self.r * .75, c)
+            disc(L, x + ox, y + oy, self.r + 2, (8, 6, 6)); disc(L, x + ox, y + oy, self.r, c); disc(L, x + ox - self.r * .3, y + oy - self.r * .35, self.r * .25, hsv(h, .2))
+        self.sp.draw(L)
+
+
+STEEL = lambda v, hot=0.0: tuple(int(a * (1 - hot) + b * hot) for a, b in zip(hsv(.60, .13, v), hsv(.06, .75, min(1, v * 1.35))))  # noqa: E731
+
+
+class Claws(Tentacles):
+    """Стальные клешни: раскрываются у стенок и сжимаются; пойманные шарики плющит, и каждый лопается на два."""
+    M = 12
+    HOLD = (.72, .80, .92)  # поймать, сжать до конца, отпустить (доли цикла)
+
+    def limbs(self):
+        a = np.repeat(np.arange(8), 2) * math.tau / 8; self.base = np.stack([np.cos(a) * self.R, np.sin(a) * self.R, a + math.pi], 1)
+        self.ph = np.repeat(np.arange(8) * 3 % 8 / 8, 2); self.side = np.tile([-1., 1.], 8); self.old = np.ones(8)
+
+    def shape(self):
+        p = (self.t / 1.75 + self.ph) % 1; self.p1 = p[::2]; h0, h1, _ = self.HOLD
+        e = np.clip(p / .45, 0, 1); e = e * e * (3 - 2 * e); snap = np.clip((p - h0) / (h1 - h0), 0, 1) ** 2; op = .10 + .72 * e * (1 - snap) - .06 * snap
+        u = np.linspace(0, 1, self.M); a = self.base[:, 2] + .22 * np.sin(self.t * 1.3 + self.ph * 9); arm = 62 + 48 * e * (1 - .3 * snap)
+        self.pv = np.stack([CX + self.base[:, 0] + np.cos(a) * arm, CY + self.base[:, 1] + np.sin(a) * arm], 1); self.ang = a[::2]
+        self.mouth = self.pv[::2] + np.stack([np.cos(self.ang), np.sin(self.ang)], 1) * 88
+        d = 165 / (self.M - 1); g = a[:, None] + self.side[:, None] * (op[:, None] + .78 - 1.62 * u)
+        x = np.cumsum(np.cos(g) * d, 1) - np.cos(g) * d; y = np.cumsum(np.sin(g) * d, 1) - np.sin(g) * d
+        self.q = np.stack([self.pv[:, :1] + x, self.pv[:, 1:] + y], 2); self.w = 25 * (1 - u) ** .6 * (.72 + .5 * np.sin(u * math.pi)) + 4
+
+    def bites(self, i):
+        return False
+
+    def crush(self, dt):
+        h0, h1, h2 = self.HOLD; p = self.p1
+        few = max(0.0, 1 - len(self.p) / 45)
+        if few:  # пока шариков мало, их подтягивает к клешням, которые вот-вот сожмутся
+            m = self.mouth[(p > .30) & (p < h0)]
+            if len(m):
+                D = m[None] - self.p[:, None]; j = np.hypot(D[..., 0], D[..., 1]).argmin(1); f = self.cr == 0
+                self.v[f] += ((D[np.arange(len(j)), j] * 7 - self.v) * few * 5 * dt)[f]
+        for c in range(8):
+            if self.old[c] < h0 <= p[c]:  # щёлкнула: кто внутри — попался
+                d = np.hypot(*(self.p - self.mouth[c]).T); d[self.cr > 0] = 1e9
+                for i in np.argsort(d)[:7]:
+                    if d[i] < 92:
+                        self.cr[i] = 1e-3; self.cp[i] = (c, 0, 0)
+            held = np.flatnonzero((self.cr > 0) & (self.cp[:, 0] == c))
+            if h0 <= p[c] < h2:
+                k = min(1, (p[c] - h0) / (h1 - h0)); self.hot[c * 2:c * 2 + 2] = k * (len(held) > 0)
+                for n, i in enumerate(held):
+                    z = self.mouth[c] + np.array([math.cos(self.ang[c]), math.sin(self.ang[c])]) * (n - (len(held) - 1) / 2) * min(24, 84 / len(held))
+                    self.p[i] += (z - self.p[i]) * min(1, 22 * dt); self.v[i] = 0; self.cr[i] = max(1e-3, k); self.cp[i, 2] = self.ang[c]
+            else:
+                for i in held:
+                    self.cr[i] = 0
+                    if len(self.p) < self.FULL:
+                        self.split(i, self.ang[c] + self.rnd.uniform(-.5, .5), 560, 16)
+        self.old = p.copy()
+
+    def limbs_draw(self, L, ox, oy):
+        for i in range(0, self.n, 2):
+            hot = max(self.hot[i], self.hot[i + 1]) * .75; dark, col, lite = STEEL(.16), STEEL(.52, hot), STEEL(.95, hot * .5)
+            b = (CX + self.base[i, 0], CY + self.base[i, 1]); v = self.pv[i]; A = [(b[0] + ox, b[1] + oy), (v[0] + ox, v[1] + oy)]
+            for k, cc in ((25, dark), (20, STEEL(.40, hot)), (6, STEEL(.78, hot))):
+                line(L, A, cc, k * 2)
+            for j in (i, i + 1):
+                P = self.q[j]; T = np.gradient(P, axis=0); T /= np.hypot(T[:, 0], T[:, 1])[:, None] + 1e-6; N = np.stack([-T[:, 1], T[:, 0]], 1) * -self.side[j]
+                for m in (3, 5, 7, 9):  # зубцы с внутренней стороны
+                    e = P[m] + N[m] * (self.w[m] + 10); z = np.array([P[m] - T[m] * 10 + N[m] * self.w[m] * .5, e, P[m] + T[m] * 10 + N[m] * self.w[m] * .5])
+                    cv2.fillPoly(L.a, [(((z + (ox, oy)) * L.k + (L.ox, L.oy)) * 16).astype(np.int32)], lite, cv2.LINE_AA, SH)
+                for g, o, cc in ((3.5, 0, dark), (0, 0, col), (-.42, -.30, STEEL(.74, hot))):  # обводка, металл, светлая грань
+                    for u in np.linspace(0, self.M - 1.001, 30):
+                        a = int(u); f = u - a; w = self.w[a] * (1 - f) + self.w[a + 1] * f; x, y = P[a] * (1 - f) + P[a + 1] * f + N[a] * w * o
+                        disc(L, x + ox, y + oy, w + g if g >= 0 else w * (1 + g), cc)
+                line(L, P[1:-2] - N[1:-2] * (self.w[1:-2] * .55)[:, None] + (ox, oy), lite, 3)
+            for q, cc in ((32, dark), (28, STEEL(.62, hot)), (17, dark), (14, STEEL(.85, hot))):  # болт
+                disc(L, v[0] + ox, v[1] + oy, q, cc)
+
+
+class Press(Claws):
+    """Прессы: стальные плиты по очереди сходятся в центре; кто между ними — сплющен и лопается на два."""
+    M, HW, CYC = 13, 150, 1.6
+
+    def limbs(self):
+        a = np.arange(6) * math.tau / 6 + math.pi / 6; self.base = np.stack([np.cos(a) * self.R, np.sin(a) * self.R, a + math.pi], 1); self.w = np.full(self.M, 15.)
+        self.ph = np.zeros(6); self.old = 0.0; self.turn = 0
+
+    def shape(self):
+        p = self.t / self.CYC; self.turn = int(p) % 3; f = p % 1; self.f = f
+        e = np.clip(f / .16, 0, 1) * .12 + .88 * np.clip((f - .34) / .22, 0, 1) ** 2; e = e if f < .72 else (1 - np.clip((f - .72) / .24, 0, 1) ** .7)
+        a = self.base[:, 2]; ext = np.where(np.arange(6) % 3 == self.turn, 78 + (self.R - 78 - 24) * e, 78.); self.gap = 2 * (self.R - 78 - (self.R - 78 - 24) * e - 15)
+        self.dir = np.stack([np.cos(a), np.sin(a)], 1); self.pv = np.array([CX, CY]) + self.base[:, :2] + self.dir * ext[:, None]
+        z = np.linspace(-1, 1, self.M) * self.HW; nn = np.stack([-self.dir[:, 1], self.dir[:, 0]], 1); self.q = self.pv[:, None] + nn[:, None] * z[None, :, None]
+
+    def crush(self, dt):
+        ax = self.dir[self.turn]; la = np.array([-ax[1], ax[0]]); c = self.p - (CX, CY); u, v = c @ ax, c @ la
+        few = max(0.0, 1 - len(self.p) / 60)
+        if few and self.f < .5:  # пока шариков мало, их тянет под пресс
+            f = self.cr == 0; self.v[f] += (((np.array([CX, CY]) - self.p) * 6 + self.v * .45 - self.v) * few * 5 * dt)[f]
+        if .36 < self.f < .56 and self.gap < 330:
+            for i in np.flatnonzero((self.cr == 0) & (np.abs(u) < self.gap / 2) & (np.abs(v) < self.HW - 24)):
+                self.cr[i] = 1e-3
+        held = np.flatnonzero(self.cr > 0)
+        if self.f < .72 and len(held):
+            k = max(1e-3, min(1, 1 - (self.gap - 18) / 60)); self.hot[[self.turn, self.turn + 3]] = k
+            for i in held:
+                self.p[i] -= ax * u[i] * min(1, max(0, 1 - self.gap / 330) * 30 * dt); self.v[i] = 0; self.cr[i] = k; self.cp[i, 2] = math.atan2(la[1], la[0])
+        else:
+            for i in held:
+                self.cr[i] = 0
+                if len(self.p) < self.FULL:
+                    self.split(i, math.atan2(la[1], la[0]) + (0 if v[i] > 0 else math.pi) + self.rnd.uniform(-.9, .9), 600, 14)
+
+    def limbs_draw(self, L, ox, oy):
+        o = np.array([ox, oy])
+        for i in np.argsort(np.arange(6) % 3 == self.turn):
+            hot = self.hot[i] * .75; d = self.dir[i]; n = np.array([-d[1], d[0]]); v = self.pv[i] + o; b = np.array([CX, CY]) + self.base[i, :2] + o
+            for w, cc in ((30, STEEL(.14)), (24, STEEL(.50)), (8, STEEL(.90))):  # шток
+                line(L, [b, v - d * 20], cc, w)
+            line(L, [b - d * 10, b + d * 44], STEEL(.14), 78); line(L, [b - d * 10, b + d * 40], STEEL(.36), 68)  # цилиндр
+            H = self.HW
+            for back, half, cc in ((34, H * .55, STEEL(.42, hot)), (14, H, STEEL(.58, hot)), (-6, H, STEEL(.80, hot))):  # плита слоями
+                q = np.array([v - d * back - n * half, v - d * back + n * half, v - d * (back - 20) + n * half, v - d * (back - 20) - n * half])
+                cv2.fillPoly(L.a, [((q * L.k + (L.ox, L.oy)) * 16).astype(np.int32)], cc, cv2.LINE_AA, SH); line(L, q, STEEL(.14), 3, True)
+            for z in (-.8, -.4, .4, .8):
+                disc(L, *(v - d * 4 + n * H * z), 5, STEEL(.18))
+
+
+SCENES = {"claws": (Claws, "Клешни"), "press": (Press, "Прессы"), "tentacles": (Tentacles, "Щупальца"), "split": (Split, "Раздвоение"),
+          "bubbles": (Bubbles, "Пузыри"), "grow": (Grow, "Рост"), "rings": (Rings, "Кольца"), "curves": (Curves, "Узоры")}
 
 
 def render(name, out, seconds, height=H, seed=None, start=0.0, width=W):
@@ -510,7 +652,7 @@ def render(name, out, seconds, height=H, seed=None, start=0.0, width=W):
                 continue
             g = cv2.GaussianBlur(cv2.resize(L.a, small, interpolation=cv2.INTER_AREA), (0, 0), 7 * width / W)
             g = cv2.resize(g, (width, height), interpolation=cv2.INTER_LINEAR)
-            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", getattr(sc, "r", 0) if name == "bubbles" else ())) / (70 if name == "split" else 25))
+            k = .3 if fade >= 1 else .6 / (1 + len(getattr(sc, "p", getattr(sc, "r", 0) if name == "bubbles" else ())) / (25 if name == "bubbles" else 70))
             p.stdin.write(cv2.add(cv2.add(bg, L.a), cv2.convertScaleAbs(g, None, k)).tobytes())
         p.stdin.close(); ok = p.wait() == 0
     finally:
