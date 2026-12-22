@@ -42,6 +42,7 @@ DEFAULTS = {
     "watch_interval_minutes": 20,
     "keep_temp_files": False,
     "animations": [],
+    "balls": [],
     "update_repo": "Exzo111/twitch-narezki-hz",
     "watch_enabled": False,
     "open_folder_when_done": True,

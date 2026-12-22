@@ -150,12 +150,31 @@ def cleanup_animations():
         shutil.rmtree(os.path.join(WORK, d), ignore_errors=True)
 
 
-def pick_background(work, idx, dur, cfg, H):
-    """Видео для низа из папки «фоны» и смещение начала. Папка пустая — None (низом будет размытый стример)."""
+def balls_enabled(cfg):
+    """Сцены с шариками, отмеченные галочками на вкладке «Фоны»."""
+    import balls
+    return [k for k in (cfg.get("balls") or []) if k in balls.SCENES]
+
+
+def pick_background(work, idx, dur, cfg, H, only=None):
+    """Видео для низа и смещение начала: наугад из своих видео и отмеченных сцен с шариками.
+    Ничего нет — None (низом будет размытый стример). only — конкретная сцена (выбор в редакторе)."""
     files = folder_backgrounds()
-    if not files:
+    f = "balls:" + only if only else random.choice((files + ["balls:" + k for k in balls_enabled(cfg)]) or [None])
+    if f and f.startswith("balls:"):
+        import balls
+        from util import Cancelled
+        name = f[6:]
+        try:
+            path, off = balls.background(name, dur, H)
+            return path, off, "шарики: " + balls.SCENES[name][1]
+        except Cancelled:
+            raise
+        except Exception as e:
+            log(f"Фон с шариками не получился ({str(e)[:150]}) — беру другой")
+            f = random.choice(files) if files else None
+    if not f:
         return None, 0.0, "без фона"
-    f = random.choice(files)
     d = probe_duration(f)
     off = random.uniform(0, max(0.0, d - dur - 1)) if d > dur + 2 else 0.0
     return f, off, "фон: " + os.path.basename(f)
@@ -440,7 +459,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     # фон снизу: тот же, что был (с новой длиной), или подобрать
     bg = proj.get("bg") or {}
     if not bg.get("path") or not os.path.exists(bg["path"]) or "anim_cache" in str(bg.get("path")):
-        path, off, note = pick_background(proj_dir, 0, total, cfg, bot_h)
+        path, off, note = pick_background(proj_dir, 0, total, cfg, bot_h, bg.get("balls"))
         bg = {"path": path, "offset": off, "note": note}
     elif bg.get("path"):
         d = probe_duration(bg["path"])

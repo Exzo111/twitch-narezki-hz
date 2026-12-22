@@ -229,6 +229,8 @@ class Api:
             "autostart": self._autostart_on(),
             "settings": {k: self._cfg.get(k) for k in SETTING_KEYS},
             "background": "folder",
+            "balls": [{"id": k, "name": v[1], "on": k in (self._cfg.get("balls") or [])}
+                      for k, v in __import__("balls").SCENES.items()],
             "animations": self._cfg.get("animations", []),
             "busy": bool(self._job_thread and self._job_thread.is_alive()),
             "live": self._live,
@@ -506,6 +508,8 @@ class Api:
 
     def _bg_choices(self):
         out = [{"id": "keep", "label": "Как сейчас", "kind": "keep"}, {"id": "random", "label": "Случайный", "kind": "random"}]
+        for k, v in __import__("balls").SCENES.items():
+            out.append({"id": "balls:" + k, "label": v[1], "kind": "balls", "thumb": f"balls/{k}.jpg"})
         for f in self._bg_files()[:24]:
             out.append({"id": "file:" + f, "label": os.path.splitext(os.path.basename(f))[0], "kind": "file",
                         "thumb": thumb_data(f, 200, 3)})
@@ -557,6 +561,8 @@ class Api:
             choice = edit.get("bg", "keep")
             if choice == "random":
                 proj["bg"] = None
+            elif choice.startswith("balls:"):
+                proj["bg"] = {"path": None, "balls": choice[6:]}  # нарисует или возьмёт готовое при сборке
             elif choice.startswith("file:") and os.path.exists(choice[5:]):
                 f = choice[5:]
                 dur = max(1.0, duration(f) - (proj["end"] - proj["start"]) - 1)
@@ -813,6 +819,13 @@ class Api:
                 log(f"Не удалил: {e}")
         return False
 
+    def set_balls(self, names):
+        """Галочки сцен с шариками на вкладке «Фоны»."""
+        import balls
+        save_config({"balls": [k for k in balls.SCENES if k in (names or [])]})
+        self._cfg = load_config()
+        return self._cfg["balls"]
+
     def bg_options(self, mode, animations):
         save_config({"background": mode, "animations": list(animations)})
         self._cfg = load_config()
@@ -952,6 +965,7 @@ class Api:
             exe = os.path.join(ROOT, "StreamClipper.exe")
             if not updater._is_csharp_exe(exe):
                 updater.rebuild_exe()  # новый exe с логотипом вместо старого
+            updater.refresh_icons()
         new = updater.check(self._cfg)
         if new:
             self._js("onUpdate", new)

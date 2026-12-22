@@ -160,6 +160,40 @@ def rebuild_exe():
         return False
 
 
+def refresh_icons():
+    """Новый логотип на всех ярлыках. Windows запоминает картинку по пути к файлу и после обновления показывает старую,
+    поэтому кладём иконку под новым именем, направляем ярлыки на неё и просим проводник перечитать значки."""
+    src = os.path.join(APP_DIR, "icon.ico")
+    h = _hash(src)[:8]
+    mark = os.path.join(ROOT, "temp", "icon.txt")
+    if os.name != "nt" or not h or _read(mark) == h:
+        return
+    try:
+        if not rebuild_exe():
+            log("Иконку самого StreamClipper.exe обновить не вышло, обновляю ярлыки")
+        d = os.path.join(ROOT, "temp", "icons")
+        os.makedirs(d, exist_ok=True)
+        ico = os.path.join(d, f"streamclipper_{h}.ico")
+        shutil.copy2(src, ico)
+        ps = ("$w=New-Object -ComObject WScript.Shell;"
+              "$dirs=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'),"
+              "[Environment]::GetFolderPath('Startup'),"
+              "($env:APPDATA+'\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'));"
+              "foreach($x in $dirs){if($x -and (Test-Path -LiteralPath $x)){"
+              "Get-ChildItem -LiteralPath $x -Filter *.lnk|ForEach-Object{try{$s=$w.CreateShortcut($_.FullName);"
+              "if($s.TargetPath -eq $env:TGT -or $_.BaseName -eq 'StreamClipper'){$s.IconLocation=$env:ICO+',0';$s.Save()}}catch{}}}}")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       env=dict(os.environ, TGT=os.path.join(ROOT, "StreamClipper.exe"), ICO=ico),
+                       creationflags=NO_WINDOW, timeout=60)
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # «значки изменились»
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write(h)
+        log("Логотип на ярлыках обновлён")
+    except Exception as e:
+        log(f"Логотип на ярлыках не обновился ({str(e)[:120]})")
+
+
 def make_shortcut():
     """Ярлык на рабочем столе с нашей иконкой."""
     exe = os.path.join(ROOT, "StreamClipper.exe")

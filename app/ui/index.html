@@ -297,6 +297,12 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 .orbit::before{border-top-color:#d4d4d8;border-right-color:#ffffff22}
 .prog .pct,.field .lb output,.tl-bar .time{font-weight:800}
 .pv-top{background:radial-gradient(120% 80% at 50% 35%,#3a3a3e,#161618)}
+.bl{cursor:pointer;transition:border-color .15s}.bl .pic{position:relative;overflow:hidden}
+.bl .pic video,.bl .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.bl .pic video{opacity:0}.bl.play .pic video{opacity:1}
+.bl .ck{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:8px;background:#000000a6;border:2px solid #ffffff55;display:grid;place-items:center}
+.bl .ck svg{width:16px;height:16px;stroke:#121213;stroke-width:3;opacity:0}
+.bl.on{border-color:#ececee}.bl.on .ck{background:#ececee;border-color:#ececee}.bl.on .ck svg{opacity:1}
+.bl:not(.on) .pic img{opacity:.6}
 .gx-card{display:flex;flex-direction:column}
 .gx{position:relative;flex:1;min-height:190px;border-radius:12px;overflow:hidden;background:#0e0e10;cursor:ew-resize;touch-action:none}
 .gx img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
@@ -377,7 +383,9 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="bar" id="ytBar" style="margin-top:10px;display:none"><i></i></div>
   </div>
   <div class="drop" id="drop"><div class="ic"><svg class="i"><use href="#i-up"/></svg></div><b>Перетащи ASMR-видео сюда</b><p>мытьё ковров, резка мыла, паркур в Майнкрафте… или нажми, чтобы выбрать</p></div>
-  <div class="sec" style="margin-top:8px"><h2>Мои видео</h2><button class="btn sm" data-dir="bg"><svg class="i"><use href="#i-folder"/></svg>Папка фонов</button></div>
+  <div class="sec" style="margin-top:8px"><h2>Шарики</h2><span class="mute" style="font-size:13px;margin-left:12px">отметь галочкой — при монтаже программа наугад выберет из отмеченных и твоих видео</span><span class="grow"></span><button class="btn sm" id="blAll"></button></div>
+  <div class="bgs bls" id="bls"></div>
+  <div class="sec" style="margin-top:22px"><h2>Мои видео</h2><button class="btn sm" data-dir="bg"><svg class="i"><use href="#i-folder"/></svg>Папка фонов</button></div>
   <div class="bgs" id="bgs"></div>
 </section>
 
@@ -579,7 +587,7 @@ const app = window.app = {
     $('#chan').textContent = d.channel; $('#ava').textContent = (d.channel||'?')[0].toUpperCase();
     $('#watch').checked = d.watch; $('#s-auto').checked = d.autostart;
     if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
-    fillSettings(); renderSteps();
+    BL = d.balls || []; renderBls(); fillSettings(); renderSteps();
     if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('set'); setTimeout(() => { $('#s-channel').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Сохранить»', 'info'); }, 300); }
     tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
     if (d.busy) setBusy(true);
@@ -685,10 +693,23 @@ async function loadClips(){
 $('#drop').onclick = () => api().add_bg_dialog();
 ['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
 ['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { if (ev === 'drop' || e.target === document.documentElement) $('#drop').classList.remove('over'); }));
+/* шарики: галочки */
+let BL = [], bgCount = 0;
+const bgBadge = () => $('#bgN').textContent = bgCount + BL.filter(x => x.on).length;
+function renderBls(){
+  $('#bls').innerHTML = BL.map(x => `<div class="bg bl ${x.on ? 'on' : ''}" data-bl="${x.id}" role="checkbox" aria-checked="${!!x.on}" tabindex="0"><div class="pic"><img src="balls/${x.id}.jpg" alt=""><video src="balls/${x.id}.webm" muted loop playsinline preload="none"></video><i class="ck"><svg class="i"><use href="#i-check"/></svg></i></div><div class="inf"><b>${esc(x.name)}</b></div></div>`).join('');
+  $$('#bls .bl').forEach(el => { const v = el.querySelector('video');
+    el.onmouseenter = () => v.play().then(() => el.classList.add('play')).catch(() => {}); el.onmouseleave = () => { v.pause(); el.classList.remove('play'); };
+    const tg = () => { const x = BL.find(q => q.id === el.dataset.bl); x.on = !x.on; el.classList.toggle('on', x.on); el.setAttribute('aria-checked', x.on); saveBls(); };
+    el.onclick = tg; el.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tg(); } }; });
+  blBtn(); }
+const blBtn = () => { $('#blAll').textContent = BL.every(x => x.on) ? 'Снять все' : 'Отметить все'; bgBadge(); };
+async function saveBls(){ blBtn(); await api().set_balls(BL.filter(x => x.on).map(x => x.id)); }
+$('#blAll').onclick = () => { const on = !BL.every(x => x.on); BL.forEach(x => x.on = on); renderBls(); saveBls(); };
 async function loadBgs(){
-  const list = await api().list_bgs(); $('#bgN').textContent = list.length; const b = $('#bgs');
+  const list = await api().list_bgs(); bgCount = list.length; bgBadge(); const b = $('#bgs');
   b.innerHTML = list.length ? list.map(x => `<div class="bg"><div class="pic" data-open="${esc(x.path)}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<button class="icon-btn" data-del="${esc(x.path)}" title="Удалить"><svg class="i"><use href="#i-trash"/></svg></button></div><div class="inf"><b>${esc(x.name)}</b><small>${fmt(x.dur)} · ${x.mb} МБ</small></div></div>`).join('')
-    : `<div class="empty" style="grid-column:1/-1"><b>Своих видео пока нет</b>Перетащи их в рамку выше или добавь по ссылке с YouTube. Пока фонов нет, снизу будет размытый стример</div>`;
+    : `<div class="empty" style="grid-column:1/-1"><b>Своих видео пока нет</b>Перетащи их в рамку выше или добавь по ссылке с YouTube. Если нет ни видео, ни отмеченных шариков, снизу будет размытый стример</div>`;
   bindOpen(b);
   b.querySelectorAll('[data-del]').forEach(x => x.onclick = async e => { e.stopPropagation(); if (await ask('Удалить фон?', 'Удалится копия из папки фонов. Исходный файл останется.', 'Удалить')) { await api().delete_bg(x.dataset.del); loadBgs(); } });
 }

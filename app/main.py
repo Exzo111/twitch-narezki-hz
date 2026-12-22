@@ -134,8 +134,8 @@ def process(source, cfg):
     timer = {}
     t0 = time.time()
     render.cleanup_animations()
-    if not render.folder_backgrounds():
-        log("⚠ В папке «фоны» пусто — снизу будет размытый стример. Добавь видео на вкладке «Фоны».")
+    if not render.folder_backgrounds() and not render.balls_enabled(cfg):
+        log("⚠ Фонов нет — снизу будет размытый стример. Добавь видео или отметь шарики на вкладке «Фоны».")
 
     wav = os.path.join(work, "audio.wav")
     progress(0.02, "audio", "Скачиваю звук и чат")
