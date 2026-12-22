@@ -11,7 +11,7 @@ Windows-приложение: нарезает Twitch-стримы (IRL / just c
 - `app/source.py` — Twitch VOD (yt-dlp, звук только audio_only, `aresample=async` чтобы не съезжал) и локальные файлы; чат — TwitchDownloaderCLI с `-E` (картинки смайликов).
 - `app/transcribe.py` — faster-whisper (BatchedInferencePipeline на GPU; «Максимум» — последовательный режим), подсказки из чата, очистка звука, второй проход при малом числе слов.
 - `app/render.py` — ffmpeg + libass; чат картинками через `emotes.py` (PIL); кодировщик NVENC → AMF → QSV → x264 (`util.encoder()`).
-- `app/balls.py` — фоны с шариками (8 сцен, OpenCV); галочки в cfg `balls`, запас видео в `temp/balls`, превью в `app/ui/balls`.
+- `app/balls.py` — фоны с шариками (8 идей, у каждой 2–6 вариаций в `SCENES`, вариант наугад при монтаже; OpenCV); галочки в cfg `balls`, запас видео в `temp/balls`, превью в `app/ui/balls`.
 - `app/notify.py`, `app/tgbot.py` — Telegram: свой бот или общий через Cloudflare Worker (`relay/worker.js`, адрес в `app/relay.txt`).
 - `app/updater.py` — обновление из этого GitHub-репозитория (поэтому репозиторий должен быть публичным, иначе обновления и установщик сломаются).
 - `app/setup.cs` — тихий установщик (`StreamClipperSetup.exe` в корне): портативный Python в `python\`, pip, FFmpeg, TwitchDownloaderCLI, скрытие служебных файлов.
