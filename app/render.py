@@ -376,6 +376,8 @@ def look(proj_dir, src, cfg):
     scan = _cached(proj_dir, "faces.json", lambda: faces.scan(src))
     try:
         found = _cached(proj_dir, "scene.json", lambda: scene.find(src, cfg))
+        if found and not found.get("sure"):
+            found["weak"] = True  # до 3.25.1 вебку иногда «угадывали» без рамки — в старых проектах это осталось
     except Exception as e:
         log(f"Вебку искать не получилось: {str(e)[:150]}")
         found = None

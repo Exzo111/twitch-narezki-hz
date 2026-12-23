@@ -2,7 +2,8 @@
 
 Вебка ищется так: лицо маленькое и всё время на одном месте, а вокруг него — неподвижная прямоугольная рамка.
 Линии рамки видны на всех кадрах, хотя картинка внутри и снаружи меняется, поэтому берём перепады яркости,
-которые держатся почти всегда. Если рамки нет (вырезанный фон, круглая вебка), берём область вокруг лица."""
+которые держатся почти всегда. Рамки нет — сами игру не включаем: второй человек в комнате, который спокойно сидит с краю,
+ничем не отличается от вебки без фона. Область вокруг лица тогда только подсказка (weak) для «Всегда» и редактора."""
 import subprocess
 
 import cv2
@@ -195,6 +196,8 @@ def _alive(fr, cam):
 def _ask_ai(fr, q, cfg):
     """Сами не уверены — спрашиваем нейросеть, если она подключена. Ответу не верим на слово: в рамке должно быть то же неподвижное лицо."""
     import ai
+    if q and q["w"] > W * .09:
+        return None  # лицо крупное: это сама комната стримера, а не окошко в углу
     if not cfg or not ai.active(cfg) or cfg.get("game_layout") == "off":
         return None
     H = fr.shape[1]
@@ -205,7 +208,7 @@ def _ask_ai(fr, q, cfg):
     x0, y0, x1, y1 = b[0] * W, b[1] * H, b[2] * W, b[3] * H
     if q and not (x0 - q["w"] * .3 < q["cx"] < x1 + q["w"] * .3 and y0 - q["h"] * .3 < q["cy"] < y1 + q["h"] * .3):
         return None
-    if not q or min(x0, W - x1) > W * .2 or _alive(fr, (x0, y0, x1, y1)) < .15:
+    if not q or min(x0, W - x1) > W * .2 or (x1 - x0) * (y1 - y0) > W * H * .3 or _alive(fr, (x0, y0, x1, y1)) < .15:
         return None
     return x0, y0, x1, y1
 
@@ -222,7 +225,7 @@ def find(path, cfg=None):
     if not q or q["w"] > W * .17 or q["spread"] > .75:
         return None
     r = _rect(fr, q)
-    weak = q["w"] > W * .115
+    weak = q["w"] > W * .09  # на вебке в углу лицо маленькое (на живых стримах до .06)
     if r:
         x0, y0, x1, y1, sure = r
         # на обычном стриме за рамку иногда сходят мебель, картины и окна, поэтому вебка должна стоять у края
@@ -232,11 +235,7 @@ def find(path, cfg=None):
         if weak and sure < .5:
             r = None
     if not r:
-        # без рамки: лицо почти неподвижно, стоит у края, а остальной кадр живёт своей жизнью
-        side = min(q["cx"], W - q["cx"]) < W * .3
-        g = np.stack([cv2.cvtColor(z, cv2.COLOR_BGR2GRAY) for z in fr]).astype(np.float32)
-        still = float(np.median(g.std(axis=0)))
-        weak = not side or q["spread"] > .3 or q["seen"] < .6 or q["w"] > W * .1 or still < 12
+        weak = True
         w = min(q["w"] * 4.2, W * .6)
         h = w / 1.5
         x0, y0 = q["cx"] - w / 2, q["cy"] - h * .45
