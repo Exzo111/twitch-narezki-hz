@@ -477,6 +477,123 @@ def run_twitch(url, cfg):
     return res
 
 
+def run_clips(links, cfg):
+    """Готовые клипы по ссылкам: из каждого один ролик целиком — без поиска моментов, чата и вырезания пауз."""
+    import yt
+    who = cfg.get("_who") or ""
+    cfg = for_streamer(cfg, who)
+    work = os.path.join(WORK, time.strftime("clips_%Y%m%d_%H%M%S"))
+    os.makedirs(work, exist_ok=True)
+    CURRENT.update(out=None, work=work)
+    t0, items, bad, n = time.time(), [], [], len(links)
+    render.cleanup_animations()
+    try:
+        for k, url in enumerate(links, 1):
+            check_cancel()
+            show = lambda p, k=k: progress(.02 + .28 * (k - 1 + p) / n, "audio", f"Скачиваю клип {k} из {n}")  # noqa: E731
+            show(0)
+            path = os.path.join(work, f"{k}.mp4")
+            try:
+                got = yt.fetch(url, path, work, show)
+            except (Cancelled, KeyboardInterrupt):
+                raise
+            except Exception as e:
+                check_cancel()
+                log(f"⚠ Клип {k} пропускаю ({url}): {str(e)[:600]}")
+                bad.append(url)
+                if isinstance(e, yt.Blocked):  # остальные ссылки он тоже не отдаст
+                    bad += links[k:]
+                    break
+                continue
+            log(f"Клип {k}: «{got['title']}», {got['duration']:.0f} сек")
+            items.append({**got, "url": url, "path": path})
+        if not items:
+            log("Ни один клип не скачался.")
+            return None
+        t1 = time.time()
+        for k, c in enumerate(items, 1):
+            check_cancel()
+            progress(.3 + .25 * (k - 1) / len(items), "transcribe", f"Делаю субтитры: клип {k} из {len(items)}")
+            wav = os.path.join(work, f"{k}.wav")
+            src_mod.run([src_mod.ffmpeg_bin(), "-y", "-v", "error", "-i", c["path"], "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000",
+                         "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav])
+            got = transcribe.transcribe(wav, 0.0, c["duration"], dict(cfg, _stream_title=c["title"]))
+            log(f"   слов: {len(got)}")
+            c["words"] = [{**w, "mute": swears.is_swear(w["text"])} for w in transcribe.merge(got)]
+        transcribe.unload()
+        t2 = time.time()
+        out_dir = next_output_dir(who or "клипы")
+        CURRENT["out"] = out_dir
+        lock, results, total = threading.Lock(), {}, len(items)
+        workers = render_parallel()
+        progress(.55, "render", f"Монтирую {total} роликов (по {workers} сразу)")
+
+        def make(i, c):
+            check_cancel()
+            proj_dir = os.path.join(out_dir, PROJECTS, str(i))
+            os.makedirs(proj_dir, exist_ok=True)
+            shutil.copy2(c["path"], os.path.join(proj_dir, "source.mp4"))
+            proj = {"name": str(i), "stream": c["title"], "emotes": {}, "source": "source.mp4", "source_offset": 0.0, "source_end": c["duration"],
+                    "start": 0.0, "end": c["duration"], "cuts": [], "words": c["words"], "bg": None, "why": f"клип: {c['title']}", "hook": None,
+                    "chat": [], "part": None, "peak": None, "streamer": cfg.get("_streamer") or "", "url": c["url"],
+                    "cfg": {k: cfg[k] for k in render.MONTAGE if k in cfg}}
+            with open(os.path.join(proj_dir, "project.json"), "w", encoding="utf-8") as f:
+                json.dump(proj, f, ensure_ascii=False, indent=1)
+            out = os.path.join(out_dir, f"{i}.mp4")
+            note = render.render_project(proj_dir, cfg, out)
+            with lock:
+                results[i] = (out, f"{i}.mp4 — {c['title']} ({c['duration']:.0f} сек), {note}\n  {c['url']}\n")
+                frac = .55 + .45 * len(results) / total
+                progress(frac, "render", f"Готово роликов: {len(results)} из {total}")
+            progress(frac, "clip", out)
+        failed = []
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(make, i, c): i for i, c in enumerate(items, 1)}
+            for f in as_completed(futs):
+                try:
+                    f.result()
+                except Cancelled:
+                    CANCEL.set()
+                except Exception as e:
+                    log(f"Ролик {futs[f]} не получился с первого раза: {str(e)[:300]}")
+                    failed.append(futs[f])
+        for i in sorted(failed):  # повторяем по одному
+            check_cancel()
+            try:
+                make(i, items[i - 1])
+            except Cancelled:
+                raise
+            except Exception as e:
+                log(f"Ролик {i} не получился: {e}")
+        check_cancel()
+        if not results:
+            log("Ни один ролик не смонтировался :(")
+            return None
+        made = [results[i][0] for i in sorted(results)]
+        with open(os.path.join(out_dir, PROJECTS, "описание.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(results[i][1] for i in sorted(results)))
+        log(f"⏱ Время: скачивание {_mmss(t1 - t0)}, субтитры {_mmss(t2 - t1)}, монтаж {_mmss(time.time() - t2)}")
+        log(f"Готово! Роликов: {len(made)}. Папка: {out_dir}")
+        if bad:
+            log(f"⚠ Не получилось скачать: {len(bad)} из {n}. Причины написаны выше.")
+        import notify
+        try:
+            progress(1.0, "done", "Отправляю ролики в Telegram…") if cfg.get("telegram_enabled") else None
+            notify.telegram_batch(cfg, made, nums=sorted(results), who=cfg.get("_streamer") or "", title="Готовые клипы с YouTube", head=True)
+        except Exception as e:
+            log(f"Telegram: {e}")
+        progress(1.0, "done", f"Готово: {len(made)} из {n}, остальные не скачались" if bad else f"Готово: {len(made)} роликов")
+        try:
+            notify.done(cfg, len(made), out_dir)
+        except Exception as e:
+            log(f"Уведомление: {e}")
+        cleanup_projects(cfg)
+        return out_dir
+    finally:
+        if not cfg.get("keep_temp_files"):
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def watch(cfg):
     ch = cfg["channel"]
     if not ch:

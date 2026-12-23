@@ -1,4 +1,5 @@
-yt-dlp>=2025.1.1
+yt-dlp[default]>=2025.12.8
+deno>=2.3; sys_platform == "win32" and platform_machine == "AMD64"
 faster-whisper>=1.1.0
 numpy
 opencv-python>=4.8,<5

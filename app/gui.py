@@ -14,6 +14,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import yt
 from util import (APP_DIR, BACKGROUNDS, CANCEL, STREAMER_BG, NO_WINDOW, OUTPUT, ROOT, WORK, Cancelled,  # noqa: E402
                   add_log_hook, add_progress_hook, all_balls, app_version, clean_nick, ensure_dirs, ffmpeg_bin, for_streamer, load_config,
                   log, probe_duration, remove_config_keys, save_config)
@@ -108,77 +109,12 @@ def duration(p):
     return _DUR[k]
 
 
-def _yt_bot(msg):
-    m = str(msg).lower()
-    return "not a bot" in m or "sign in to confirm" in m or "cookies" in m and "youtube" in m
-
-
-def _yt_extract(url, base):
-    """Данные о видео. Если YouTube просит «подтвердить, что не бот» — пробуем другие клиенты YouTube
-    и вход из браузеров на этом компьютере (Firefox, Chrome, Edge…). Возвращает (info, рабочие_настройки)."""
-    import yt_dlp
-    tries = [base,
-             dict(base, extractor_args={"youtube": {"player_client": ["tv", "web_safari", "mweb"]}})]
-    for br in ("firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"):
-        tries.append(dict(base, cookiesfrombrowser=(br,)))
-    first = None
-    for i, opts in enumerate(tries):
-        try:
-            with yt_dlp.YoutubeDL(dict(opts, logger=_QuietLog())) as y:
-                info = y.extract_info(url, download=False)
-            if i:
-                log(f"YouTube: получилось со способом {i + 1}")
-            return info, opts
-        except Exception as e:  # noqa
-            first = first or e
-            if not _yt_bot(str(e)):  # другая ошибка (нет видео, нет сети) — дальше пробовать нет смысла
-                if i == 0:
-                    raise
-    raise first
-
-
-class _QuietLog:
-    def debug(self, m): pass
-    def info(self, m): pass
-    def warning(self, m): pass
-    def error(self, m): pass
-
-
-_YT_UPD = {"done": False}
-
-
-def _yt_update_soon(force=False):
-    """Обновить yt-dlp в фоне: YouTube часто меняется, свежий загрузчик реже упирается в «вы не бот»."""
-    if _YT_UPD["done"]:
-        return
-    mark = os.path.join(WORK, "yt_dlp_updated.txt")
-    try:
-        if not force and os.path.exists(mark) and time.time() - os.path.getmtime(mark) < 3 * 86400:
-            return
-    except OSError:
-        pass
-    _YT_UPD["done"] = True
-
-    def go():
-        try:
-            py = sys.executable.replace("pythonw.exe", "python.exe")
-            r = subprocess.run([py, "-m", "pip", "install", "-q", "-U", "--no-cache-dir", "yt-dlp"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
-                               timeout=600)
-            if r.returncode == 0:
-                os.makedirs(WORK, exist_ok=True)
-                open(mark, "w").close()
-        except Exception:
-            pass
-    threading.Thread(target=go, daemon=True).start()
-
-
 class Api:
     """Методы, которые вызывает интерфейс (window.pywebview.api.*)."""
 
     def __init__(self):
         self._window = None
-        _yt_update_soon()  # раз в 3 дня тихо обновляем загрузчик YouTube
+        yt.update_soon()  # раз в 3 дня тихо обновляем загрузчик YouTube
         self._job_thread = None
         self._prep = {"proc": None, "frac": 0.0, "paused": False, "speed": None, "fails": 0, "wake": threading.Event()}
         self._cfg = load_config()
@@ -461,6 +397,16 @@ class Api:
         m = re.search(r"twitch\.tv/(?:videos/|[^/]+/v(?:ideo)?/)(\d+)", job["url"] or "")
         job["name"] = (f"запись {m.group(1)}" if m else os.path.basename((job["url"] or "").rstrip("/\\"))) if job["url"] else job["who"]
         job["key"] = m.group(1) if m else job["url"] or "последний стрим " + job["who"]
+        return self._enqueue(job)
+
+    def start_clips(self, links, who=""):
+        """Готовые клипы по ссылкам: из каждого — один ролик. Встаёт в ту же очередь, что и стримы."""
+        links = [u for u in dict.fromkeys(str(x).strip() for x in links or []) if yt.is_link(u)][:50]
+        if not links:
+            return False
+        return self._enqueue({"url": None, "links": links, "who": who or "", "name": f"клипы ({len(links)})", "key": "клипы " + who + " ".join(sorted(links))})
+
+    def _enqueue(self, job):
         same = lambda q: q and q["key"] == job["key"]
         with self._jlock:
             alive = self._job_thread and self._job_thread.is_alive() and self._running
@@ -487,7 +433,7 @@ class Api:
             job = self._cur_job
             self._cfg = load_config()
             try:
-                self._job(job["url"], job["who"])
+                self._job(job["url"], job["who"], job.get("links"))
             except Exception as e:  # очередь не должна встать из-за одного стрима
                 log(f"Ошибка: {e}")
             with self._jlock:
@@ -506,7 +452,7 @@ class Api:
 
     def queue(self):
         now = self._cur_job or {}
-        return {"now": now.get("name"), "who": now.get("who"), "list": [{"id": q["id"], "name": q["name"], "who": q["who"]} for q in self._queue]}
+        return {"now": now.get("name"), "who": now.get("who"), "clips": bool(now.get("links")), "list": [{"id": q["id"], "name": q["name"], "who": q["who"]} for q in self._queue]}
 
     def _job_who(self, nick):
         """Стало известно, чей стрим режется (по ссылке это видно только после загрузки сведений о записи)."""
@@ -548,7 +494,7 @@ class Api:
         main.CURRENT.update(out=None, work=None)
         log("Нарезка отменена: всё, что успело сделаться, убрано" + (" (папка с роликами — в Корзине)." if out else "."))
 
-    def _job(self, url, who=""):
+    def _job(self, url, who="", links=None):
         log("Начинаю: загружаю модули нарезки…")
         self._job_beat = time.time()
         import main
@@ -560,7 +506,9 @@ class Api:
         cfg["_who"] = who
         ok = False
         try:
-            if url and os.path.isfile(url):
+            if links:
+                ok = bool(main.run_clips(links, cfg))
+            elif url and os.path.isfile(url):
                 s = src_mod.LocalSource(url, None, cfg, WORK)
                 s.work = os.path.join(WORK, s.name())
                 os.makedirs(s.work, exist_ok=True)
@@ -1147,9 +1095,7 @@ class Api:
             tmp = None
             try:
                 self._js("onBgProgress", 1)
-                base = {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 30,
-                        "noplaylist": True, "retries": 5}
-                info, base = _yt_extract(url, base)
+                info, base = yt.extract(url, yt.options())
                 title = info.get("title") or "фон"
                 lic = info.get("license") or ""
                 cc = "creative commons" in lic.lower()
@@ -1210,13 +1156,9 @@ class Api:
                 msg = str(e)
                 if isinstance(e, subprocess.CalledProcessError):
                     msg = "не получилось сохранить видео: " + (e.stderr or b"").decode("utf-8", "replace")[-200:]
-                elif _yt_bot(msg):
-                    _yt_update_soon(force=True)
-                    msg = ("YouTube решил, что это бот, и не отдаёт видео. Что можно сделать:\n"
-                           "• выключи VPN/прокси и попробуй ещё раз;\n"
-                           "• зайди на youtube.com в браузере Firefox (или Chrome/Edge, закрыв его) — программа возьмёт оттуда вход;\n"
-                           "• перезапусти программу — она уже обновляет загрузчик YouTube;\n"
-                           "• или скачай видео сам и перетащи файл в этот блок.")
+                elif yt.bot(msg):
+                    yt.update_soon(force=True)
+                    msg = yt.BOT_HELP + "\n• или скачай видео сам и перетащи файл в этот блок."
                 self._js("onBgUrlDone", {"ok": False, "error": msg[:600]})
             finally:
                 for f in ([tmp, tmp + ".part"] if tmp else []):

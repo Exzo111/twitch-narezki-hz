@@ -59,7 +59,7 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 .btn.main:hover{background:linear-gradient(180deg,#ffffff,#dadadd)}
 .btn.big{height:52px;padding:0 30px;font-size:16px}
 .stopb,.cancelb{display:none;flex:none}
-.liveB{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}.liveB .steps{margin:0;flex:1 1 auto}.liveN{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);font:700 15px Manrope,sans-serif;padding:0;margin:0 0 14px;cursor:pointer}#liveCut .liveN{display:none}#liveStr>div{margin-bottom:22px}.idle{display:none;align-items:center;gap:14px}.idle.on{display:flex}.idle .mute{margin-top:4px;font-size:13px}
+.liveB{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}.liveB .steps{margin:0;flex:1 1 auto}.liveN{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);font:700 15px Manrope,sans-serif;padding:0;margin:0 0 14px;cursor:pointer}#liveCut .liveN{display:none}#liveStr>div{margin-bottom:22px}#cutT{margin-top:18px}#lnkGo:disabled{opacity:.4;pointer-events:none}.lnk{margin:14px 0 18px}.lnk h2+.mute{margin-top:4px;font-size:13px}.lnk textarea{margin-top:14px;min-height:118px;line-height:1.7}.lnkB{display:flex;align-items:center;gap:14px;margin-top:12px}.lnkB .mute{flex:1;font-size:13px}#cutT+.lnk+.go{margin-top:14px}.idle{display:none;align-items:center;gap:14px}.idle.on{display:flex}.idle .mute{margin-top:4px;font-size:13px}
 .busy-run .stopb,.busy-run .cancelb{display:inline-flex}.qu{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;font-size:13px}.qu.on{display:flex}.qu .kf{cursor:default}.qu .kf u{cursor:pointer}
 .stopb{background:linear-gradient(180deg,#2a2833,#1f1e26);border-color:#3a3845;color:var(--ink)}
 .stopb:hover{background:linear-gradient(180deg,#34313f,#27252f)}
@@ -420,7 +420,14 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     </div>
     <label class="tog"><input type="checkbox" id="watch"><i></i><span>Следить за стримами<small>режет каждый его новый стрим сам</small></span></label>
   </div>
-  <div class="go">
+  <div class="seg sm" id="cutT"><button data-v="vod" class="on">Нарезать стрим</button><button data-v="links">Готовые клипы</button></div>
+  <div class="card lnk" id="lnkCard" style="display:none">
+    <h2>Готовые клипы по ссылкам</h2>
+    <div class="mute">Вставь ссылки с YouTube, каждую с новой строки: клипы, Shorts и видео до 5 минут. Из каждой ссылки выйдет один ролик с настройками этого стримера.</div>
+    <textarea id="lnk" spellcheck="false" placeholder="https://www.youtube.com/shorts/…&#10;https://www.youtube.com/clip/…"></textarea>
+    <div class="lnkB"><div class="mute" id="lnkN"></div><button class="btn main" id="lnkGo"><svg class="i"><use href="#i-film"/></svg><span></span></button></div>
+  </div>
+  <div class="go" id="goRow">
     <input type="text" id="url" placeholder="Ссылка на стрим — или оставь пустым, возьму последний">
     <button class="btn main big" id="goBtn"><svg class="i"><use href="#i-cut"/></svg><span>Нарезать</span></button>
   </div>
@@ -696,7 +703,7 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const api = () => window.pywebview.api;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = s => { s = Math.round(s || 0); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
-const STEPS = [['audio','Звук'],['chat','Чат'],['moments','Моменты'],['transcribe','Субтитры'],['render','Монтаж']];
+const STEPS_ALL = [['audio','Звук'],['chat','Чат'],['moments','Моменты'],['transcribe','Субтитры'],['render','Монтаж']];
 let state = {busy:false, started:0, settings:{}, mode:'mix', anims:[]};
 
 let booted = false;
@@ -778,7 +785,7 @@ $$('nav button').forEach(b => b.onclick = () => { $$('nav button').forEach(x => 
 $$('[data-dir]').forEach(b => b.onclick = () => api().open_dir(b.dataset.dir));
 
 /* нарезка */
-function renderSteps(stage){
+function renderSteps(stage){ state.stage = stage; const STEPS = JOB.clips ? [['audio','Клипы'],['transcribe','Субтитры'],['render','Монтаж']] : STEPS_ALL;
   const order = STEPS.map(s => s[0]).concat('done'); const idx = stage ? order.indexOf(stage) : -1;
   $('#steps').innerHTML = STEPS.map(([k, t], i) => `<span class="step ${idx > i ? 'done' : idx === i ? 'cur' : ''}">${idx > i ? '<svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>' : idx === i ? '<span class="sp"></span>' : ''}${t}</span>`).join('');
 }
@@ -793,22 +800,32 @@ function liveShow(){ const box = $('#liveW'), cut = $('#p-cut').classList.contai
   if ((!cut || mine) && box.parentElement !== to) to.append(box); box.style.display = JOB.on ? '' : 'none';
   if (cut && !mine && box.parentElement === $('#liveCut')) $('#liveStr').append(box);
   const n = JOB.who || JOB.name || ''; $('#liveN b').textContent = n; $('#liveN .av').textContent = (n[0] || '?').toUpperCase();
-  $('#goBtn span').textContent = state.busy ? 'В очередь' : 'Нарезать'; $('#goBtn use').setAttribute('href', state.busy ? '#i-plus' : '#i-cut'); $('#goBtn').title = state.busy ? 'Начнётся сам, когда закончится текущий' : '';
+  $('#goBtn span').textContent = state.busy ? 'В очередь' : 'Нарезать'; $('#goBtn use').setAttribute('href', state.busy ? '#i-plus' : '#i-cut'); $('#goBtn').title = state.busy ? 'Начнётся сам, когда закончится текущий' : ''; lnkShow();
   const id = $('#idle'), q = myQ(who), B = id.querySelector('button'); id.classList.toggle('on', !mine);
   id.querySelector('h2').textContent = q >= 0 ? (q ? `В очереди, ${q + 1}-й` : 'Следующий в очереди') : state.busy ? 'Сейчас режется ' + n : 'Готов к работе'; B.style.display = state.busy ? '' : 'none'; B.textContent = 'Показать'; B.onclick = liveOpen; livePct(); }
-function livePct(){ const q = myQ(SEC.who), n = JOB.who || JOB.name || ''; $('#idle .mute').textContent = !state.busy ? 'Нажми «Нарезать», и через 15–30 минут ролики будут готовы' : q >= 0 ? `Начнётся сам. Сейчас режется ${n}: ${JOB.p}%` : `Готово ${JOB.p}%. Нажми «В очередь», и этот стример начнётся следом`;
+function livePct(){ const q = myQ(SEC.who), n = JOB.who || JOB.name || ''; $('#idle .mute').textContent = !state.busy ? ($('#lnkCard').style.display ? 'Нажми «Нарезать», и через 15–30 минут ролики будут готовы' : 'Вставь ссылки и нажми «Сделать ролики»') : q >= 0 ? `Начнётся сам. Сейчас режется ${n}: ${JOB.p}%` : `Готово ${JOB.p}%. Нажми «В очередь», и этот стример начнётся следом`;
   $$('#strs .str').forEach(e => { const w = e.dataset.w, c = e.querySelector('.now'), k = myQ(w), t = state.busy && JOB.who === w ? `режется · ${JOB.p}%` : k >= 0 ? `в очереди · ${k + 1}` : ''; c.textContent = t; c.style.display = t ? '' : 'none'; e.querySelector('.go').textContent = state.busy ? 'В очередь' : 'Нарезать'; }); }
 function liveOpen(){ if (JOB.who in SL) secOpen(JOB.who, 'cut'); else $('nav button[data-p=str]').click(); }
 $('#liveN').onclick = liveOpen;
+const YT = /^https?:\/\/((www|m|music)\.)?(youtube\.com\/(clip\/|shorts\/|live\/|embed\/|watch\?)|youtu\.be\/)\S+$/i;
+const lnkList = () => { const a = $('#lnk').value.split(/\s+/).filter(Boolean), ok = [...new Set(a.filter(x => YT.test(x)))].slice(0, 50); return {ok, bad: a.filter(x => !YT.test(x)).length}; };
+const plur = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
+function lnkShow(){ const l = lnkList(), n = l.ok.length; $('#lnkN').textContent = (n ? 'Нашёл ' + plur(n, 'ссылку', 'ссылки', 'ссылок') : 'Ссылок пока нет') + (l.bad ? ` · не с YouTube: ${l.bad}` : ''); $('#lnkGo').disabled = !n; $('#lnkGo span').textContent = n ? 'Сделать ' + plur(n, 'ролик', 'ролика', 'роликов') : 'Сделать ролики'; if (state.busy) $('#lnkGo span').textContent = n ? 'В очередь: ' + plur(n, 'ролик', 'ролика', 'роликов') : 'В очередь'; }
+$('#lnk').oninput = lnkShow; lnkShow();
+$('#lnkGo').onclick = () => start('', SEC.who, lnkList().ok);
+const cutTab = v => $(`#cutT button[data-v=${v}]`).click();
+$$('#cutT button').forEach(b => b.onclick = () => { segSet('#cutT', b.dataset.v); const l = b.dataset.v === 'links'; $('#lnkCard').style.display = l ? '' : 'none'; $('#goRow').style.display = l ? 'none' : ''; livePct(); });
 function heroShow(){ const w = SEC.who, l = SL[w]; $('#chan').textContent = w; $('#ava').textContent = (w[0] || '?').toUpperCase(); $('#dot').className = 'dot ' + (l ? 'live' : 'off'); $('#stat').textContent = l ? 'Сейчас в эфире' : l === false ? 'Офлайн' : 'Проверяю, в эфире ли'; $('#watch').checked = !!SEC.watch; }
 let QU = {now: null, list: []}; const QN = () => QU.list.length ? ` Дальше начнётся следующий из очереди: ${QU.list[0].name}.` : '';
-function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; if (QU.now) { JOB.name = QU.now; JOB.who = QU.who || ''; } const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
+function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; if (QU.now) { JOB.name = QU.now; JOB.who = QU.who || ''; if (!!JOB.clips !== !!QU.clips) { JOB.clips = QU.clips; renderSteps(state.stage); } } const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
   b.querySelectorAll('u').forEach(u => u.onclick = () => api().queue_remove(+u.dataset.q)); const c = $('#quC'); if (c) c.onclick = () => api().queue_remove(); liveShow(); }
-async function start(url, who){
-  if (state.busy) { const q = await api().start(url || '', who || ''); if (q === 'queued') { toast('Поставил в очередь', 'ok'); $('#url').value = ''; } else toast('Этот стрим уже режется или стоит в очереди', 'warn'); return; }
+async function start(url, who, links){
+  if (YT.test(url || '')) { if (!who) return toast('Открой стримера: ссылки на YouTube вставляются в «Нарезка» → «Готовые клипы»', 'info'); $('#lnk').value = ($('#lnk').value.trim() + '\n' + url).trim(); $('#url').value = ''; return cutTab('links'); }
+  const go = () => links ? api().start_clips(links, who || '') : api().start(url || '', who || ''), clear = () => { $(links ? '#lnk' : '#url').value = ''; lnkShow(); };
+  if (state.busy) { const q = await go(); if (q === 'queued') { toast('Поставил в очередь', 'ok'); clear(); } else toast(links ? 'Эти клипы уже в работе' : 'Этот стрим уже режется или стоит в очереди', 'warn'); return; }
   $('#log').textContent = ''; $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = '';
-  JOB = {who: who || '', name: who || 'стрим по ссылке', on: true, p: 0}; renderSteps('audio'); state.started = Date.now(); setBusy(true);
-  const ok = await api().start(url || '', who || ''); if (!ok) { JOB.on = false; setBusy(false); } else $('#url').value = '';
+  JOB = {who: who || '', name: who || 'стрим по ссылке', on: true, p: 0, clips: !!links}; renderSteps('audio'); state.started = Date.now(); setBusy(true);
+  const ok = await go(); if (!ok) { JOB.on = false; setBusy(false); } else clear();
 }
 $('#goBtn').onclick = () => start($('#url').value.trim(), SEC.who);
 $('#stopBtn').onclick = async () => {
@@ -882,6 +899,7 @@ async function loadStrs(){ const l = await api().streamers(), g = $('#strs'); if
     el.onclick = () => secOpen(w, 'cut'); el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) secOpen(w, 'cut'); }; stop('.go', () => strCut(w)); stop('.mn', async () => { await api().main_streamer(w); loadStrs(); });
     stop('.x', async () => { if (await ask('Убрать ' + w + '?', 'Пропадут его раздел и настройки. Ролики и фоны останутся на компьютере.', 'Убрать')) { await api().remove_streamer(w); loadStrs(); } }); }); }
 $('#strAdd').onclick = async () => { const t = $('#strIn').value.trim(); if (/twitch\.tv\/(videos|[^\/]+\/v(ideo)?)\/\d+/i.test(t) || /^"?([a-z]:[\\/]|\\\\)/i.test(t)) { $('#strIn').value = ''; return start(t, ''); }
+  if (YT.test(t)) return start(t, '');
   const q = await api().add_streamer($('#strIn').value); if (!q.ok) return toast(q.error, 'warn'); $('#strIn').value = ''; toast('Добавил: ' + q.nick, 'ok'); loadStrs(); };
 $('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
 
