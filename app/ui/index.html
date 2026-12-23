@@ -202,7 +202,7 @@ video:fullscreen,video:-webkit-full-screen{object-fit:contain!important;backgrou
 .strs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}.str{position:relative;padding:0;overflow:hidden;cursor:pointer}.str:hover{border-color:#55555c}.str .cov{height:112px;background:#0f0f10 center 25%/cover;opacity:.75}.str .in{padding:14px 16px 16px}.str h2{font-size:16px;overflow:hidden;text-overflow:ellipsis}.str .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;min-height:26px}
 .str .x{position:absolute;right:10px;top:10px;opacity:0}.str:hover .x,.str .x:focus-visible{opacity:1}.chip.live{color:#ffb3c1;background:#ff4d6d22}
 .own{display:none;padding:14px 18px;margin:0 0 26px}.own.on{display:block}.lock{opacity:.38;pointer-events:none;user-select:none}.insec .glob{display:none}
-.lk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}@media (max-width:1100px){.lk{grid-template-columns:1fr}}.lk-p{min-height:150px;align-self:start;margin-top:14px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(#4a4650 0 50%,#8d7253 50% 100%);display:grid;place-items:center;overflow:hidden}.lk-p img{max-width:88%}.lk-p span{color:#fffc;font-size:13px}
+.lk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}@media (max-width:1100px){.lk{grid-template-columns:1fr}}.lk-p{min-height:150px;align-self:start;position:sticky;top:214px;margin-top:14px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(#4a4650 0 50%,#8d7253 50% 100%);display:grid;place-items:center;overflow:hidden}.lk-p img{display:block}.lk-p span{color:#fffc;font-size:13px}
 .ics{display:flex;gap:8px;flex-wrap:wrap}.ics button{position:relative;width:44px;height:44px;padding:5px;border-radius:11px;border:1px solid var(--line);background:#0f0f10;color:var(--mute);cursor:pointer;display:grid;place-items:center}.ics button.on{border-color:#ececee;box-shadow:0 0 0 1px #ececee}.ics img{width:100%;height:100%;object-fit:contain}.ics u{position:absolute;right:-6px;top:-6px;width:18px;height:18px;border-radius:50%;background:#e5484d;color:#fff;font:700 11px/18px Manrope;text-decoration:none;display:none}.ics button:hover u{display:block}
 .ed-f .wide{grid-column:1/-1}.ed-f input[type=text]{height:42px}
 .ed-l{position:sticky;top:10px;align-self:start}
@@ -886,16 +886,20 @@ $('#strAdd').onclick = async () => { const q = await api().add_streamer($('#strI
 $('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
 
 /* плашка со ссылкой: картинку рисует программа (link.py), место — как в link.place */
-const LKC = {}, LKI = {last: null, t: 0};
-function lkBadge(c, who, again){ if (!c.link_on) return null; const q = {}; ['on', 'text', 'icon', 'style', 'color', 'size'].forEach(k => q['link_' + k] = c['link_' + k]); const key = JSON.stringify([q, who]);
-  if (key in LKC) { if (LKC[key]) LKI.last = LKC[key]; return LKC[key]; }
-  if (LKI.want !== key) { LKI.want = key; clearTimeout(LKI.t); LKI.t = setTimeout(async () => { let d = null; try { d = await api().link_image(q, who || ''); } catch (e) {} LKI.want = '';
-    if (!d || !d.img) { LKC[key] = null; again(); return; } const i = new Image(); i.onload = () => { i.w = d.w; i.h = d.h; LKC[key] = i; again(); }; i.src = d.img; }, 120); }
-  return LKI.last; }
+const LKC = new Map(), LKI = {last: null, busy: false, next: null}, LKQ = ['on', 'text', 'icon', 'style', 'color', 'size', 'outline', 'outline_color', 'text_fade', 'icon_fade'];
+/* пока точная картинка рисуется, показываем прошлую, сразу растянутую до нужного размера: ползунок идёт плавно */
+function lkBadge(c, who, again){ if (!c.link_on) return null; const q = {}; LKQ.forEach(k => q['link_' + k] = c['link_' + k]); const key = JSON.stringify([q, who]);
+  if (LKC.has(key)) { const b = LKC.get(key); if (b) LKI.last = b; return b; }
+  LKI.next = {key, q, who, again}; if (!LKI.busy) lkLoad();
+  const b = LKI.last; if (!b) return null; const z = Math.min((c.link_size || 50) / b.size, Math.max(1, 1008 / b.w)); return {...b, w: b.w * z, h: b.h * z}; }
+async function lkLoad(){ LKI.busy = true; while (LKI.next) { const {key, q, who, again} = LKI.next; LKI.next = null; if (LKC.has(key)) continue; let d = null; try { d = await api().link_image(q, who || ''); } catch (e) {}
+    let b = null; if (d && d.img) { const i = new Image(); i.src = d.img; try { await i.decode(); b = {img: i, src: d.img, w: d.w, h: d.h, size: q.link_size || 50}; LKI.last = b; } catch (e) {} }
+    if (LKC.size > 150) LKC.delete(LKC.keys().next().value); LKC.set(key, b); again(); } LKI.busy = false; }
+const lkVis = (box, c) => ['link_outline', 'link_outline_color'].forEach(k => box.querySelector(`[data-e=${k}]`)?.classList.toggle('hide', c.link_style === 'plate'));
 function lkPlace(c, H, b){ const y = ({top: 190, bottom: 1440}[c.link_pos] ?? H) + (c.link_y || 0), x = 540 + (c.link_x || 0); return {x: Math.min(Math.max(8, x - b.w / 2), Math.max(8, 1072 - b.w)), y: Math.min(Math.max(8, y - b.h / 2), 1912 - b.h), w: b.w, h: b.h}; }
 function subPos(y, size, b){ y = Math.max(80, Math.min(1840, y)); const half = Math.floor(size * .55) + 6; if (b && b.y - half < y && y < b.y + b.h + half) y = b.y + b.h + half < 1840 ? b.y + b.h + half : b.y - half; return y; }
-function lkDraw(){ fieldsTo($('#lkF'), EF.link, LK, (k, v) => { LK[k] = v; lkShow(); }); lkShow(); }
-function lkShow(){ const b = lkBadge(LK, SEC.who, lkShow), p = $('#lkP'); if (!LK.link_on) p.innerHTML = '<span>выключено</span>'; else if (b) p.replaceChildren(b.cloneNode()); else p.innerHTML = '<span>впиши текст или выбери значок</span>'; preview(); }
+function lkDraw(){ fieldsTo($('#lkF'), EF.link, LK, (k, v) => { LK[k] = v; lkVis($('#lkF'), LK); lkShow(); }); lkVis($('#lkF'), LK); lkShow(); }
+function lkShow(){ const b = lkBadge(LK, SEC.who, lkShow), p = $('#lkP'); if (!LK.link_on) p.innerHTML = '<span>выключено</span>'; else if (b) { let i = p.querySelector('img'); if (!i) { i = new Image(); p.replaceChildren(i); } if (i.src !== b.src) i.src = b.src; i.style.width = b.w / 10.8 + '%'; } else p.innerHTML = '<span>впиши текст или выбери значок</span>'; preview(); }
 async function icAdd(f){ const u = await new Promise(q => { const z = new FileReader(); z.onload = () => q(z.result); z.readAsDataURL(f); }), d = await api().add_icon(u); if (!d.ok) return toast(d.error, 'error'); IC = d.icons; if (ED.d && $('#p-edit').classList.contains('on')) { setE('link_icon', d.id); renderF(); } else { LK.link_icon = d.id; lkDraw(); } toast('Значок добавлен', 'ok'); }
 document.addEventListener('paste', e => { if ($('#rep').classList.contains('show') || !($('#p-set').classList.contains('on') || $('#p-edit').classList.contains('on') && edTab === 'link')) return; const f = [...e.clipboardData.items].filter(x => x.kind === 'file' && x.type.startsWith('image/')).map(x => x.getAsFile()); if (f.length) { e.preventDefault(); icAdd(f[0]); } });
 
@@ -1228,7 +1232,8 @@ const EF = {pic: [['r','top_height','Высота стримера',700,1200,10,
   chat: [['s','chat_pos','Где',[['lb','Слева внизу'],['rb','Справа внизу'],['lt','Слева вверху'],['rt','Справа вверху']]],['r','chat_size','Размер',28,64,1,''],['r','chat_rows','Сообщений одновременно',1,5,1,''],
     ['r','chat_seconds','Сколько висит',1.5,5,.1,' сек'],['r','chat_bg','Плотность подложки',0,100,5,'%'],['r','chat_max','Максимум за ролик',4,30,1,'']],
   link: [['t','link_on','Показывать ссылку','значок и текст поверх ролика'],['x','link_text','Текст','{ник} заменится на ник стримера'],['i','link_icon','Значок'],['s','link_pos','Где',[['seam','На стыке'],['top','Вверху'],['bottom','Внизу']]],['s','link_style','Вид',[['plain','С обводкой'],['plate','На плашке']]],
-    ['r','link_size','Размер',24,100,1,''],['c','link_color','Цвет текста'],['r','link_x','Сдвиг вбок',-500,500,10,' px'],['r','link_y','Сдвиг по высоте',-900,900,10,' px','минус — выше']],
+    ['r','link_size','Размер',24,100,1,''],['c','link_color','Цвет текста'],['r','link_outline','Толщина обводки',0,25,1,'','0 — без обводки'],['c','link_outline_color','Цвет обводки','',['000000','FFFFFF','9146FF','E5484D','2F6BFF','1F9D55','FFB240']],
+    ['r','link_text_fade','Прозрачность текста',0,90,1,'%'],['r','link_icon_fade','Прозрачность значка',0,90,1,'%'],['r','link_x','Сдвиг вбок',-500,500,2,' px'],['r','link_y','Сдвиг по высоте',-900,900,2,' px','минус — выше']],
   snd: [['t','mute_swears','Тишина на мате','слова, отмеченные красным в субтитрах'],['r','max_pause','Максимальная пауза',.3,1.5,.1,' сек','потом нажми «Убрать паузы»']]};
 let edTab = 'pic', lookT = 0, lookN = 0, pvRaf = 0;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)), clone = o => JSON.parse(JSON.stringify(o));
@@ -1284,7 +1289,7 @@ function grab(el, start){ el.onpointerdown = e => { if (!ED.look || e.button) re
   $(s).addEventListener('wheel', e => { e.preventDefault(); own(); pvShow(); sizeF(w, ED.frame[w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); });
 { const c = $('#edPv'), part = e => { const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * 1920, H = topH(); return {y, H, k: 1080 / r.width, seam: Math.abs(y - H) < 34, w: y < H ? 'top' : 'bot'}; };
   const hit = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1080, y = (e.clientY - r.top) / r.height * 1920, b = ED.bb; return b && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; };
-  grab(c, e => { const p = part(e); if (hit(e)) { const x0 = ED.cfg.link_x || 0, y0 = ED.cfg.link_y || 0; return (dx, dy) => { ED.cfg.link_x = clamp(Math.round((x0 + dx * p.k) / 5) * 5, -500, 500); ED.cfg.link_y = clamp(Math.round((y0 + dy * p.k) / 5) * 5, -900, 900); if (edTab === 'link') renderF(); }; }
+  grab(c, e => { const p = part(e); if (hit(e)) { const x0 = ED.cfg.link_x || 0, y0 = ED.cfg.link_y || 0; return (dx, dy) => { ED.cfg.link_x = clamp(Math.round((x0 + dx * p.k) / 2) * 2, -500, 500); ED.cfg.link_y = clamp(Math.round((y0 + dy * p.k) / 2) * 2, -900, 900); if (edTab === 'link') renderF(); }; }
     if (p.seam) { const h0 = p.H; return (dx, dy) => { const h = Math.round((h0 + dy * p.k) / 10) * 10; if (edMode() === 'game') { own(); ED.frame.top_h = clamp(h, 400, 1400); renderFrame(); } else { ED.cfg.top_height = clamp(h, 700, 1200); renderF(); lookSoon(); renderFrame(); } }; }
     if (p.w === 'bot' && edMode() !== 'game') return null; own(); const q = rects($('#edSrc').currentTime)[p.w], s0 = [q.x + q.w / 2, q.y + q.h / 2], z = q.w / 1080 * p.k; return (dx, dy) => moveF(p.w, -dx * z, -dy * z, s0); });
   c.addEventListener('mousemove', e => { const p = part(e); c.style.cursor = hit(e) ? 'move' : p.seam ? 'ns-resize' : p.w === 'bot' && edMode() !== 'game' ? 'default' : 'grab'; });
@@ -1293,7 +1298,7 @@ $$('#edView button').forEach(b => b.onclick = () => { if (b.dataset.v === 'clip'
 $('#edSrc').addEventListener('seeked', () => { if (ED.d) renderFrame(); }); window.addEventListener('resize', () => { if (ED.d) placeF(); });
 /* поля настроек */
 const lookSoon = () => { clearTimeout(lookT); lookT = setTimeout(lookLoad, 350); };
-function setE(k, v){ ED.cfg[k] = v; if (['top_height', 'top_zoom', 'speaker_switch', 'speaker_speed'].includes(k)) lookSoon(); if (k === 'top_height') renderFrame(); pvShow(); }
+function setE(k, v){ ED.cfg[k] = v; if (k === 'link_style') lkVis($('#edF'), ED.cfg); if (['top_height', 'top_zoom', 'speaker_switch', 'speaker_speed'].includes(k)) lookSoon(); if (k === 'top_height') renderFrame(); pvShow(); }
 function fieldsTo(box, list, C, set){ box.innerHTML = '';
   list.forEach(([ty, k, n, ...a]) => { const f = document.createElement('div'), v = C[k]; f.className = 'field'; f.dataset.e = k; const lb = h => `<div class="lb"><div>${n}${h ? ` <span>· ${h}</span>` : ''}</div>`;
     if (ty === 'r') { const [lo, hi, st, u, h] = a; f.dataset.step = st; f.dataset.u = u; f.innerHTML = lb(h) + `<output></output></div><input type="range" min="${lo}" max="${hi}" step="${st}">`; const i = f.querySelector('input'); i.value = v ?? lo; paint(f, i); i.oninput = () => { paint(f, i); set(k, +i.value); }; }
@@ -1303,11 +1308,11 @@ function fieldsTo(box, list, C, set){ box.innerHTML = '';
       const add = (id, inner, title) => { const e = document.createElement('button'); e.innerHTML = inner; e.title = title; e.className = (v || '') === id ? 'on' : ''; e.onclick = async ev => { if (ev.target.tagName === 'U') { if (!await ask('Удалить значок?', 'Он уйдёт в Корзину. В уже готовых роликах останется.', 'Удалить')) return; IC = await api().delete_icon(id); if (C[k] === id) set(k, ''); fieldsTo(box, list, C, set); return; } b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, id); }; b.append(e); };
       add('', '<svg class="i"><use href="#i-x"/></svg>', 'Без значка'); IC.forEach(x => typeof x === 'string' ? add(x, `<img src="icons/${x}.png" alt="">`, x) : add(x.id, `<img src="${x.img}" alt=""><u>✕</u>`, 'Свой значок'));
       const p = document.createElement('button'); p.innerHTML = '<svg class="i"><use href="#i-plus"/></svg>'; p.title = 'Добавить свою картинку'; p.onclick = () => inp.click(); inp.onchange = () => { if (inp.files[0]) icAdd(inp.files[0]); }; b.append(p); }
-    else { const c = ty === 'c', o = c ? COLORS.map(x => [x, '']) : a[0]; f.innerHTML = lb(a[1]) + `</div><div class="${c ? 'sw' : 'seg'}"></div>`; const b = f.lastElementChild;
+    else { const c = ty === 'c', o = c ? (a[1] || COLORS).map(x => [x, '']) : a[0]; f.innerHTML = lb(c ? '' : a[1]) + `</div><div class="${c ? 'sw' : 'seg'}"></div>`; const b = f.lastElementChild;
       o.forEach(([q, t]) => { const e = document.createElement('button'); e.textContent = t; if (c) e.style.background = '#' + q; e.className = String(v).toUpperCase() === String(q).toUpperCase() ? 'on' : ''; e.onclick = () => { b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, q); }; b.append(e); }); }
     box.append(f); }); }
 function renderF(){ $$('#edTab button').forEach(b => b.classList.toggle('on', b.dataset.v === edTab)); fieldsTo($('#edF'), EF[edTab], ED.cfg, setE);
-  const m = edMode(); $('#edF [data-e=top_height]')?.classList.toggle('hide', m === 'game'); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); }
+  lkVis($('#edF'), ED.cfg); const m = edMode(); $('#edF [data-e=top_height]')?.classList.toggle('hide', m === 'game'); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); }
 $$('#edTab button').forEach(b => b.onclick = () => { edTab = b.dataset.v; renderF(); });
 $('#edDef').onclick = async () => { ED.cfg = {...ED.cfg, ...await api().montage_defaults(ED.d.streamer)}; renderF(); lookSoon(); renderFrame(); pvShow(); toast('Поставил общие настройки', 'ok'); };
 $('#edSave').onclick = async () => { const g = ED.frame.mode === 'game', w = ED.d.streamer; if (!await ask('Делать так все новые ролики?', 'Настройки картинки, субтитров, чата и ссылки запомнятся.' + (g && w ? ` Рамки вебки и игры запомню для ${w}: на его стримах вебка обычно на одном месте.` : '') + ' Уже готовые ролики не изменятся.', 'Да, запомнить')) return;
@@ -1327,7 +1332,7 @@ function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').g
   const gl = (C.glow || 0) / 100; if (gl) { const g = pvG.getContext('2d'), th = Math.floor(200 - 70 * gl), sl = 255 / (255 - th), ct = 1 + 2 * th / (255 - th); g.filter = `brightness(${sl / ct}) contrast(${ct})`; g.drawImage(c.canvas, 0, 0, 270, 480); g.filter = 'none';
     c.save(); c.globalCompositeOperation = 'screen'; c.globalAlpha = .35 + .6 * gl; [6, 28].forEach(r => { c.filter = `blur(${r}px)`; c.drawImage(pvG, 0, 0, 1080, 1920); }); c.restore(); }
   /* субтитры */
-  const pos = C.subtitle_position || 'middle', lb = lkBadge(C, ED.d.streamer, () => {}), bb = ED.bb = lb ? lkPlace(C, H, lb) : null, sy = subPos((pos === 'middle' ? H : pos === 'bottom' ? H + B / 2 : H / 2) + (C.subtitle_offset || 0), C.subtitle_size || 92, bb), n = C.subtitle_words || 1; let gr = [], cur = null; if (bb) c.drawImage(lb, bb.x, bb.y);
+  const pos = C.subtitle_position || 'middle', lb = lkBadge(C, ED.d.streamer, () => {}), bb = ED.bb = lb ? lkPlace(C, H, lb) : null, sy = subPos((pos === 'middle' ? H : pos === 'bottom' ? H + B / 2 : H / 2) + (C.subtitle_offset || 0), C.subtitle_size || 92, bb), n = C.subtitle_words || 1; let gr = [], cur = null; if (bb) c.drawImage(lb.img, bb.x, bb.y, bb.w, bb.h);
   for (const w of ED.words) { if (w.e < ED.start || w.t > ED.end || inCut((w.t + w.e) / 2)) continue; const l = gr[gr.length - 1]; if (!l || l.length >= n || w.t - l[l.length - 1].e > .6 || /[.!?…]$/.test(l[l.length - 1].text.trim())) gr.push([w]); else l.push(w); }
   cur = gr.find(g => t >= g[0].t - .03 && t < Math.max(g[g.length - 1].e, g[0].t + .25)) || (!ED.playing && gr.slice().sort((a, b) => Math.abs(a[0].t - t) - Math.abs(b[0].t - t))[0]);
   const sz = C.subtitle_size || 92; if (cur) { const tx = cur.map(w => { let s = w.text.replace(/[.,!?…]+$/, ''); if (w.mute && C.mute_swears && s.length > 2) s = s[0] + '*'.repeat(s.length - 2) + s.slice(-1); return C.subtitle_uppercase ? s.toUpperCase() : s; }), now = cur.findIndex(w => t < w.e);

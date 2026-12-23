@@ -63,7 +63,7 @@ DEFAULTS = {
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "use_viewer_clips": True,
-    "target_mb": 25,
+    "target_mb": 16,
     "smooth": "off",
     "glow": 0,
     "clarity": 0,
@@ -95,6 +95,10 @@ DEFAULTS = {
     "link_icon": "twitch",
     "link_style": "plain",
     "link_color": "FFFFFF",
+    "link_outline": 11,  # толщина обводки, % от размера
+    "link_outline_color": "000000",
+    "link_text_fade": 0,  # прозрачность, %
+    "link_icon_fade": 0,
     "link_pos": "seam",
     "link_size": 50,
     "link_x": 0,

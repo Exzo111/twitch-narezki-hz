@@ -32,7 +32,7 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
                 "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max",
                 "smooth", "glow", "clarity", "zoom_moments", "game_layout",
-                "link_on", "link_text", "link_icon", "link_style", "link_color", "link_pos", "link_size", "link_x", "link_y"]
+                "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y"]
 # что из настроек может быть своим у каждого стримера (раздел «Стримеры»); остальное — общее для программы
 OWN_KEYS = ["clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds", "chat_delay_seconds", "cut_pauses", "parts_enabled",
             "subtitle_quality", "subtitle_dictionary"]  # + render.MONTAGE
@@ -228,8 +228,8 @@ class Api:
             anims = [a for a in (self._cfg.get("animations") or []) if a not in ("glass", "spiral", "multiply", "plinko", "saw")]
             save_config({"animations": anims or ["rings"], "anims_v4": True, "anims_v3": True, "anims_v2": True})
             self._cfg = load_config()
-        if not self._cfg.get("quality_v2"):  # 12 МБ раньше стояло само и мылило картинку; кто выбрал размер сам, у того он и остаётся
-            save_config({"quality_v2": True, **({"target_mb": 25} if int(self._cfg.get("target_mb") or 0) == 12 else {})})
+        if not self._cfg.get("quality_v3"):  # 12 и 25 МБ раньше ставила сама программа; на телефоне после сжатия TikTok 25 от 16 не отличить
+            save_config({"quality_v3": True, **({"target_mb": 16} if int(self._cfg.get("target_mb") or 0) in (12, 25) else {})})
             self._cfg = load_config()
         self._last_poll = time.time()
         if not self._started:
@@ -1357,7 +1357,7 @@ class Api:
     INTS = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
             "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed",
             "subtitle_words", "subtitle_offset", "subtitle_outline", "chat_size", "chat_rows", "chat_bg", "chat_max", "glow", "clarity",
-            "link_size", "link_x", "link_y"}
+            "link_size", "link_x", "link_y", "link_outline", "link_text_fade", "link_icon_fade"}
     FLOATS = {"end_padding_seconds", "top_zoom", "max_pause", "chat_seconds"}
     BOOLS = {"subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses", "speaker_switch", "hook_enabled",
              "chat_overlay", "parts_enabled", "telegram_commands", "zoom_moments", "link_on"}
@@ -1382,7 +1382,7 @@ class Api:
                     v = "strong" if v == "strong" else "off"
                 elif k == "game_layout":
                     v = v if v in ("off", "on") else "auto"
-                elif k in ("subtitle_color", "subtitle_highlight", "link_color"):
+                elif k in ("subtitle_color", "subtitle_highlight", "link_color", "link_outline_color"):
                     v = str(v).strip().lstrip("#").upper()
                     if not re.fullmatch(r"[0-9A-F]{6}", v):
                         continue

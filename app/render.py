@@ -22,7 +22,7 @@ OUT_W, OUT_H = 1080, 1920
 MONTAGE = ["top_height", "top_zoom", "target_mb", "clarity", "zoom_moments", "smooth", "glow", "game_layout", "speaker_switch", "speaker_speed",
            "subtitle_size", "subtitle_words", "subtitle_position", "subtitle_offset", "subtitle_outline", "subtitle_color", "subtitle_highlight",
            "subtitle_uppercase", "chat_overlay", "chat_pos", "chat_size", "chat_rows", "chat_seconds", "chat_bg", "chat_max", "mute_swears", "max_pause",
-           "link_on", "link_text", "link_icon", "link_style", "link_color", "link_pos", "link_size", "link_x", "link_y"]
+           "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y"]
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 
 
@@ -482,7 +482,7 @@ def video_bitrate(cfg, fps=30, balls=False):
     """Битрейт видео. target_mb — вес обычного ролика на 35 сек (0 = максимальное качество без ограничения).
     60 кадров и сотни летящих шариков сжимаются намного хуже, поэтому им даём больше, иначе сыплется вся картинка вместе со стримером.
     Под лимит Telegram (50 МБ) не ужимаем: не влез — в библиотеке будет значок (notify.mark_failed)."""
-    mb = float(cfg.get("target_mb", 12) or 0)
+    mb = float(cfg.get("target_mb", 16) or 0)
     if mb <= 0:
         return None
     v = max(3_000_000, mb * 1024 * 1024 * 8 * 0.94 / 35 - 128_000)
