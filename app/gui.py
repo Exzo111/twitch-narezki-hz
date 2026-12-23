@@ -238,7 +238,6 @@ class Api:
         return {
             "version": app_version(),
             "channel": self._cfg["channel"],
-            "watch": bool(self._cfg.get("watch_enabled")),
             "autostart": self._autostart_on(),
             "settings": {k: self._cfg.get(k) for k in SETTING_KEYS},
             "background": "folder",
@@ -246,7 +245,6 @@ class Api:
                       for k, v in __import__("balls").SCENES.items()],
             "animations": self._cfg.get("animations", []),
             "busy": self.busy(), "queue": self.queue(), "ai": self.ai_state(),
-            "live": self._live,
             "telegram": self._tg_state(),
             "news": self._news(),
             "twitch_keys": bool(self._cfg.get("twitch_client_id") and self._cfg.get("twitch_client_secret")),
@@ -303,7 +301,7 @@ class Api:
             n = count.get(ch, [0, 0, None])
             p = self._profile(ch)
             out.append({"nick": ch, "live": st.get(ch), "clips": n[0], "streams": n[1], "thumb": thumb_data(n[2], 240) if n[2] else None,
-                        "own": bool(p.get("own")), "own_bg": bool(p.get("own_bg"))})
+                        "own": bool(p.get("own")), "own_bg": bool(p.get("own_bg")), "watch": ch in self._watched()})
         return out
 
     def add_streamer(self, text):
@@ -325,7 +323,7 @@ class Api:
         self._js("onChannels", self._chan_status)
 
     def main_streamer(self, who):
-        """Первый в списке: его последний стрим режется кнопкой «Нарезать» на главной."""
+        """Первый в списке: его последний стрим берёт команда /cut в Telegram без ника."""
         self._set_channels([who] + [c for c in self._channels() if c != who])
         return True
 
@@ -334,7 +332,7 @@ class Api:
         self._set_channels([c for c in self._channels() if c != who])
         ps = dict(load_config().get("profiles") or {})
         ps.pop(who, None)
-        save_config({"profiles": ps})
+        save_config({"profiles": ps, "watch_who": self._watched()})
         self._cfg = load_config()
         if self._who == who:
             self._who = ""
@@ -348,6 +346,7 @@ class Api:
         self._who = who if who in self._channels() else ""
         c, p = for_streamer(self._cfg, self._who), self._profile(self._who)
         return {"who": self._who, "own": bool(p.get("own")), "own_bg": bool(p.get("own_bg")), "frame": bool(p.get("game_frame")),
+                "watch": self._who in self._watched(),
                 "settings": {k: c.get(k) for k in SETTING_KEYS}, "icons": link.BUILTIN + self.my_icons(),
                 "balls": [{"id": k, "name": v[1], "on": k in (c.get("balls") or [])} for k, v in balls.SCENES.items()]}
 
@@ -501,12 +500,19 @@ class Api:
                 self._started_at = time.time()
                 self._progress = (0, "audio", "Запускаю")
             log(f"Следующий в очереди: {self._cur_job['name']}")
-            self._js("onNext", self._cur_job["name"])
+            self._js("onNext", self._cur_job["name"], self._cur_job["who"])
             self._js("onQueue", self.queue())
         self._js("onQueue", self.queue())
 
     def queue(self):
-        return {"now": (self._cur_job or {}).get("name"), "list": [{"id": q["id"], "name": q["name"]} for q in self._queue]}
+        now = self._cur_job or {}
+        return {"now": now.get("name"), "who": now.get("who"), "list": [{"id": q["id"], "name": q["name"], "who": q["who"]} for q in self._queue]}
+
+    def _job_who(self, nick):
+        """Стало известно, чей стрим режется (по ссылке это видно только после загрузки сведений о записи)."""
+        if self._cur_job and nick and nick != self._cur_job["who"]:
+            self._cur_job["who"] = nick
+            self._js("onWho", nick)
 
     def queue_remove(self, i=None):
         """Убрать стрим из очереди; без номера — очистить всю."""
@@ -548,6 +554,7 @@ class Api:
         import main
         import source as src_mod
         log("Модули загружены")
+        main.CURRENT["on_who"] = self._job_who
         cfg = dict(self._cfg)
         cfg["open_folder_when_done"] = False
         cfg["_who"] = who
@@ -586,11 +593,19 @@ class Api:
             self._cur_url = None
             self._js("onDone", ok, CANCEL.is_set())
 
-    def set_watch(self, on):
-        self._cfg["watch_enabled"] = bool(on)
-        save_config({"watch_enabled": bool(on)})
+    def _watched(self):
+        """За кем следим. До 3.25 переключатель был один на всех: списка ещё нет — значит, за всеми."""
+        chans, w = self._channels(), self._cfg.get("watch_who")
+        return [c for c in chans if (w is None or c in w)] if self._cfg.get("watch_enabled") else []
+
+    def set_watch(self, on, who=""):
+        w = [c for c in self._watched() if c != who]
+        if on:
+            w.append(who)
+        save_config({"watch_who": w, "watch_enabled": bool(w)})
+        self._cfg = load_config()
         self._lwc = 0
-        log("Слежка за стримами " + ("включена" if on else "выключена"))
+        log(f"Слежка за стримами {who} " + ("включена" if on else "выключена"))
         return True
 
     # ---------- ролики ----------
@@ -662,9 +677,9 @@ class Api:
                     best, best_score = r.stdout, score
         return "data:image/jpeg;base64," + base64.b64encode(best).decode() if best else None
 
-    def recent(self, n=8):
+    def recent(self, n=8, who=""):
         clips = []
-        for _, d in self._stream_dirs()[:6]:
+        for _, d in [x for x in self._stream_dirs() if not who or (x[0] or "").lower() == who][:6]:
             clips += [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
         clips.sort(key=os.path.getmtime, reverse=True)
         return [self._clip(p) for p in clips[:n]]
@@ -1559,7 +1574,7 @@ class Api:
             if self._cfg.get("watch_enabled") and not busy and time.time() - self._lwc > every:
                 self._lwc = time.time()
                 import main
-                for ch in chans:
+                for ch in self._watched():
                     if status.get(ch):
                         continue  # стрим ещё идёт
                     try:
@@ -1569,7 +1584,7 @@ class Api:
                             continue
                         if vid and vid not in main._state() and not self._running:
                             log(f"Новый стрим у {ch}: {url}")
-                            self.start(url)
+                            self.start(url, ch)
                             break  # по одному стриму за раз, остальные — на следующей проверке
                     except Exception as e:
                         log(f"Проверка канала {ch}: {e}")
@@ -1598,7 +1613,8 @@ class Api:
             left = (time.time() - self._started_at) * (1 - f) / f
             eta = f", осталось ≈ {max(1, int(left // 60))} мин"
         q = [x["name"] for x in self._queue]
-        return f"⏳ {(self._cur_job or {}).get('name') or ''}: {t or 'Работаю'} — {int(f * 100)}%{eta}" + (f"\nВ очереди: {', '.join(q)}" if q else "")
+        job = self._cur_job or {}
+        return f"⏳ {job.get('who') or job.get('name') or ''}: {t or 'Работаю'} — {int(f * 100)}%{eta}" + (f"\nВ очереди: {', '.join(q)}" if q else "")
 
 
 def _windows_taskbar_identity():

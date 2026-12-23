@@ -140,6 +140,8 @@ def process(source, cfg):
 def _process(source, cfg):
     who = getattr(source, "channel", None) or cfg.get("_who") or ""
     cfg = for_streamer(cfg, who)
+    if CURRENT.get("on_who"):
+        CURRENT["on_who"](cfg.get("_streamer") or "")
     if who and ((cfg.get("profiles") or {}).get(cfg.get("_streamer")) or {}).get("own"):
         log(f"Беру настройки раздела «{cfg['_streamer']}»")
     name = source.name()

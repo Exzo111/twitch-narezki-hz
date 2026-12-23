@@ -58,8 +58,9 @@ main{overflow-y:auto;padding:30px 36px 40px;scrollbar-width:thin;scrollbar-color
 .btn.main{background:linear-gradient(180deg,#f2f2f3,#c9c9cd);border-color:#ffffff;color:#fff;box-shadow:var(--glow)}
 .btn.main:hover{background:linear-gradient(180deg,#ffffff,#dadadd)}
 .btn.big{height:52px;padding:0 30px;font-size:16px}
-.stopb,.cancelb{display:none;padding:0 22px;flex:none}
-.qb{display:none}.busy-run .stopb,.busy-run .cancelb,.busy-run .qb{display:inline-flex}.qu{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;font-size:13px}.qu.on{display:flex}.qu .kf{cursor:default}.qu .kf u{cursor:pointer}.busy-run #goBtn{display:none}
+.stopb,.cancelb{display:none;flex:none}
+.liveB{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}.liveB .steps{margin:0;flex:1 1 auto}.liveN{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);font:700 15px Manrope,sans-serif;padding:0;margin:0 0 14px;cursor:pointer}#liveCut .liveN{display:none}#liveStr>div{margin-bottom:22px}.idle{display:none;align-items:center;gap:14px}.idle.on{display:flex}.idle .mute{margin-top:4px;font-size:13px}
+.busy-run .stopb,.busy-run .cancelb{display:inline-flex}.qu{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;font-size:13px}.qu.on{display:flex}.qu .kf{cursor:default}.qu .kf u{cursor:pointer}
 .stopb{background:linear-gradient(180deg,#2a2833,#1f1e26);border-color:#3a3845;color:var(--ink)}
 .stopb:hover{background:linear-gradient(180deg,#34313f,#27252f)}
 .stopb svg{color:var(--amber)}
@@ -394,10 +395,9 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 <aside>
   <div class="brand"><img src="logo.png" alt=""><div><b>StreamClipper</b><small>нарезки для TikTok</small></div><button class="bell" id="bell" title="Что нового" aria-label="Что нового"><svg class="i"><use href="#i-bell"/></svg><span id="bellN"></span></button></div>
   <nav>
-    <button data-p="cut" class="on"><svg class="i"><use href="#i-cut"/></svg>Нарезка</button>
-    <button data-p="str"><svg class="i"><use href="#i-user"/></svg>Стримеры</button>
-    <button data-p="bg"><svg class="i"><use href="#i-img"/></svg>Фоны<span class="badge" id="bgN">0</span></button>
+    <button data-p="str" class="on"><svg class="i"><use href="#i-user"/></svg>Стримеры</button>
     <button data-p="clips"><svg class="i"><use href="#i-film"/></svg>Ролики</button>
+    <button data-p="bg"><svg class="i"><use href="#i-img"/></svg>Фоны<span class="badge" id="bgN">0</span></button>
     <button data-p="set"><svg class="i"><use href="#i-set"/></svg>Настройки</button>
   </nav>
   <div class="side-foot">
@@ -409,41 +409,43 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 
 <main>
 <div class="sect" id="sect"><button class="back" id="secB">← Стримеры</button><div class="av sm" id="secA"></div><b id="secN"></b><span class="chip" id="secL"></span>
-  <div class="seg sm" id="secT"><button data-v="clips">Ролики</button><button data-v="set">Настройки</button><button data-v="bg">Фоны</button></div><span class="grow"></span>
-  <button class="btn main sm" id="secGo"><svg class="i"><use href="#i-cut"/></svg>Нарезать последний стрим</button></div>
+  <div class="seg sm" id="secT"><button data-v="cut">Нарезка</button><button data-v="clips">Ролики</button><button data-v="set">Настройки</button><button data-v="bg">Фоны</button></div></div>
 <!-- НАРЕЗКА -->
-<section class="page on" id="p-cut">
+<section class="page" id="p-cut">
   <div class="card hero">
-    <div class="orbit"><div class="av" id="ava">W</div></div>
+    <div class="orbit"><div class="av" id="ava">?</div></div>
     <div class="grow" style="position:relative;z-index:1">
-      <h2 id="chan">канал</h2>
+      <h2 id="chan"></h2>
       <div class="st"><span class="dot" id="dot"></span><span id="stat">проверяю…</span></div>
-      <div class="row" id="chans" style="gap:6px;margin-top:10px;flex-wrap:wrap"></div>
     </div>
-    <label class="tog"><input type="checkbox" id="watch"><i></i><span>Следить за стримами<small>режет каждый новый стрим сам</small></span></label>
+    <label class="tog"><input type="checkbox" id="watch"><i></i><span>Следить за стримами<small>режет каждый его новый стрим сам</small></span></label>
   </div>
   <div class="go">
     <input type="text" id="url" placeholder="Ссылка на стрим — или оставь пустым, возьму последний">
     <button class="btn main big" id="goBtn"><svg class="i"><use href="#i-cut"/></svg><span>Нарезать</span></button>
-    <button class="btn main big qb" id="qBtn" title="Начнётся сам, когда закончится текущий"><svg class="i"><use href="#i-plus"/></svg><span>В очередь</span></button>
-    <button class="btn big stopb" id="stopBtn" title="Остановить — готовые ролики останутся"><svg class="i"><use href="#i-stop"/></svg><span>Остановить</span></button>
-    <button class="btn big cancelb" id="abortBtn" title="Отменить — убрать всё, что нарезалось"><svg class="i"><use href="#i-x"/></svg><span>Отменить</span></button>
   </div>
-  <div class="qu" id="qu"></div>
-  <div class="card prog">
-    <div class="top"><div><h2 id="stage">Готов к работе</h2><div class="mute" id="eta" style="margin-top:4px;font-size:13px">Нажми «Нарезать», и через 15–30 минут ролики будут готовы</div></div><div class="pct" id="pct">0%</div></div>
-    <div class="bar" id="bar"><i></i></div>
-    <div class="steps" id="steps"></div>
-    <details><summary>Подробный лог</summary><div class="log" id="log"></div></details>
-  </div>
+  <div id="liveCut"></div>
+  <div class="card idle" id="idle"><div class="grow"><h2></h2><div class="mute"></div></div><button class="btn sm"></button></div>
   <div class="sec"><h2>Последние ролики</h2><button class="btn sm" data-dir="out"><svg class="i"><use href="#i-folder"/></svg>Открыть папку</button></div>
   <div class="clips" id="recent"></div>
 </section>
 
 <!-- СТРИМЕРЫ -->
-<section class="page" id="p-str">
-  <div class="head"><div><h1>Стримеры</h1><p>У каждого свой раздел: ролики, настройки и фоны</p></div></div>
-  <div class="row" style="margin:18px 0"><input type="text" id="strIn" style="height:44px" placeholder="Ник или ссылка: kawaii_cyka, twitch.tv/kai_angel"><button class="btn main" id="strAdd"><svg class="i"><use href="#i-plus"/></svg>Добавить</button><button class="btn" id="strAll" title="Последние стримы всех стримеров, один за другим"><svg class="i"><use href="#i-cut"/></svg>Нарезать всех</button></div>
+<section class="page on" id="p-str">
+  <div class="head"><div><h1>Стримеры</h1><p>У каждого свой раздел: нарезка, ролики, настройки и фоны</p></div></div>
+  <div class="row" style="margin:18px 0"><input type="text" id="strIn" style="height:44px" placeholder="Ник, ссылка на канал или на стрим"><button class="btn main" id="strAdd"><svg class="i"><use href="#i-plus"/></svg>Добавить</button><button class="btn" id="strAll" title="Последние стримы всех стримеров, один за другим"><svg class="i"><use href="#i-cut"/></svg>Нарезать всех</button></div>
+  <div id="liveStr"><div id="liveW" style="display:none">
+    <div class="qu" id="qu"></div>
+    <div class="card prog">
+      <button class="liveN" id="liveN" title="Открыть его нарезку"><div class="av sm"></div><b></b></button>
+      <div class="top"><div><h2 id="stage"></h2><div class="mute" id="eta" style="margin-top:4px;font-size:13px"></div></div><div class="pct" id="pct"></div></div>
+      <div class="bar" id="bar"><i></i></div>
+      <div class="liveB"><div class="steps" id="steps"></div>
+        <button class="btn sm stopb" id="stopBtn" title="Остановить — готовые ролики останутся"><svg class="i"><use href="#i-stop"/></svg><span>Остановить</span></button>
+        <button class="btn sm cancelb" id="abortBtn" title="Отменить — убрать всё, что нарезалось"><svg class="i"><use href="#i-x"/></svg><span>Отменить</span></button></div>
+      <details><summary>Подробный лог</summary><div class="log" id="log"></div></details>
+    </div>
+  </div></div>
   <div class="strs" id="strs"></div>
 </section>
 
@@ -704,20 +706,18 @@ const app = window.app = {
     const d = await api().init();
     state.settings = d.settings; 
     $('#ver').textContent = 'версия ' + d.version;
-    $('#chan').textContent = d.channel; $('#ava').textContent = (d.channel||'?')[0].toUpperCase();
-    $('#watch').checked = d.watch; $('#s-auto').checked = d.autostart;
-    if (d.live !== null && d.live !== undefined) app.onStatus(d.live);
+    SL = d.chan_status || {}; $('#s-auto').checked = d.autostart;
     BL = d.balls || []; renderBls(); fillSettings(); renderSteps();
-    if (!d.channel && !(d.settings.channels || []).length) { $('#chan').textContent = 'стример не выбран'; showPage('str'); loadStrs(); setTimeout(() => { $('#strIn').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Добавить»', 'info'); }, 300); }
+    if (!d.channel && !(d.settings.channels || []).length) { setTimeout(() => { $('#strIn').focus(); toast('Привет! Впиши ник стримера с Twitch и нажми «Добавить»', 'info'); }, 300); }
     newsInit(d.news || {items: [], unread: 0}); tgStatus(d.telegram || {}); if (d.twitch_keys) { $('#twStatus').className = 'status-ok'; $('#twStatus').textContent = 'ключи сохранены ✓'; }
     if (d.busy) setBusy(true); quShow(d.queue); aiInit(d.ai);
-    loadRecent(); loadBgs();
+    loadStrs(); loadBgs();
   },
   onLog(line){ const l = $('#log'); l.textContent += line + '\n'; if (l.textContent.length > 60000) l.textContent = l.textContent.slice(-40000); l.scrollTop = l.scrollHeight; },
   onProgress(f, stage, text){
     if (stage === 'clip') { loadRecent(); return; }
     if (!state.busy) setBusy(true);
-    const p = Math.round(f*100); $('#pct').textContent = p + '%'; $('#bar i').style.width = p + '%';
+    const p = Math.round(f*100); $('#pct').textContent = p + '%'; $('#bar i').style.width = p + '%'; JOB.p = p; livePct();
     if (text) $('#stage').textContent = text;
     renderSteps(stage);
     if (f > 0.03 && f < 1 && state.started) { const left = (Date.now()-state.started)/1000*(1-f)/f; $('#eta').textContent = 'Осталось примерно ' + Math.max(1, Math.round(left/60)) + ' мин'; }
@@ -726,26 +726,13 @@ const app = window.app = {
     setBusy(false);
     if (ok) { $('#stage').textContent = 'Готово!'; $('#eta').textContent = 'Ролики во вкладке «Ролики» и в папке'; $('#pct').textContent='100%'; $('#bar i').style.width='100%'; renderSteps('done'); toast('Ролики готовы', 'ok'); }
     else if (cancelled) { const ab = $('#stage').textContent.startsWith('Отменяю'); $('#stage').textContent = ab ? 'Нарезка отменена' : 'Остановлено'; $('#eta').textContent = ab ? 'Всё убрано' : 'Готовые ролики — во вкладке «Ролики»'; $('#bar i').style.width = '0'; $('#pct').textContent = ''; renderSteps(); }
-    else { $('#stage').textContent = 'Не получилось'; $('#eta').textContent = 'Открой «Подробный лог» и посмотри, что случилось. Не понятно — жми «Сообщить о проблеме» слева внизу'; document.querySelector('details').open = true; }
-    loadRecent();
+    else { $('#stage').textContent = 'Не получилось'; $('#eta').textContent = 'Открой «Подробный лог» и посмотри, что случилось. Не понятно — жми «Сообщить о проблеме» слева внизу'; $('#liveW details').open = true; }
+    loadRecent(); if ($('#p-str').classList.contains('on')) loadStrs();
   },
-  onStatus(live){
-    const dot = $('#dot');
-    dot.className = 'dot ' + (live === true ? 'live' : 'off');
-    $('#stat').textContent = live === true ? 'Сейчас в эфире' : live === false ? 'Офлайн' : 'Не удалось проверить статус';
-  },
-  onChannels(st){
-    const names = Object.keys(st || {}); const live = names.filter(n => st[n]);
-    $('#chan').textContent = names[0] || 'канал'; $('#ava').textContent = (names[0] || '?')[0].toUpperCase();
-    $('#dot').className = 'dot ' + (live.length ? 'live' : 'off');
-    $('#stat').textContent = live.length ? 'В эфире: ' + live.join(', ') : (names.length > 1 ? `Все ${names.length} офлайн` : 'Офлайн');
-    SL = st || {}; if ($('#p-str').classList.contains('on')) loadStrs(); secHead();
-    if (!names.length) $('#chan').textContent = 'стример не выбран';
-    $('#chans').innerHTML = names.length > 1 ? names.map(n => `<span class="chip" style="${st[n] ? 'color:#ffb3c1;background:#ff4d6d22' : ''}">${st[n] ? '● ' : ''}${esc(n)}</span>`).join('') : '';
-  },
+  onChannels(st){ SL = st || {}; heroShow(); secHead(); if ($('#p-str').classList.contains('on')) loadStrs(); },
   onQueue(q){ quShow(q); },
-  onNext(n){ renderSteps('audio'); $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Дальше: ' + n; $('#eta').textContent = ''; state.started = Date.now(); setBusy(true); toast('Начинаю следующий: ' + n, 'info'); },
-  onAutoStart(url){ toast('Нашёл новый стрим — начинаю нарезку', 'info'); start(url); },
+  onNext(n, who){ JOB = {who, name: n, on: true, p: 0}; $('#log').textContent += '\n'; renderSteps('audio'); $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Дальше: ' + n; $('#eta').textContent = ''; state.started = Date.now(); setBusy(true); toast('Начинаю следующий: ' + n, 'info'); },
+  onWho(who){ if (SEC.who && JOB.who === SEC.who && who !== SEC.who) toast('Это стрим ' + who + ', а не ' + SEC.who, 'info'); JOB.who = who; liveShow(); },
   onUpdate(v){ $('#updV').textContent = 'Версия ' + v; $('#upd').classList.add('show'); },
   onUpdated(){ ask('Обновление установлено', 'Перезапустить программу, чтобы оно заработало?', 'Перезапустить').then(y => { if (y) api().restart(); }); $('#updBtn').lastChild.textContent = 'Перезапусти программу'; },
   onUpdateFailed(){ $('#updBtn').disabled = false; $('#updBtn').lastChild.textContent = 'Обновить'; },
@@ -787,7 +774,7 @@ app.onRep = (i, n) => { if ($('#repY').disabled) $('#repY').textContent = `От�
 
 /* навигация */
 $$('nav button').forEach(b => b.onclick = () => { $$('nav button').forEach(x => x.classList.toggle('on', x === b)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
-  const P = b.dataset.p; if (P === 'cut') secHead(); else secOpen('', P === 'str' ? '' : P); if (P === 'str') loadStrs(); if (b.dataset.p === 'cut') loadRecent(); });
+  const P = b.dataset.p; secOpen('', P === 'str' ? '' : P); if (P === 'str') { liveShow(); loadStrs(); } });
 $$('[data-dir]').forEach(b => b.onclick = () => api().open_dir(b.dataset.dir));
 
 /* нарезка */
@@ -796,20 +783,34 @@ function renderSteps(stage){
   $('#steps').innerHTML = STEPS.map(([k, t], i) => `<span class="step ${idx > i ? 'done' : idx === i ? 'cur' : ''}">${idx > i ? '<svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>' : idx === i ? '<span class="sp"></span>' : ''}${t}</span>`).join('');
 }
 function setBusy(b){
-  state.busy = b; $('#bar').classList.toggle('run', b);
-  $('#goBtn').parentElement.classList.toggle('busy-run', b);
-  $('#stopBtn').disabled = $('#abortBtn').disabled = false;
+  state.busy = b; if (b) JOB.on = true; $('#bar').classList.toggle('run', b); $('#liveW').classList.toggle('busy-run', b);
+  $('#stopBtn').disabled = $('#abortBtn').disabled = false; liveShow();
 }
+/* что режется сейчас: карточка одна, стоит на странице «Стримеры» или в «Нарезке» того, кого режем */
+let JOB = {who: '', name: '', on: false, p: 0};
+const myQ = w => QU.list.findIndex(x => x.who === w);
+function liveShow(){ const box = $('#liveW'), cut = $('#p-cut').classList.contains('on'), who = SEC.who, mine = JOB.on && JOB.who === who, to = cut ? $('#liveCut') : $('#liveStr');
+  if ((!cut || mine) && box.parentElement !== to) to.append(box); box.style.display = JOB.on ? '' : 'none';
+  if (cut && !mine && box.parentElement === $('#liveCut')) $('#liveStr').append(box);
+  const n = JOB.who || JOB.name || ''; $('#liveN b').textContent = n; $('#liveN .av').textContent = (n[0] || '?').toUpperCase();
+  $('#goBtn span').textContent = state.busy ? 'В очередь' : 'Нарезать'; $('#goBtn use').setAttribute('href', state.busy ? '#i-plus' : '#i-cut'); $('#goBtn').title = state.busy ? 'Начнётся сам, когда закончится текущий' : '';
+  const id = $('#idle'), q = myQ(who), B = id.querySelector('button'); id.classList.toggle('on', !mine);
+  id.querySelector('h2').textContent = q >= 0 ? (q ? `В очереди, ${q + 1}-й` : 'Следующий в очереди') : state.busy ? 'Сейчас режется ' + n : 'Готов к работе'; B.style.display = state.busy ? '' : 'none'; B.textContent = 'Показать'; B.onclick = liveOpen; livePct(); }
+function livePct(){ const q = myQ(SEC.who), n = JOB.who || JOB.name || ''; $('#idle .mute').textContent = !state.busy ? 'Нажми «Нарезать», и через 15–30 минут ролики будут готовы' : q >= 0 ? `Начнётся сам. Сейчас режется ${n}: ${JOB.p}%` : `Готово ${JOB.p}%. Нажми «В очередь», и этот стример начнётся следом`;
+  $$('#strs .str').forEach(e => { const w = e.dataset.w, c = e.querySelector('.now'), k = myQ(w), t = state.busy && JOB.who === w ? `режется · ${JOB.p}%` : k >= 0 ? `в очереди · ${k + 1}` : ''; c.textContent = t; c.style.display = t ? '' : 'none'; e.querySelector('.go').textContent = state.busy ? 'В очередь' : 'Нарезать'; }); }
+function liveOpen(){ if (JOB.who in SL) secOpen(JOB.who, 'cut'); else $('nav button[data-p=str]').click(); }
+$('#liveN').onclick = liveOpen;
+function heroShow(){ const w = SEC.who, l = SL[w]; $('#chan').textContent = w; $('#ava').textContent = (w[0] || '?').toUpperCase(); $('#dot').className = 'dot ' + (l ? 'live' : 'off'); $('#stat').textContent = l ? 'Сейчас в эфире' : l === false ? 'Офлайн' : 'Проверяю, в эфире ли'; $('#watch').checked = !!SEC.watch; }
 let QU = {now: null, list: []}; const QN = () => QU.list.length ? ` Дальше начнётся следующий из очереди: ${QU.list[0].name}.` : '';
-function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
-  b.querySelectorAll('u').forEach(u => u.onclick = () => api().queue_remove(+u.dataset.q)); const c = $('#quC'); if (c) c.onclick = () => api().queue_remove(); }
+function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; if (QU.now) { JOB.name = QU.now; JOB.who = QU.who || ''; } const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
+  b.querySelectorAll('u').forEach(u => u.onclick = () => api().queue_remove(+u.dataset.q)); const c = $('#quC'); if (c) c.onclick = () => api().queue_remove(); liveShow(); }
 async function start(url, who){
   if (state.busy) { const q = await api().start(url || '', who || ''); if (q === 'queued') { toast('Поставил в очередь', 'ok'); $('#url').value = ''; } else toast('Этот стрим уже режется или стоит в очереди', 'warn'); return; }
   $('#log').textContent = ''; $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = '';
-  renderSteps('audio'); state.started = Date.now(); setBusy(true);
-  const ok = await api().start(url || '', who || ''); if (!ok) setBusy(false); else $('#url').value = '';
+  JOB = {who: who || '', name: who || 'стрим по ссылке', on: true, p: 0}; renderSteps('audio'); state.started = Date.now(); setBusy(true);
+  const ok = await api().start(url || '', who || ''); if (!ok) { JOB.on = false; setBusy(false); } else $('#url').value = '';
 }
-$('#goBtn').onclick = () => { if (!state.busy) start($('#url').value.trim()); };
+$('#goBtn').onclick = () => start($('#url').value.trim(), SEC.who);
 $('#stopBtn').onclick = async () => {
   if (!await ask('Остановить нарезку?', 'Готовые ролики останутся в папке. Остальные доделывать не буду.' + QN(), 'Остановить')) return;
   $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(false); $('#stage').textContent = 'Останавливаю…'; $('#eta').textContent = '';
@@ -818,9 +819,8 @@ $('#abortBtn').onclick = async () => {
   if (!await ask('Отменить нарезку?', 'Всё, что успело нарезаться с этого стрима, уйдёт в Корзину, а временные файлы удалятся. Как будто нарезки не было.' + QN(), 'Отменить нарезку')) return;
   $('#stopBtn').disabled = $('#abortBtn').disabled = true; api().cancel(true); $('#stage').textContent = 'Отменяю и убираю…'; $('#eta').textContent = '';
 };
-$('#qBtn').onclick = () => start($('#url').value.trim());
-$('#url').onkeydown = e => { if (e.key === 'Enter') start($('#url').value.trim()); };
-$('#watch').onchange = e => { api().set_watch(e.target.checked); toast(e.target.checked ? 'Слежу за стримами' : 'Слежка выключена', 'info'); };
+$('#url').onkeydown = e => { if (e.key === 'Enter') start($('#url').value.trim(), SEC.who); };
+$('#watch').onchange = e => { const on = SEC.watch = e.target.checked; api().set_watch(on, SEC.who); toast(on ? 'Слежу за стримами ' + SEC.who : 'Больше не слежу за ' + SEC.who, 'info'); };
 
 function clipNum(n){ return /^\d+$/.test(n) ? '#' + n : n.replace('clip_', '#'); }
 function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${c.tg ? `<div class="notg" title="${c.tg === 'big' ? 'Ролик тяжелее 50 МБ, и сделать копию полегче не получилось. Отправь его сам из папки' : 'Не отправился из-за ошибки. Открой ролик и нажми «В Telegram», чтобы попробовать ещё раз'}"><svg class="i"><use href="#i-notg"/></svg><span>Не ушёл в ТГ</span></div>` : ''}${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
@@ -829,8 +829,8 @@ function bindOpen(root){ root.querySelectorAll('[data-open]').forEach(el => el.o
     if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
     if (await api().delete_clip(el.dataset.delclip)) { toast('Ролик удалён', 'ok'); el.closest('.clip').remove(); loadRecent(); } else toast('Не получилось удалить', 'error'); });
   root.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => openEditor(el.dataset.edit)); }
-async function loadRecent(){
-  const list = await api().recent(8); const r = $('#recent');
+async function loadRecent(){ const who = SEC.who; if (!who) return;
+  const list = await api().recent(8, who); if (who !== SEC.who) return; const r = $('#recent');
   r.innerHTML = list.length ? list.map(clipCard).join('') : `<div class="empty" style="grid-column:1/-1"><b>Тут появятся ролики</b>Нажми «Нарезать» — они будут появляться по одному прямо во время монтажа</div>`;
   bindOpen(r);
 }
@@ -847,24 +847,23 @@ async function loadClips(){
 /* разделы стримеров */
 let SEC = {who: '', own: false, own_bg: false}, SL = {}, LK = {}, IC = [];
 const segSet = (sel, v) => $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-function secHead(){ const p = ['clips', 'bg', 'set'].find(x => $('#p-' + x).classList.contains('on')), on = !!(SEC.who && p); $('#sect').classList.toggle('on', on); document.body.classList.toggle('insec', !!SEC.who); if (!on) return;
-  $('#secN').textContent = SEC.who; $('#secA').textContent = SEC.who[0].toUpperCase(); segSet('#secT', p); const l = SL[SEC.who]; $('#secL').textContent = l ? 'в эфире' : 'офлайн'; $('#secL').classList.toggle('live', !!l);
+function secHead(){ const p = ['cut', 'clips', 'bg', 'set'].find(x => $('#p-' + x).classList.contains('on')), on = !!(SEC.who && p); $('#sect').classList.toggle('on', on); document.body.classList.toggle('insec', !!SEC.who); if (!on) return;
+  $('#secN').textContent = SEC.who; $('#secA').textContent = SEC.who[0].toUpperCase(); segSet('#secT', p); ['#secA', '#secN', '#secL'].forEach(x => $(x).style.display = p === 'cut' ? 'none' : ''); const l = SL[SEC.who]; $('#secL').textContent = l ? 'в эфире' : 'офлайн'; $('#secL').classList.toggle('live', !!l);
   $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === 'str')); }
 function secFill(d){ SEC = d; state.settings = d.settings; IC = d.icons; BL = d.balls; renderBls(); fillSettings(); secHead();
   const w = !!d.who; $('#setP').textContent = w ? 'Работают только для этого стримера' : 'Сохраняются для всех следующих нарезок';
   [['#ownSet', d.own, d.own ? 'общие настройки на него не влияют' : 'сейчас берутся общие; включи, чтобы поменять только для него'], ['#ownBg', d.own_bg, d.own_bg ? 'в его роликах только то, что отмечено и добавлено здесь' : 'сейчас берутся общие фоны; включи, чтобы собрать отдельный набор']].forEach(([s, on, t]) => { $(s).classList.toggle('on', w); $(s + ' input').checked = on; $(s + ' small').textContent = t; });
   $('#p-set .sets').classList.toggle('lock', w && !d.own); $('#p-set .savebar').style.display = w && !d.own ? 'none' : ''; $('#bgIn').classList.toggle('lock', w && !d.own_bg); $('#frForget').style.display = d.frame ? '' : 'none'; }
 let secQ = 0;
-async function secOpen(who, page){ const n = ++secQ, d = await api().section(who); if (n !== secQ || !d || !d.settings) return; secFill(d); if (page) showPage(page); secHead(); if (page === 'clips') loadClips(); if (page === 'bg') loadBgs(); if (page === 'set') { spdLoad(); setShow(); setTimeout(preview, 0); } }
-$$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v)); $('#secB').onclick = () => { showPage('str'); secOpen('', ''); loadStrs(); };
-$('#secGo').onclick = () => strCut(SEC.who);
+async function secOpen(who, page){ const n = ++secQ, d = await api().section(who); if (n !== secQ || !d || !d.settings) return; secFill(d); if (page) showPage(page); secHead(); heroShow(); liveShow(); if (page === 'cut') { $('#recent').innerHTML = ''; loadRecent(); } if (page === 'clips') loadClips(); if (page === 'bg') loadBgs(); if (page === 'set') { spdLoad(); setShow(); setTimeout(preview, 0); } }
+$$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v)); $('#secB').onclick = () => $('nav button[data-p=str]').click();
 $('#ownSet input').onchange = async e => { secFill(await api().section_own('set', e.target.checked, SEC.who)); }; $('#ownBg input').onchange = async e => { secFill(await api().section_own('bg', e.target.checked, SEC.who)); loadBgs(); };
 $('#frForget').onclick = async () => { secFill(await api().forget_frame()); toast('Забыл. Дальше ищу вебку сам', 'ok'); };
 const gameH = () => $('#gameH').textContent = {auto: 'программа сама видит вебку в углу экрана; разговорные стримы и IRL остаются с фоном', on: 'для игровых стримеров: игра снизу в каждом ролике, даже если вебка не нашлась', off: 'всегда следить за лицом, снизу фон или шарики'}[segv('#s-game', 'auto')];
 $$('#s-game button').forEach(b => b.onclick = () => { segSet('#s-game', b.dataset.v); gameH(); });
-function strCut(who){ if (state.busy) return start('', who); showPage('cut'); secHead(); start('', who); }
+function strCut(who){ if (!state.busy) secOpen(who, 'cut'); start('', who); }
 $('#strAll').onclick = async () => { const l = await api().streamers(); if (!l.length) return toast('Сначала добавь стримеров', 'warn'); if (!await ask('Нарезать всех?', `Последние стримы (${l.map(x => x.nick).join(', ')}) нарежутся один за другим, ничего нажимать не нужно.`, 'Нарезать')) return;
-  const was = state.busy, n = await api().start_all(); if (!n) return toast('Все эти стримы уже режутся или в очереди', 'warn'); if (!was) { state.started = Date.now(); $('#log').textContent = ''; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = ''; renderSteps('audio'); setBusy(true); } showPage('cut'); secHead(); toast('Стримов в работе: ' + n, 'ok'); };
+  const was = state.busy, n = await api().start_all(); if (!n) return toast('Все эти стримы уже режутся или в очереди', 'warn'); if (!was) { state.started = Date.now(); JOB.p = 0; $('#log').textContent = ''; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = ''; renderSteps('audio'); setBusy(true); } toast('Стримов в работе: ' + n, 'ok'); };
 /* нейросеть */
 let AI = {on: '', list: []}, aiCur = '';
 function aiInit(d){ if (!d || !d.list) return; AI = d; aiCur = d.on; aiShow(); }
@@ -876,13 +875,14 @@ $('#aiGo').onclick = async () => { const b = $('#aiGo'); b.disabled = true; b.te
   if (!r.ok) { b.textContent = 'Проверить и подключить'; return toast(r.error || 'Не получилось', 'error'); } aiInit(r.state); $('#aiML').innerHTML = (r.models || []).map(m => `<option value="${esc(m)}">`).join(''); $('#aiM').placeholder = 'сама: ' + r.model; toast('Работает, модель ' + r.model, 'ok'); };
 async function loadStrs(){ const l = await api().streamers(), g = $('#strs'); if (!Array.isArray(l)) return;
   g.innerHTML = l.length ? l.map((x, i) => `<div class="card str" data-w="${esc(x.nick)}" tabindex="0"><div class="cov" ${x.thumb ? `style="background-image:url(${x.thumb})"` : ''}></div><button class="icon-btn x" title="Убрать стримера"><svg class="i"><use href="#i-trash"/></svg></button><div class="in"><div class="row"><div class="av sm">${esc(x.nick[0].toUpperCase())}</div><div class="grow" style="min-width:0"><h2>${esc(x.nick)}</h2><span class="mute" style="font-size:12px">${x.clips ? `роликов: ${x.clips} · стримов: ${x.streams}` : 'роликов ещё нет'}</span></div></div>
-    <div class="tags">${x.live ? '<span class="chip live">● в эфире</span>' : ''}${i ? '' : '<span class="chip">главный</span>'}${x.own ? '<span class="chip">свои настройки</span>' : ''}${x.own_bg ? '<span class="chip">свои фоны</span>' : ''}</div>
-    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn sm go">Нарезать</button>${i ? '<button class="btn sm mn" title="Кнопка «Нарезать» на главной будет брать его стрим">Сделать главным</button>' : ''}</div></div></div>`).join('')
-    : `<div class="empty" style="grid-column:1/-1"><b>Стримеров пока нет</b>Впиши ник или ссылку на канал выше</div>`;
+    <div class="tags"><span class="chip now" style="display:none"></span>${x.live ? '<span class="chip live">● в эфире</span>' : ''}${i ? '' : '<span class="chip" title="Команда /cut в Telegram без ника берёт его стрим">главный</span>'}${x.watch ? '<span class="chip">слежу</span>' : ''}${x.own ? '<span class="chip">свои настройки</span>' : ''}${x.own_bg ? '<span class="chip">свои фоны</span>' : ''}</div>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn sm go">Нарезать</button>${i ? '<button class="btn sm mn" title="Будет первым в списке, а команда /cut в Telegram без ника возьмёт его стрим">Сделать главным</button>' : ''}</div></div></div>`).join('')
+    : `<div class="empty" style="grid-column:1/-1"><b>Стримеров пока нет</b>Впиши ник или ссылку на канал выше</div>`; livePct();
   g.querySelectorAll('.str').forEach(el => { const w = el.dataset.w, stop = (s, f) => { const b = el.querySelector(s); if (b) b.onclick = e => { e.stopPropagation(); f(); }; };
-    el.onclick = () => secOpen(w, 'clips'); el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) secOpen(w, 'clips'); }; stop('.go', () => strCut(w)); stop('.mn', async () => { await api().main_streamer(w); loadStrs(); });
+    el.onclick = () => secOpen(w, 'cut'); el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) secOpen(w, 'cut'); }; stop('.go', () => strCut(w)); stop('.mn', async () => { await api().main_streamer(w); loadStrs(); });
     stop('.x', async () => { if (await ask('Убрать ' + w + '?', 'Пропадут его раздел и настройки. Ролики и фоны останутся на компьютере.', 'Убрать')) { await api().remove_streamer(w); loadStrs(); } }); }); }
-$('#strAdd').onclick = async () => { const q = await api().add_streamer($('#strIn').value); if (!q.ok) return toast(q.error, 'warn'); $('#strIn').value = ''; toast('Добавил: ' + q.nick, 'ok'); loadStrs(); };
+$('#strAdd').onclick = async () => { const t = $('#strIn').value.trim(); if (/twitch\.tv\/(videos|[^\/]+\/v(ideo)?)\/\d+/i.test(t) || /^"?([a-z]:[\\/]|\\\\)/i.test(t)) { $('#strIn').value = ''; return start(t, ''); }
+  const q = await api().add_streamer($('#strIn').value); if (!q.ok) return toast(q.error, 'warn'); $('#strIn').value = ''; toast('Добавил: ' + q.nick, 'ok'); loadStrs(); };
 $('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
 
 /* плашка со ссылкой: картинку рисует программа (link.py), место — как в link.place */

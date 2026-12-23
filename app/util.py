@@ -53,6 +53,7 @@ DEFAULTS = {
     "balls_prepare": False,
     "update_repo": "Exzo111/twitch-narezki-hz",
     "watch_enabled": False,
+    "watch_who": None,  # за кем следить; None — за всеми
     "open_folder_when_done": True,
     "mute_swears": True,
     "project_keep_days": 14,
