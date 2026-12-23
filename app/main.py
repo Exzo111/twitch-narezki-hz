@@ -90,7 +90,7 @@ def cleanup_projects(cfg):
     if days <= 0:
         return
     limit = time.time() - days * 86400
-    for d in glob.glob(os.path.join(OUTPUT, "*", PROJECTS, "*")) + glob.glob(os.path.join(OUTPUT, "*", "*", PROJECTS, "*")):
+    for d in glob.glob(os.path.join(glob.escape(OUTPUT), "*", PROJECTS, "*")) + glob.glob(os.path.join(glob.escape(OUTPUT), "*", "*", PROJECTS, "*")):
         if not os.path.isdir(d):
             continue
         try:
@@ -166,6 +166,8 @@ def _process(source, cfg):
             chat_box["chat"] = source.get_chat(os.path.join(work, "chat.json"))
             cj = getattr(source, "chat_path", None) or os.path.join(work, "chat.json")
             chat_box["emotes"] = emotes.extract(cj, os.path.join(work, "emotes"))
+        except Cancelled:
+            chat_box["chat"] = []
         except Exception as e:
             log(f"Чат не скачался: {e}")
             chat_box["chat"] = []
@@ -175,7 +177,9 @@ def _process(source, cfg):
     timer["звук"] = time.time() - t0
     check_cancel()
     progress(0.15, "chat", "Дожидаюсь чат")
-    chat_thread.join()
+    while chat_thread.is_alive():
+        chat_thread.join(0.5)
+        check_cancel()
     chat = chat_box.get("chat", [])
     emote_map = chat_box.get("emotes") or {}
     timer["чат"] = time.time() - t0 - timer["звук"]

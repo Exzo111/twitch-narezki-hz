@@ -12,7 +12,7 @@ import json
 import os
 import time
 
-from util import OUTPUT, WORK, load_config, log
+from util import CANCEL, OUTPUT, WORK, load_config, log
 
 OFFSET_FILE = os.path.join(WORK, "tg_offset.json")
 HELP = ("✂️ StreamClipper на связи. Команды:\n"
@@ -52,10 +52,20 @@ def _cmd(text):
 
 
 def loop(api):
+    CANCEL.ignore()
+    while True:  # любая ошибка (занят файл настроек и т.п.) не должна навсегда выключить команды
+        try:
+            _loop(api)
+        except Exception as e:
+            log(f"Telegram-команды: {str(e)[:120]}")
+            time.sleep(30)
+
+
+def _loop(api):
     """Длинный опрос getUpdates. api — объект окна (start/cancel/статус)."""
     import notify
     _set_commands_done = set()
-    fails = 0
+    fails, last_cmd = 0, 0
     while True:
         cfg = load_config()
         if notify.mode(cfg) == "relay":
@@ -78,6 +88,7 @@ def loop(api):
                 what, arg = _cmd(text)
                 if not what:
                     continue
+                last_cmd = time.time()
                 try:
                     reply = handle(api, what, arg, cfg)
                 except Exception as e:
@@ -87,7 +98,8 @@ def loop(api):
                         notify.call(cfg, "sendMessage", data={"text": reply})
                     except Exception:
                         pass
-            time.sleep(8)
+            # у сервера общего бота есть суточный предел обращений на всех: когда ничего не происходит, спрашиваем реже
+            time.sleep(8 if api.busy() or time.time() - last_cmd < 300 else 20)
             continue
         token, chat = cfg.get("telegram_token"), cfg.get("telegram_chat_id")
         if not (token and chat and cfg.get("telegram_commands", True)):
@@ -163,7 +175,7 @@ def handle(api, what, arg, cfg):
         dirs = api._stream_dirs()
         if not dirs:
             return "Готовых роликов пока нет."
-        files = sorted(glob.glob(os.path.join(dirs[0][1], "*.mp4")),
+        files = sorted(glob.glob(os.path.join(glob.escape(dirs[0][1]), "*.mp4")),
                        key=lambda p: int(os.path.splitext(os.path.basename(p))[0])
                        if os.path.splitext(os.path.basename(p))[0].isdigit() else 999)
         n = notify.telegram_batch(dict(cfg, telegram_enabled=True), files, who=dirs[0][0] or "", head=True)

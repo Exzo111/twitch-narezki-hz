@@ -1,6 +1,7 @@
 """Общие функции: пути, настройки, запуск ffmpeg, лог."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -129,7 +130,19 @@ DEFAULTS = {
 import threading
 
 VERSION_FILE = os.path.join(APP_DIR, "version.txt")
-CANCEL = threading.Event()
+class _Cancel(threading.Event):
+    """«Остановить» касается только нарезки. Редактор и отправка по кнопке работают в своих потоках и на неё не смотрят:
+    иначе после остановки ни один ролик не пересобирался бы до следующей нарезки."""
+    _free = threading.local()
+
+    def ignore(self):
+        self._free.on = True
+
+    def is_set(self):
+        return super().is_set() and not getattr(self._free, "on", False)
+
+
+CANCEL = _Cancel()
 _LOG_HOOKS = []
 _PROGRESS_HOOKS = []
 
@@ -244,18 +257,46 @@ def write_json(path, data):
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    for k in range(20):  # файл на миг занят другой программой (антивирус, соседний процесс) — пробуем ещё
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError:
+            if k == 19:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(.1)
     if hidden:
         set_hidden(path, True)
 
 
 def _read_user_config():
     path = os.path.join(ROOT, "config.json")
-    if not os.path.exists(path):
-        return {}
-    user = read_json(path)
+    user = busy = None
+    for _ in range(20):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                user = json.load(f)
+            busy = None
+            break
+        except FileNotFoundError:  # настроек ещё нет; но если есть запасная копия — берём её
+            bak = read_json(path + ".bak")
+            return bak if isinstance(bak, dict) else {}
+        except OSError as e:  # файл на миг занят — это не поломка, подождём
+            busy = e
+            time.sleep(.1)
+        except ValueError:
+            break
     if isinstance(user, dict):
         return user
+    if busy is not None:  # так и не открылся: ничего не трогаем, чтобы не затереть настройки
+        bak = read_json(path + ".bak")
+        if isinstance(bak, dict):
+            return bak
+        raise busy
     # файл настроек испорчен (например, компьютер выключился во время записи) — берём запасную копию
     bak = read_json(path + ".bak")
     try:
@@ -281,7 +322,9 @@ def load_config():
 def clean_nick(s):
     """Ник из ника, @ника или ссылки на канал."""
     import re
-    s = str(s or "").strip().lower().split("?")[0].rstrip("/").split("/")[-1].lstrip("@")
+    s = str(s or "").strip().lower().split("?")[0]
+    m = re.search(r"twitch\.tv/([^/]+)", s)  # из ссылки берём именно ник: twitch.tv/ник/videos, /schedule…
+    s = (m.group(1) if m else s.rstrip("/").split("/")[-1]).lstrip("@")
     return re.sub(r"[^\w.-]+", "", s).strip(".")
 
 
@@ -378,20 +421,55 @@ def chat_tool():
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
-def run(cmd, cwd=None, quiet=True):
-    """Запускает команду, при ошибке показывает хвост вывода."""
+RUNNING = {}  # что сейчас запущено — для temp/hang.txt
+
+
+def awake(on):
+    """Не давать Windows заснуть во время нарезки: после сна связь с Twitch оборвана, а нарезка стоит. Экран гаснуть может."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000001 if on else 0x80000000))
+    except Exception:
+        pass
+
+
+def run(cmd, cwd=None, quiet=True, grow=None, stall=180, limit=0):
+    """Запускает команду, при ошибке показывает хвост вывода. grow — файл, который должен расти:
+    не растёт stall секунд — команда зависла, прерываем (дальше её попробуют ещё раз). limit — больше скольки секунд не ждать вообще."""
     check_cancel()
-    p = subprocess.Popen(cmd, cwd=cwd, creationflags=NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    p = subprocess.Popen(cmd, cwd=cwd, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          encoding="utf-8", errors="replace")
-    while True:  # ждём, но каждые полсекунды проверяем «Остановить»
-        try:
-            out, _ = p.communicate(timeout=0.5)
-            break
-        except subprocess.TimeoutExpired:
-            if CANCEL.is_set():
-                p.kill()
-                p.communicate()
-                raise Cancelled()
+    RUNNING[p.pid] = re.sub(r"\?\S+", "", " ".join(map(str, cmd)))[:600]  # без хвостов ссылок: там подписи
+    size, idle, spent = -1, 0, 0  # считаем свои полсекунды, а не часы: сон компьютера — не зависание
+    try:
+        while True:  # ждём, но каждые полсекунды проверяем «Остановить»
+            try:
+                out, _ = p.communicate(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if CANCEL.is_set():
+                    p.kill()
+                    p.communicate()
+                    raise Cancelled()
+                spent += 1
+                if limit and spent > limit * 2:
+                    p.kill()
+                    p.communicate()
+                    raise RuntimeError(f"не дождался за {limit // 60} мин: {os.path.basename(str(cmd[0]))}")
+                if grow:
+                    try:
+                        now = os.path.getsize(grow)
+                    except OSError:
+                        now = -1
+                    size, idle = now, idle + 1 if now == size else 0
+                    if idle > stall * 2:
+                        p.kill()
+                        p.communicate()
+                        raise RuntimeError(f"Команда зависла ({stall} сек без движения): {os.path.basename(str(grow))}")
+    finally:
+        RUNNING.pop(p.pid, None)
     if p.returncode != 0:
         tail = "\n".join((out or "").strip().splitlines()[-25:])
         raise RuntimeError(f"Команда завершилась с ошибкой (код {p.returncode}):\n{' '.join(map(str, cmd[:6]))} ...\n{tail}")

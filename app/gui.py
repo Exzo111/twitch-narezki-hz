@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import yt
 from util import (APP_DIR, BACKGROUNDS, CANCEL, STREAMER_BG, NO_WINDOW, OUTPUT, ROOT, WORK, Cancelled,  # noqa: E402
-                  add_log_hook, add_progress_hook, all_balls, app_version, clean_nick, ensure_dirs, ffmpeg_bin, for_streamer, load_config,
+                  add_log_hook, add_progress_hook, all_balls, app_version, clean_nick, ensure_dirs, RUNNING, awake, ffmpeg_bin, for_streamer, load_config,
                   log, probe_duration, remove_config_keys, save_config)
 
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
@@ -120,9 +120,9 @@ class Api:
         self._prep = {"proc": None, "frac": 0.0, "paused": False, "speed": None, "fails": 0, "wake": threading.Event()}
         self._cfg = load_config()
         self._lwc = 0
-        self._jlock = threading.RLock()
+        self._jlock, self._plock = threading.RLock(), threading.RLock()
         self._running, self._cur_job, self._queue, self._qid = False, None, [], 0
-        self._skip_urls = set()
+        self._skip_urls, self._live_err = set(), set()
         self._bad_vods = {}  # записи, которые Twitch не отдаёт: слежка вернётся к ним через 3 часа
         self._discard = False
         self._cur_url = None
@@ -168,6 +168,11 @@ class Api:
         if not self._cfg.get("quality_v3"):  # 12 и 25 МБ раньше ставила сама программа; на телефоне после сжатия TikTok 25 от 16 не отличить
             save_config({"quality_v3": True, **({"target_mb": 16} if int(self._cfg.get("target_mb") or 0) in (12, 25) else {})})
             self._cfg = load_config()
+        if not self._cfg.get("quality_v4"):  # то же в разделах стримеров: 25 туда попало копией общих настроек
+            profs = {n: ({**p, "cfg": {**p["cfg"], "target_mb": 16}} if int((p.get("cfg") or {}).get("target_mb") or 0) in (12, 25) else p)
+                     for n, p in (self._cfg.get("profiles") or {}).items()}
+            save_config({"quality_v4": True, **({"profiles": profs} if profs else {})})
+            self._cfg = load_config()
         self._last_poll = time.time()
         if not self._started:
             self._started = True
@@ -210,10 +215,11 @@ class Api:
         return dict((self._cfg.get("profiles") or {}).get(who) or {})
 
     def _save_profile(self, who, **new):
-        ps = dict(load_config().get("profiles") or {})
-        ps[who] = {**(ps.get(who) or {}), **new}
-        save_config({"profiles": ps})
-        self._cfg = load_config()
+        with self._plock:  # два быстрых нажатия не должны затереть друг друга
+            ps = dict(load_config().get("profiles") or {})
+            ps[who] = {**(ps.get(who) or {}), **new}
+            save_config({"profiles": ps})
+            self._cfg = load_config()
 
     def _own_keys(self):
         import render
@@ -229,7 +235,7 @@ class Api:
         st, count = self.channel_status(), {}
         for ch, d in self._stream_dirs():
             c = count.setdefault((ch or "").lower(), [0, 0, None])
-            fs = [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
+            fs = [f for f in glob.glob(os.path.join(glob.escape(d), "*.mp4")) if ".tmp" not in os.path.basename(f)]
             c[0] += len(fs)
             c[1] += 1
             c[2] = c[2] or (max(fs, key=os.path.getmtime) if fs else None)
@@ -243,7 +249,7 @@ class Api:
 
     def add_streamer(self, text):
         import re
-        nicks = [n for n in (clean_nick(x) for x in re.split(r"[\s,;]+", str(text or ""))) if n]
+        nicks = [n for n in (clean_nick(x) for x in re.split(r"[\s,;]+", str(text or ""))) if re.fullmatch(r"[a-z0-9_]{2,25}", n)]
         if not nicks:
             return {"ok": False, "error": "Впиши ник или ссылку на канал Twitch"}
         chans = self._channels()
@@ -439,6 +445,7 @@ class Api:
 
     def _work(self):
         """Режет текущий стрим, потом по одному всё, что ждёт в очереди."""
+        awake(True)
         while True:
             job = self._cur_job
             self._cfg = load_config()
@@ -458,6 +465,7 @@ class Api:
             log(f"Следующий в очереди: {self._cur_job['name']}")
             self._js("onNext", self._cur_job["name"], self._cur_job["who"])
             self._js("onQueue", self.queue())
+        awake(False)
         self._js("onQueue", self.queue())
 
     def queue(self):
@@ -547,6 +555,8 @@ class Api:
             log("Ошибка: " + str(e))
             log(traceback.format_exc()[-1500:])
             log("Нажми «Сообщить о проблеме» слева внизу: лог приложится сам.")
+            if url:  # слежка не должна раз за разом натыкаться на ту же ошибку
+                self._bad_vods[url] = time.time()
         finally:
             self._cur_url = None
             self._js("onDone", ok, CANCEL.is_set())
@@ -570,13 +580,14 @@ class Api:
     def _stream_dirs(self):
         """Папки со стримами: новые — готовые_ролики/<ник>/<номер>, старые — готовые_ролики/<имя>."""
         out = []
-        for d in glob.glob(os.path.join(OUTPUT, "*")):
+        esc = glob.escape  # в пути к программе могут быть [скобки]
+        for d in glob.glob(os.path.join(esc(OUTPUT), "*")):
             if not os.path.isdir(d):
                 continue
-            if glob.glob(os.path.join(d, "*.mp4")):
+            if glob.glob(os.path.join(esc(d), "*.mp4")):
                 out.append((None, d))
-            for sub in glob.glob(os.path.join(d, "*")):
-                if os.path.isdir(sub) and not os.path.basename(sub).startswith(".") and glob.glob(os.path.join(sub, "*.mp4")):
+            for sub in glob.glob(os.path.join(esc(d), "*")):
+                if os.path.isdir(sub) and not os.path.basename(sub).startswith(".") and glob.glob(os.path.join(esc(sub), "*.mp4")):
                     out.append((os.path.basename(d), sub))
         out.sort(key=lambda x: os.path.getmtime(x[1]), reverse=True)
         return out
@@ -638,7 +649,7 @@ class Api:
     def recent(self, n=8, who=""):
         clips = []
         for _, d in [x for x in self._stream_dirs() if not who or (x[0] or "").lower() == who][:6]:
-            clips += [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
+            clips += [f for f in glob.glob(os.path.join(glob.escape(d), "*.mp4")) if ".tmp" not in os.path.basename(f)]
         clips.sort(key=os.path.getmtime, reverse=True)
         return [self._clip(p) for p in clips[:n]]
 
@@ -657,7 +668,7 @@ class Api:
         out = []
         dirs = [x for x in self._stream_dirs() if not who or (x[0] or "").lower() == who]
         for channel, d in dirs[:30]:
-            files = [f for f in glob.glob(os.path.join(d, "*.mp4")) if ".tmp" not in os.path.basename(f)]
+            files = [f for f in glob.glob(os.path.join(glob.escape(d), "*.mp4")) if ".tmp" not in os.path.basename(f)]
             files.sort(key=lambda p: (int(os.path.splitext(os.path.basename(p))[0])
                                       if os.path.splitext(os.path.basename(p))[0].isdigit() else 10**6, p))
             out.append({
@@ -863,7 +874,7 @@ class Api:
         with open(os.path.join(d, "project.json"), encoding="utf-8") as f:
             proj = json.load(f)
         off = proj["source_offset"]
-        cfg = load_config()
+        cfg = for_streamer(load_config(), self._nick(clip, proj))
         cuts = pauses.find_cuts(os.path.join(d, proj.get("source", "source.mp4")), off, proj.get("words"),
                                 off + float(start), off + float(end), float(max_pause or cfg.get("max_pause", 0.5)))
         return [[round(a - off, 2), round(b - off, 2)] for a, b in cuts]
@@ -878,6 +889,7 @@ class Api:
     def _editor_job(self, clip, edit):
         import random as rnd
         import render
+        CANCEL.ignore()
         try:
             d = self._proj_dir(clip)
             pj = os.path.join(d, "project.json")
@@ -921,15 +933,16 @@ class Api:
                 json.dump(proj, f, ensure_ascii=False, indent=1)
             render.render_project(d, for_streamer(load_config(), proj["streamer"]), clip)
             import media
-            self._js("onEditorDone", True, media.url(clip, int(time.time())))
+            self._js("onEditorDone", True, media.url(clip, int(time.time())), clip)
         except Exception as e:
             log("Редактор: " + str(e))
             log(traceback.format_exc()[-1200:])
-            self._js("onEditorDone", False, str(e))
+            self._js("onEditorDone", False, str(e)[:300], clip)
 
     def telegram_send(self, clip):
         def work():
             import notify
+            CANCEL.ignore()
             try:
                 if notify.send_file_now(load_config(), clip, self._clip_who(clip)):
                     self._js("toast", "Отправил в Telegram", "ok")
@@ -1181,12 +1194,10 @@ class Api:
         return {"ok": True}
 
     def delete_bg(self, path):
-        if os.path.dirname(os.path.abspath(path)).startswith(os.path.abspath(BACKGROUNDS)):
-            try:
-                os.remove(path)
+        if os.path.dirname(os.path.abspath(path)).startswith(os.path.abspath(BACKGROUNDS)):  # только в Корзину
+            if to_trash(path):
                 return True
-            except OSError as e:
-                log(f"Не удалил: {e}")
+            log(f"Не удалил: {os.path.basename(path)}")
         return False
 
     # подготовка запаса шариков: по одному видео в отдельном процессе с низким приоритетом
@@ -1547,8 +1558,9 @@ class Api:
 
     # ---------- обновления ----------
     def do_update(self):
-        if self._job_thread and self._job_thread.is_alive():
-            self._js("toast", "Дождись окончания нарезки, потом обнови", "warn")
+        if self._busy() or self._job_thread and self._job_thread.is_alive():
+            self._js("toast", "Дождись, пока ролики доделаются, потом обнови", "warn")
+            self._js("onUpdateFailed")  # кнопка снова нажимается
             return False
 
         def work():
@@ -1613,9 +1625,12 @@ class Api:
             if not updater._is_csharp_exe(exe):
                 updater.rebuild_exe()  # новый exe с логотипом вместо старого
             updater.refresh_icons()
-        new = updater.check(self._cfg)
-        if new:
-            self._js("onUpdate", new)
+        try:
+            new = updater.check(self._cfg)
+            if new:
+                self._js("onUpdate", new)
+        except Exception:
+            pass
         import source as src_mod
         try:
             import tgbot
@@ -1624,45 +1639,57 @@ class Api:
             log(f"Telegram-команды не запустились: {e}")
         last_upd = time.time()
         while True:
-            if time.time() - last_upd > 15 * 60:  # программа может быть открыта сутками — проверяем обновления сами
-                last_upd = time.time()
-                try:
-                    new = updater.check(self._cfg)
-                    if new:
-                        self._js("onUpdate", new)
-                except Exception:
-                    pass
-            self._cfg = load_config()
-            chans = self._channels()
-            status = {}
-            for ch in chans:
-                try:
-                    status[ch] = bool(src_mod.is_live(ch))
-                except Exception:
-                    status[ch] = None
-            self._chan_status = status
-            self._live = status.get(chans[0]) if chans else None
-            self._js("onChannels", status)
-            busy = self._running
-            every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
-            if self._cfg.get("watch_enabled") and not busy and time.time() - self._lwc > every:
-                self._lwc = time.time()
-                import main
-                for ch in self._watched():
-                    if status.get(ch):
-                        continue  # стрим ещё идёт
-                    try:
-                        url = src_mod.latest_vod_url(ch)
-                        vid = src_mod.vod_id_from(url) if url else None
-                        if url in self._skip_urls or time.time() - self._bad_vods.get(url, 0) < 3 * 3600:
-                            continue
-                        if vid and vid not in main._state() and not self._running:
-                            log(f"Новый стрим у {ch}: {url}")
-                            self.start(url, ch)
-                            break  # по одному стриму за раз, остальные — на следующей проверке
-                    except Exception as e:
-                        log(f"Проверка канала {ch}: {e}")
+            try:  # одна ошибка (нет сети, занят файл) не должна навсегда выключить слежку
+                last_upd = self._look_around(src_mod, updater, last_upd)
+            except Exception as e:
+                log(f"Фоновая проверка: {str(e)[:150]}")
             time.sleep(120)
+
+    def _look_around(self, src_mod, updater, last_upd):
+        if time.time() - last_upd > 15 * 60:  # программа может быть открыта сутками — проверяем обновления сами
+            last_upd = time.time()
+            try:
+                new = updater.check(self._cfg)
+                if new:
+                    self._js("onUpdate", new)
+            except Exception:
+                pass
+        self._cfg = load_config()
+        chans = self._channels()
+        status = {}
+        for ch in chans:
+            try:
+                status[ch] = bool(src_mod.is_live(ch))
+            except Exception as e:
+                status[ch] = None
+                if ch not in self._live_err:
+                    self._live_err.add(ch)
+                    log(f"Не понял, идёт ли стрим у {ch} ({str(e)[:120]}) — проверю позже")
+            else:
+                self._live_err.discard(ch)
+        self._chan_status = status
+        self._live = status.get(chans[0]) if chans else None
+        self._js("onChannels", status)
+        busy = self._running
+        every = 60 * int(self._cfg.get("watch_interval_minutes", 20))
+        if self._cfg.get("watch_enabled") and not busy and time.time() - self._lwc > every:
+            self._lwc = time.time()
+            import main
+            for ch in self._watched():
+                if status.get(ch) is not False:
+                    continue  # стрим ещё идёт или Twitch не ответил: незаконченную запись не режем
+                try:
+                    url = src_mod.latest_vod_url(ch)
+                    vid = src_mod.vod_id_from(url) if url else None
+                    if url in self._skip_urls or time.time() - self._bad_vods.get(url, 0) < 3 * 3600:
+                        continue
+                    if vid and vid not in main._state() and not self._running:
+                        log(f"Новый стрим у {ch}: {url}")
+                        self.start(url, ch)
+                        break  # по одному стриму за раз, остальные — на следующей проверке
+                except Exception as e:
+                    log(f"Проверка канала {ch}: {e}")
+        return last_upd
 
     # ---------- для команд бота и окна ----------
     def _channels(self):
@@ -1716,7 +1743,15 @@ def _file_logging():
     f.write(f"\n===== запуск {time.strftime('%Y-%m-%d %H:%M:%S')} · версия {app_version()} =====\n")
     add_log_hook(lambda line: f.write(line + "\n"))
     logging.basicConfig(stream=f, level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    faulthandler.enable(open(os.path.join(WORK, "crash_native.txt"), "w"))
+    native = os.path.join(WORK, "crash_native.txt")
+    try:  # прошлый раз программа упала внутри библиотеки — переносим запись в лог, иначе она сотрётся
+        with open(native, encoding="utf-8", errors="replace") as c:
+            old = c.read(6000).strip()
+        if old:
+            f.write("!!! прошлый раз программа закрылась из-за сбоя внутри библиотеки:\n" + old + "\n")
+    except OSError:
+        pass
+    faulthandler.enable(open(native, "w"))
     return f
 
 
@@ -1744,6 +1779,12 @@ def _job_watchdog(api):
             lib = os.path.basename(stack[-1].filename) if stack else "?"
             with open(os.path.join(WORK, "hang.txt"), "w", encoding="utf-8") as h:
                 h.write(f"Нарезка {int(idle)} сек без новостей. Версия {app_version()}\n\n" + "".join(tb.format_list(stack)))
+                h.write("\nСейчас запущено:\n" + "".join(f"  {c}\n" for c in list(RUNNING.values())))
+                h.write("\nВсе потоки:\n")
+                for t in threading.enumerate():
+                    fr = sys._current_frames().get(t.ident)
+                    if fr is not None and t is not th:
+                        h.write(f"--- {t.name}\n" + "".join(tb.format_list(tb.extract_stack(fr)[-6:])))
             log(f"⏳ Нарезка уже {int(idle // 60)} мин на одном шаге: {where} (сейчас в {lib}). "
                 "Если так и не сдвинется — пришли создателю программы файл temp\\hang.txt")
 

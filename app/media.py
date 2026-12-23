@@ -41,6 +41,11 @@ class _H(BaseHTTPRequestHandler):
             except ValueError:
                 pass
             end = min(end, size - 1)
+            if start < 0 or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         else:
@@ -52,16 +57,19 @@ class _H(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         try:
-            with open(full, "rb") as f:
-                f.seek(start)
-                left = end - start + 1
-                while left > 0:
-                    chunk = f.read(min(1 << 20, left))
-                    if not chunk:
+            pos = start
+            while pos <= end:
+                # открываем на каждый кусок: пока плеер на паузе, файл не занят и его можно заменить или удалить (в Windows иначе ошибка)
+                with open(full, "rb") as f:
+                    if os.path.getsize(full) != size:
                         break
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
-        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                    f.seek(pos)
+                    chunk = f.read(min(1 << 20, end - pos + 1))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                pos += len(chunk)
+        except OSError:
             pass
 
 

@@ -1157,13 +1157,14 @@ $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastCh
 const ED = {d:null, start:0, end:0, cuts:[], words:[], bg:'keep', playing:false, back:'clips', hook:null};
 const fmt1 = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0') + '.' + Math.floor((s%1)*10); };
 function showPage(id){ if (id === 'set') setTimeout(preview, 0); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id)); $$('nav button').forEach(x => x.classList.toggle('on', x.dataset.p === id)); }
-async function openEditor(clip){
+let edOpenN = 0, edJob = '';
+async function openEditor(clip){ const N = ++edOpenN;
   ED.back = $('#p-cut').classList.contains('on') ? 'cut' : 'clips';
   showPage('edit'); secHead(); $('#edTitle').scrollIntoView({block: 'center'}); $('#edTitle').textContent = 'Загружаю…'; $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Открываю проект…';
-  let d; try { d = await api().editor_open(clip); } catch (e) { toast('Не открылся проект: ' + e, 'error'); showPage(ED.back); return; }
+  let d; try { d = await api().editor_open(clip); if (N !== edOpenN) return; } catch (e) { if (N !== edOpenN) return; toast('Не открылся проект: ' + e, 'error'); showPage(ED.back); return; }
   ED.d = d; ED.start = d.start; ED.end = d.end; ED.cuts = d.cuts.map(c => c.slice()); ED.words = d.words.map(w => ({...w})); ED.bg = 'keep'; ED.hook = null;
   $('#edTitle').textContent = 'Ролик ' + clipNum(d.name) + (d.part ? ` · часть ${d.part[0]} из ${d.part[1]}` : ''); $('#edRange').textContent = d.range;
-  $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.remove('show');
+  $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.toggle('show', edJob === clip); if (edJob === clip) $('#edBusyT').textContent = 'Пересобираю ролик…';
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
   drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none';
   $('#edBgNote').textContent = d.bg_note &&  d.layout !== 'game' ? 'сейчас: ' + d.bg_note : '';
@@ -1264,17 +1265,18 @@ $('#edDel').onclick = async () => { if (!ED.d) return; stopPreview();
   if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
   $('#edClip').removeAttribute('src'); $('#edSrc').removeAttribute('src');
   if (await api().delete_clip(ED.d.clip)) { toast('Ролик удалён', 'ok'); ED.d = null; showPage(ED.back === 'cut' ? 'cut' : 'clips'); loadClips(); loadRecent(); } else toast('Не получилось удалить', 'error'); };
-$('#edBack').onclick = () => { stopPreview(); edView('clip'); $('#edClip').pause(); showPage(ED.back); secHead(); if (ED.back === 'clips') loadClips(); else loadRecent(); };
+$('#edBack').onclick = () => { edOpenN++; stopPreview(); edView('clip'); $('#edClip').pause(); showPage(ED.back); secHead(); if (ED.back === 'clips') loadClips(); else loadRecent(); };
 $('#edRender').onclick = async () => {
   if (!ED.d) return; stopPreview();
   const ok = await api().editor_render(ED.d.clip, {start: ED.start, end: ED.end, cuts: ED.cuts, hook: ED.hook, words: ED.words.map(w => ({i: w.i, text: w.text, mute: w.mute})), bg: ED.bg, chat_on: ED.chatOn, chat_off: [...ED.chatOff], cfg: ED.cfg, frame: ED.frame});
-  if (!ok) return toast('Уже пересобираю — подожди', 'warn');
+  if (!ok) return toast('Уже пересобираю — подожди', 'warn'); edJob = ED.d.clip;
   $('#edBusy').classList.add('show'); $('#edBusyT').textContent = 'Пересобираю ролик…'; $('#edRender').disabled = $('#edRender2').disabled = true;
 };
 $('#edRender2').onclick = () => $('#edRender').click();
 $('#edTg').onclick = () => { if (ED.d) { api().telegram_send(ED.d.clip); toast('Отправляю в Telegram…', 'info'); } };
 app.onEditorStatus = t => { $('#edBusyT').textContent = t; };
-app.onEditorDone = (ok, val) => { $('#edBusy').classList.remove('show'); $('#edRender').disabled = $('#edRender2').disabled = false;
+app.onEditorDone = (ok, val, clip) => { edJob = ''; if (!ED.d || ED.d.clip !== clip) { $('#edRender').disabled = $('#edRender2').disabled = false; const n = clip.split(/[\\/]/).pop().replace(/\.mp4$/i, ''); return toast(ok ? 'Ролик ' + clipNum(n) + ' пересобран' : 'Ролик ' + clipNum(n) + ' не пересобрался: ' + val, ok ? 'ok' : 'error'); } /* уже открыт другой ролик */
+  $('#edBusy').classList.remove('show'); $('#edRender').disabled = $('#edRender2').disabled = false;
   if (ok) { edView('clip'); $('#edClip').src = val; $('#edClip').play().catch(() => {}); ED.bg = 'keep'; toast('Ролик пересобран', 'ok'); renderBgs(); }
   else toast('Не получилось пересобрать: ' + val, 'error'); };
 

@@ -72,7 +72,8 @@ def apply(cfg):
         old_req = _read(os.path.join(APP_DIR, "requirements.txt"))
         old_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.cs"))
         # заменяем файлы app
-        for name in os.listdir(new_app):
+        # список библиотек и номер версии — последними: если копирование прервётся, программа предложит обновиться снова и ничего не пропустит
+        for name in sorted(os.listdir(new_app), key=lambda n: ["requirements.txt", "version.txt"].index(n) if n in ("requirements.txt", "version.txt") else -1):
             src = os.path.join(new_app, name)
             dst = os.path.join(APP_DIR, name)
             if os.path.isdir(src):
@@ -91,9 +92,13 @@ def apply(cfg):
         if new_req != old_req:
             log("Обновляю библиотеки…")
             from util import requirements_for_this_pc
-            subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q",
+            pip = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q",
                             "--no-cache-dir", "-r", requirements_for_this_pc(os.path.join(APP_DIR, "requirements.txt"))],
                            creationflags=NO_WINDOW)
+            if pip.returncode:  # нет сети или занят файл: вернём старый список, чтобы следующее обновление попробовало ещё раз
+                log("⚠ Библиотеки не обновились — программа попробует ещё раз при следующем обновлении.")
+                with open(os.path.join(APP_DIR, "requirements.txt"), "w", encoding="utf-8") as f:
+                    f.write(old_req)
         new_exe_src = _hash(os.path.join(APP_DIR, "icon.ico")) + _hash(os.path.join(APP_DIR, "launcher.cs"))
         exe = os.path.join(ROOT, "StreamClipper.exe")
         if os.name == "nt" and (new_exe_src != old_exe_src or not _is_csharp_exe(exe)):

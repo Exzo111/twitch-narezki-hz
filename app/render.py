@@ -6,6 +6,7 @@ import random
 import re
 import subprocess
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -31,15 +32,30 @@ VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 # ---------- кадр сверху ----------
 
 def _piecewise(keys, i):
-    """Выражение ffmpeg для линейной интерполяции координаты i по ключам."""
+    """Выражение ffmpeg для линейной интерполяции координаты i по ключам.
+    Деревом, а не длинной суммой: новые ffmpeg не принимают выражения глубже 100 — ролики от минуты не собирались."""
     if len(keys) == 1:
         return f"{keys[0][i]:.1f}"
-    terms = []
+    parts = []
     for (t0, *a), (t1, *b) in zip(keys, keys[1:]):
         v0, v1 = a[i - 1], b[i - 1]
-        terms.append(f"gte(t,{t0:.2f})*lt(t,{t1:.2f})*({v0:.1f}+({v1 - v0:.1f})*(t-{t0:.2f})/{max(t1 - t0, 0.01):.2f})")
-    terms.append(f"gte(t,{keys[-1][0]:.2f})*{keys[-1][i]:.1f}")
-    return "+".join(terms)
+        parts.append((t1, f"{v0:.1f}+({v1 - v0:.1f})*(t-{t0:.2f})/{max(t1 - t0, 0.01):.2f}" if abs(v1 - v0) >= .05 else f"{v0:.1f}"))
+    parts.append((None, f"{keys[-1][i]:.1f}"))
+
+    def tree(q):
+        if len(q) == 1:
+            return q[0][1]
+        m = len(q) // 2
+        return f"if(lt(t,{q[m - 1][0]:.2f}),{tree(q[:m])},{tree(q[m:])})"
+    return tree(parts)
+
+
+def _any(conds):
+    """Сумма условий для ffmpeg, тоже деревом (вырезов и мата в длинном ролике бывает много)."""
+    if len(conds) < 3:
+        return "+".join(conds)
+    m = len(conds) // 2
+    return f"({_any(conds[:m])})+({_any(conds[m:])})"
 
 
 # ---------- субтитры ----------
@@ -724,7 +740,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     # читаем только нужную часть исходника, а не весь запас для редактора
     skip = max(0, int(all_segs[0][0]) - 1)
     span = all_segs[-1][1] - skip + 1
-    sel = "+".join(f"gte(t,{x - skip - 0.001:.4f})*lt(t,{y2 - skip - 0.001:.4f})" for x, y2 in all_segs)
+    sel = _any([f"gte(t,{x - skip - 0.001:.4f})*lt(t,{y2 - skip - 0.001:.4f})" for x, y2 in all_segs])
     smooth = cfg.get("smooth", "off") == "strong" and quality == "final"
     fps_out = 60 if smooth else 30
     fps_in = 60 if smooth and game and _src_fps(src) > 45 else 30  # у игры обычно свои 60 кадров — дорисовывать не нужно
@@ -740,7 +756,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
     vol = ""
     if mutes:
-        cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in mutes)
+        cond = _any([f"between(t,{a:.2f},{b:.2f})" for a, b in mutes])
         vol = f"asetnsamples=n=256:p=0,volume=enable='{cond}':volume=0,"  # мелкие кадры звука — тишина ровно по слову
     fonts_rel = os.path.relpath(FONTS, proj_dir).replace("\\", "/")
     glow = max(0, min(100, int(cfg.get("glow", 0) or 0)))
@@ -793,13 +809,20 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
         try:
-            run(cmd, cwd=proj_dir)
+            run(cmd, cwd=proj_dir, grow=tmp_out, stall=300)
         except RuntimeError as e:
             if "filter_complex_script" not in str(e) and "Unrecognized option" not in str(e):
                 raise
             cmd[cmd.index("-filter_complex_script")] = "-/filter_complex"
-            run(cmd, cwd=proj_dir)
-        os.replace(tmp_out, out_path)
+            run(cmd, cwd=proj_dir, grow=tmp_out, stall=300)
+        for k in range(25):  # старый ролик может быть открыт в плеере
+            try:
+                os.replace(tmp_out, out_path)
+                break
+            except PermissionError:
+                if k == 24:
+                    raise RuntimeError(f"Файл {os.path.basename(out_path)} открыт в другой программе. Закрой его и собери ролик ещё раз.")
+                time.sleep(.2)
     finally:
         if os.path.exists(tmp_out):
             try:

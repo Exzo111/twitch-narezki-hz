@@ -69,8 +69,10 @@ def is_live(channel):
         with _ydl() as ydl:
             info = ydl.extract_info(f"https://www.twitch.tv/{channel}", download=False)
         return bool(info.get("is_live"))
-    except Exception:
-        return False
+    except Exception as e:
+        if re.search(r"not currently live|offline|does not exist", str(e), re.I):
+            return False
+        raise  # нет связи — это не «стрим закончился»
 
 
 def vod_id_from(url_or_id):
@@ -99,19 +101,21 @@ COPY_FROM = 13.0  # ближе к началу файла копирование
 def cut_piece(src, start, dur, out_path):
     """Кусок [start, start+dur]. Если можно — просто копия без пережатия (в десятки раз быстрее и без потери качества):
     в начале файла остаются лишние кадры до нужной секунды, но они помечены «не показывать»."""
+    # связь с Twitch оборвалась — не ждём вечно
+    net = ["-rw_timeout", "30000000"] if re.match(r"https?://", str(src)) else []
     if start >= COPY_FROM:
         try:
-            run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", src, "-t", f"{dur:.3f}",
-                 "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", out_path])
+            run([ffmpeg_bin(), "-y", "-v", "error", *net, "-ss", f"{start:.3f}", "-i", src, "-t", f"{dur:.3f}",
+                 "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", out_path], grow=out_path)
             if _good_copy(out_path, dur):
                 return
         except Cancelled:
             raise
         except Exception:
             pass  # не вышло — ниже обычный способ
-    run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", src,
+    run([ffmpeg_bin(), "-y", "-v", "error", *net, "-ss", f"{start:.3f}", "-i", src,
          "-t", f"{dur:.3f}", *video_encoder_args("intermediate"), "-r", "30",
-         "-c:a", "aac", "-b:a", "192k", "-f", "mp4", out_path])
+         "-c:a", "aac", "-b:a", "192k", "-f", "mp4", out_path], grow=out_path)
 
 
 def _good_copy(path, dur):
@@ -289,16 +293,29 @@ class TwitchSource:
             if CANCEL.is_set():
                 raise Cancelled()
             raise box["err"]
-        src = [p for p in glob.glob(os.path.join(self.work, "audio_src.*")) if not p.endswith(".part")][0]
+        src = [p for p in glob.glob(os.path.join(glob.escape(self.work), "audio_src.*")) if not re.search(r"\.(part|ytdl|temp\.)", os.path.basename(p))][0]
         log("Готовлю звук для анализа…")
         # aresample=async: дыры во времени (переподключения стрима) заполняются тишиной,
         # чтобы секунда звука совпадала с той же секундой видео
-        run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-af", "aresample=async=1:first_pts=0",
-             "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav_path])
+        def make(af, out):
+            run([ffmpeg_bin(), "-y", "-v", "error", "-i", src, "-vn", "-af", af,
+                 "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", out])
+            with wave.open(out, "rb") as w:
+                return w.getnframes() / w.getframerate()
+
+        import wave
+        got = make("aresample=async=1:first_pts=0", wav_path)
         try:
-            import wave
-            with wave.open(wav_path, "rb") as w:
-                got = w.getnframes() / w.getframerate()
+            if self.duration and abs(got - self.duration) > 5:
+                # у записи прыгают метки времени — «дыр» на самом деле нет. Склеиваем звук подряд и берём то, что ближе к длине стрима:
+                # по этой же длине идут чат и видео, иначе моменты уезжают на минуты
+                other = wav_path + ".2.wav"
+                got2 = make("asetpts=N/SR/TB", other)
+                if abs(got2 - self.duration) < abs(got - self.duration):
+                    os.replace(other, wav_path)
+                    got = got2
+                else:
+                    os.remove(other)
             if self.duration and abs(got - self.duration) > 5:
                 log(f"⚠ Длина звука ({got / 60:.1f} мин) не совпадает с длиной стрима ({self.duration / 60:.1f} мин) — "
                     "субтитры могут сдвинуться. Пришли эту строку создателю программы.")
@@ -323,18 +340,21 @@ class TwitchSource:
         log("Скачиваю чат стрима…")
         try:
             # -E: вшить картинки смайликов Twitch и сторонних (7TV, BTTV, FFZ) — их покажем в чате на экране
+            # run слушает «Остановить» и не ждёт вечно, если Twitch замолчал
             try:
-                subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path, "-E",
-                                "--bttv", "true", "--ffz", "true", "--stv", "true"],
-                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               creationflags=NO_WINDOW)
-            except subprocess.CalledProcessError:  # старая версия без этих флагов — просто чат
-                subprocess.run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path],
-                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               creationflags=NO_WINDOW)
+                run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path, "-E",
+                     "--bttv", "true", "--ffz", "true", "--stv", "true"], limit=1500)
+            except RuntimeError as e:  # старая версия без этих флагов — просто чат
+                if "не дождался" in str(e):
+                    raise
+                if os.path.exists(json_path):  # недописанный: программа спросила бы, заменить ли его, и ждала ответа
+                    os.remove(json_path)
+                run([tool, "chatdownload", "--id", self.vod_id, "-o", json_path], limit=1500)
             chat = parse_chat(json_path)
             log(f"Сообщений в чате: {len(chat)}")
             return chat
+        except Cancelled:
+            raise
         except Exception as e:
             log(f"Не получилось скачать чат ({e}) — ищу моменты только по звуку.")
             return []

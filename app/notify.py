@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from util import APP_DIR, ROOT, WORK, log, read_json, save_config, write_json
+from util import CANCEL, APP_DIR, ROOT, WORK, log, read_json, save_config, write_json
 
 API = "https://api.telegram.org/bot{token}/{method}"
 TG_LIMIT = 49 * 1024 * 1024  # Telegram-боты отправляют файлы до 50 МБ
@@ -239,7 +239,7 @@ def light_copy(path, limit):
     for share in (.93, .8, .65):  # кодировщик может немного перебрать — тогда ещё раз поменьше
         kb = max(300, int((limit * 8 * share / sec - 128_000) / 1000))
         run([ffmpeg_bin(), "-y", "-v", "error", "-i", path, *video_encoder_args("final", kb * 1000), "-maxrate", f"{int(kb * 1.5)}k",
-             "-bufsize", f"{kb * 2}k", "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", out])
+             "-bufsize", f"{kb * 2}k", "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", out], grow=out)
         if os.path.getsize(out) <= limit:
             return out
     os.remove(out)
@@ -298,6 +298,9 @@ def telegram_batch(cfg, paths, size=5, nums=None, who="", title="", head=False):
     if cur:
         groups.append(cur)
     for group in groups:
+        if CANCEL.is_set():
+            log("Telegram: отправку остановил, остальные ролики — в папке")
+            break
         ready_group, copies = [], []
         for num, p in group:
             src = p
