@@ -282,7 +282,7 @@ class Api:
         self._who = who if who in self._channels() else ""
         c, p = for_streamer(self._cfg, self._who), self._profile(self._who)
         return {"who": self._who, "own": bool(p.get("own")), "own_bg": bool(p.get("own_bg")), "frame": bool(p.get("game_frame")),
-                "watch": self._who in self._watched(),
+                "watch": self._who in self._watched(), "undo": (self._cfg.get("import_undo") or {}).get("who", None) == self._who,
                 "settings": {k: c.get(k) for k in SETTING_KEYS}, "icons": link.BUILTIN + self.my_icons(),
                 "balls": [{"id": k, "name": v[1], "on": k in (c.get("balls") or [])} for k, v in balls.SCENES.items()]}
 
@@ -1384,6 +1384,117 @@ class Api:
         save_config(new)
         self._cfg = load_config()
         return self.init()
+
+    # ---------- поделиться настройками ----------
+    def _dialog(self, save_as=None):
+        """Окно Windows «Открыть» или «Сохранить как» для файла настроек. Возвращает путь или None."""
+        import webview
+        ft = ("Настройки StreamClipper (*.json)",)
+        d = getattr(webview, "FileDialog", None)
+        if save_as:
+            r = self._window.create_file_dialog(d.SAVE if d else webview.SAVE_DIALOG, save_filename=save_as, file_types=ft)
+        else:
+            r = self._window.create_file_dialog(d.OPEN if d else webview.OPEN_DIALOG, allow_multiple=False, file_types=ft)
+        return (r if isinstance(r, str) else r[0]) if r else None
+
+    def settings_export(self, data=None, who=None):
+        """Экспорт открытых настроек (общих или стримера) в файл. data — то, что сейчас на экране, даже если ещё не сохранено."""
+        import share
+        who = self._who if who is None else who
+        self._cfg = load_config()
+        c = {**for_streamer(self._cfg, who), **self._clean(data or {}, share.keys())}
+        try:
+            path = self._dialog("StreamClipper настройки" + (f" {who}" if who else "") + ".json")
+            if not path:
+                return {"ok": False}
+            if not path.lower().endswith(".json"):
+                path += ".json"
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(share.pack(c, app_version(), who))
+        except Exception as e:
+            log(f"Экспорт настроек: {e}")
+            return {"ok": False, "error": "Не получилось сохранить файл. Попробуй другую папку, например «Загрузки»"}
+        log(f"Настройки сохранены в файл: {os.path.basename(path)}")
+        return {"ok": True, "file": os.path.basename(path), "path": path}
+
+    def settings_pick(self, who=None):
+        """Импорт, шаг 1: выбрать файл и показать, что в нём. Ничего ещё не меняем."""
+        import share
+        who = self._who if who is None else who
+        self._cfg = load_config()
+        try:
+            path = self._dialog()
+            if not path:
+                return {"ok": False}
+            with open(path, "rb") as f:
+                got = share.unpack(f.read(share.MAX_FILE + 1), self._clean, self.BOOLS)
+        except share.BadFile as e:
+            return {"ok": False, "error": str(e)}
+        except Exception as e:
+            log(f"Импорт настроек: {e}")
+            return {"ok": False, "error": "Не получилось открыть файл"}
+        self._import = got
+        cur, new = for_streamer(self._cfg, who), got["settings"]
+        words = share.join_words(cur.get("subtitle_dictionary"), new.get("subtitle_dictionary"))
+        n = sum(new[k] != cur.get(k) for k in new if k not in ("subtitle_dictionary", "link_text")) + bool(got["icon"])
+        theirs = new.get("link_text", cur.get("link_text"))
+        return {"ok": True, "name": got["name"], "changes": n, "words": len(words) > len(cur.get("subtitle_dictionary") or ""),
+                "text": theirs if theirs != cur.get("link_text") else "",
+                "balls": bool(got["balls"] is not None and (not who or self._profile(who).get("own_bg")) and got["balls"] != list(cur.get("balls") or [])),
+                "turn_on": bool(who and not self._profile(who).get("own")),
+                "own": [c for c in self._channels() if self._profile(c).get("own")] if not who else []}
+
+    def settings_apply(self, take_text=False, who=None):
+        """Импорт, шаг 2: применить выбранный файл. Прежние настройки запоминаем, чтобы можно было вернуть."""
+        import link
+        import share
+        who = self._who if who is None else who
+        got, self._import = getattr(self, "_import", None), None
+        if not got:
+            return None
+        self._cfg = load_config()
+        cur, p = for_streamer(self._cfg, who), self._profile(who)
+        new = dict(got["settings"])
+        if not take_text:
+            new.pop("link_text", None)
+        if "subtitle_dictionary" in new:
+            new["subtitle_dictionary"] = share.join_words(cur.get("subtitle_dictionary"), new["subtitle_dictionary"])
+        if got["icon"]:
+            try:
+                new["link_icon"] = link.add_icon(got["icon"])
+            except Exception as e:
+                log(f"Значок из файла не открылся: {str(e)[:100]}")
+        ks = share.keys()
+        undo = {"who": who, "settings": {k: self._cfg[k] for k in ks if k in self._cfg}, "balls": list(self._cfg.get("balls") or []), "profile": p}
+        save_config({"import_undo": undo})
+        if who:
+            self._save_profile(who, own=True, cfg={**{k: cur[k] for k in ks if k in cur}, **new},
+                               **({"balls": got["balls"]} if p.get("own_bg") and got["balls"] is not None else {}))
+        else:
+            save_config({**new, **({"balls": got["balls"]} if got["balls"] is not None else {})})
+            self._cfg = load_config()
+        self._prep["wake"].set()
+        log("Настройки загружены из файла" + (f" для {who}" if who else ""))
+        return self.section(who)
+
+    def settings_undo(self):
+        """Вернуть настройки, которые были до импорта."""
+        u = load_config().get("import_undo")
+        if not u:
+            return None
+        if u["who"]:
+            now, old = self._profile(u["who"]), u["profile"]
+            back = {k: old.get(k) for k in ("own", "cfg", "balls")}
+            self._save_profile(u["who"], **{**now, **back})
+            ps = load_config()["profiles"]
+            ps[u["who"]] = {k: v for k, v in ps[u["who"]].items() if v is not None}
+            save_config({"profiles": ps})
+        else:
+            save_config({**u["settings"], "balls": u["balls"]})
+        remove_config_keys(["import_undo"])
+        self._cfg = load_config()
+        self._prep["wake"].set()
+        return self.section(u["who"])
 
     def _startup_lnk(self):
         return os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",

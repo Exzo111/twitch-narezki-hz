@@ -183,7 +183,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .modal{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:30}
 .modal.show{display:grid}
 .modal .card{width:420px;text-align:center}
-.modal p{color:var(--mute);margin:10px 0 20px}
+.shr{flex:none}.ioS{display:flex;gap:8px;margin-bottom:8px}.ioS .sb{flex:1;width:auto;min-width:0;padding:9px 0;justify-content:center;gap:8px}.whoL{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 22px}.whoL button{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#0f0f10;color:var(--mute);font:700 13px Manrope,sans-serif;cursor:pointer}.whoL button.on{background:#ececee;color:#121213}#impP{white-space:pre-line}#impT{margin:0 0 20px;text-align:left}#impT small{overflow-wrap:anywhere}.modal p{color:var(--mute);margin:10px 0 20px}
 
 /* редактор */
 .ed-head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
@@ -381,6 +381,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
  <symbol id="i-zip" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M10 9h1M10 12h1M10 15h1"/></symbol>
  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></symbol>
  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/></symbol>
@@ -402,6 +403,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   </nav>
   <div class="side-foot">
     <div class="upd" id="upd"><b>Доступно обновление</b><p id="updV"></p><button class="btn violet sm" style="width:100%" id="updBtn"><svg class="i"><use href="#i-refresh"/></svg>Обновить</button></div>
+    <div class="ioS"><button class="sb" id="expS" title="Сохранить настройки в файл, чтобы отправить другу"><svg class="i"><use href="#i-up"/></svg><span>Экспорт</span></button><button class="sb" id="impS" title="Взять настройки из файла, например от друга"><svg class="i"><use href="#i-down"/></svg><span>Импорт</span></button></div>
     <button class="sb" id="repB"><svg class="i"><use href="#i-flag"/></svg><span>Сообщить о проблеме</span></button>
     <div class="ver" id="ver"></div>
   </div>
@@ -537,7 +539,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 
 <!-- НАСТРОЙКИ -->
 <section class="page" id="p-set">
-  <div class="head"><div><h1>Настройки</h1><p id="setP">Сохраняются для всех следующих нарезок</p></div></div>
+  <div class="head"><div><h1>Настройки</h1><p id="setP">Сохраняются для всех следующих нарезок</p></div><div class="row shr"><button class="btn sm" id="undoS" title="Настройки, которые были до импорта"><svg class="i"><use href="#i-refresh"/></svg>Вернуть прежние</button></div></div>
   <div class="card own" id="ownSet"><label class="tog"><input type="checkbox"><i></i><span>Свои настройки у этого стримера<small></small></span></label></div>
   <div class="card spd" id="spd"><div class="row"><b class="spd-t">Скорость нарезки</b><b class="spd-l" id="spdL"></b><span class="grow"></span><span class="mute" id="spdM"></span></div>
     <div class="spd-b"><i id="spdF"></i><u id="spdK"></u></div>
@@ -696,6 +698,8 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <input type="file" id="repF" accept="image/*" multiple hidden>
   <label class="tog"><input type="checkbox" id="repL" checked><i></i><span>Приложить лог<small>что делала программа, версия Windows и видеокарта. Пароли, ключи и твоё имя в Windows вырезаются</small></span></label>
   <div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn" id="repN">Отмена</button><button class="btn main" id="repY">Отправить</button></div></div></div>
+<div class="modal" id="whoM"><div class="card"><h2 id="whoT"></h2><p id="whoP"></p><div class="whoL" id="whoL"></div><div class="row" style="justify-content:center"><button class="btn" id="whoNo">Отмена</button><button class="btn main" id="whoYes"></button></div></div></div>
+<div class="modal" id="impM"><div class="card"><h2>Загрузить эти настройки?</h2><p id="impP"></p><label class="tog" id="impT"><input type="checkbox"><i></i><span>Взять и текст ссылки<small></small></span></label><div class="row" style="justify-content:center"><button class="btn" id="impNo">Отмена</button><button class="btn main" id="impYes">Загрузить</button></div></div></div>
 <div class="modal" id="modal"><div class="card"><h2 id="mT"></h2><p id="mP"></p><div class="row" style="justify-content:center"><button class="btn" id="mNo">Отмена</button><button class="btn main" id="mYes">Да</button></div></div></div>
 
 <script>
@@ -870,7 +874,7 @@ function secHead(){ const p = ['cut', 'clips', 'bg', 'set'].find(x => $('#p-' + 
 function secFill(d){ SEC = d; state.settings = d.settings; IC = d.icons; BL = d.balls; renderBls(); fillSettings(); secHead();
   const w = !!d.who; $('#setP').textContent = w ? 'Работают только для этого стримера' : 'Сохраняются для всех следующих нарезок';
   [['#ownSet', d.own, d.own ? 'общие настройки на него не влияют' : 'сейчас берутся общие; включи, чтобы поменять только для него'], ['#ownBg', d.own_bg, d.own_bg ? 'в его роликах только то, что отмечено и добавлено здесь' : 'сейчас берутся общие фоны; включи, чтобы собрать отдельный набор']].forEach(([s, on, t]) => { $(s).classList.toggle('on', w); $(s + ' input').checked = on; $(s + ' small').textContent = t; });
-  $('#p-set .sets').classList.toggle('lock', w && !d.own); $('#p-set .savebar').style.display = w && !d.own ? 'none' : ''; $('#bgIn').classList.toggle('lock', w && !d.own_bg); $('#frForget').style.display = d.frame ? '' : 'none'; }
+  $('#p-set .sets').classList.toggle('lock', w && !d.own); $('#p-set .savebar').style.display = w && !d.own ? 'none' : ''; $('#bgIn').classList.toggle('lock', w && !d.own_bg); $('#frForget').style.display = d.frame ? '' : 'none'; $('#undoS').style.display = d.undo ? '' : 'none'; }
 let secQ = 0;
 async function secOpen(who, page){ const n = ++secQ, d = await api().section(who); if (n !== secQ || !d || !d.settings) return; secFill(d); if (page) showPage(page); secHead(); heroShow(); liveShow(); if (page === 'cut') { $('#recent').innerHTML = ''; loadRecent(); } if (page === 'clips') loadClips(); if (page === 'bg') loadBgs(); if (page === 'set') { spdLoad(); setShow(); setTimeout(preview, 0); } }
 $$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v)); $('#secB').onclick = () => $('nav button[data-p=str]').click();
@@ -1101,7 +1105,7 @@ $$('#s-quality button').forEach(b => b.onclick = () => $$('#s-quality button').f
 $$('#s-smooth button').forEach(b => b.onclick = () => $$('#s-smooth button').forEach(x => x.classList.toggle('on', x === b)));
 ['#s-words', '#s-cpos', '#s-pos'].forEach(sel => $$(sel + ' button').forEach(b => b.addEventListener('click', () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); preview(); })));
 $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.target.checked); e.target.checked = on; toast(on ? 'Будет запускаться вместе с Windows' : 'Автозапуск выключен', 'info'); };
-$('#saveBtn').onclick = async () => {
+function setData(){
   const d = {subtitle_uppercase: $('#s-upper').checked,
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
              ...LK, chat_overlay: $('#s-chat').checked,
@@ -1111,7 +1115,27 @@ $('#saveBtn').onclick = async () => {
              subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),
              subtitle_color: segv('#s-col', 'FFFFFF'), subtitle_highlight: segv('#s-hl', 'FFE14D')};
   $$('[data-r]').forEach(f => d[f.dataset.r] = parseFloat(f.querySelector('input').value));
-  const r = await api().save_settings(d, SEC.who); state.settings = r.settings; fillSettings(); toast(SEC.who ? 'Сохранено для ' + SEC.who : 'Сохранено', 'ok');
+  return d; }
+/* поделиться настройками */
+/* чьи настройки: общие или стримера. Возвращает ник, '' — общие, null — передумал */
+function pickWho(title, text, yes){ const all = ['', ...Object.keys(SL)]; if (all.length < 2) return Promise.resolve(''); let cur = SEC.who || '';
+  return new Promise(res => { $('#whoT').textContent = title; $('#whoP').textContent = text; $('#whoYes').textContent = yes; const box = $('#whoL');
+    box.innerHTML = all.map(w => `<button class="${w === cur ? 'on' : ''}" data-w="${esc(w)}">${w ? esc(w) : 'Общие'}</button>`).join(''); [...box.children].forEach(b => b.onclick = () => { cur = b.dataset.w; [...box.children].forEach(x => x.classList.toggle('on', x === b)); });
+    $('#whoM').classList.add('show'); const done = v => { $('#whoM').classList.remove('show'); res(v); }; $('#whoYes').onclick = () => done(cur); $('#whoNo').onclick = () => done(null); }); }
+$('#expS').onclick = async () => { const who = await pickWho('Экспорт настроек', 'Чьи настройки сохранить в файл? Его можно отправить другу. Ключи и пароли в файл не попадают.', 'Сохранить в файл'); if (who === null) return;
+  const r = await api().settings_export($('#p-set').classList.contains('on') && SEC.who === who ? setData() : null, who); if (r.ok) toast('Сохранил файл «' + r.file + '». Его можно отправить другу', 'ok'); else if (r.error) toast(r.error, 'error'); };
+$('#impS').onclick = async () => { const who = await pickWho('Импорт настроек', 'Куда загрузить настройки из файла?', 'Выбрать файл'); if (who === null) return; const r = await api().settings_pick(who); if (!r.ok) return r.error && toast(r.error, 'error');
+  if (!r.changes && !r.text && !r.words && !r.balls) return toast('В этом файле всё так же, как у тебя сейчас', 'info');
+  const t = [`${who ? 'Для ' + who : 'В общие настройки'}${r.name ? ', из файла «' + r.name + '»' : ''}.`, r.changes ? `Поменяется настроек: ${r.changes}.` : ''];
+  if (r.balls) t.push('Галочки шариков тоже поменяются.'); if (r.words) t.push('Слова из файла добавятся в словарь.');
+  if (r.turn_on) t.push('У стримера включатся свои настройки.');
+  if (r.own.length) t.push(`На ${r.own.join(', ')} не повлияет: там свои настройки.`);
+  $('#impP').textContent = t.filter(Boolean).join('\n'); $('#impT').style.display = r.text ? '' : 'none'; $('#impT small').textContent = r.text; $('#impT input').checked = false; $('#impM').classList.add('show');
+  $('#impNo').onclick = () => $('#impM').classList.remove('show');
+  $('#impYes').onclick = async () => { $('#impM').classList.remove('show'); const d = await api().settings_apply($('#impT input').checked, who); if (!d) return toast('Не получилось, выбери файл ещё раз', 'error'); await secOpen(who, 'set'); toast('Настройки загружены. Не понравится — нажми «Вернуть прежние» вверху', 'ok'); }; };
+$('#undoS').onclick = async () => { if (!await ask('Вернуть прежние настройки?', 'Станет как до импорта. То, что ты поменял после него, пропадёт.', 'Вернуть')) return; const d = await api().settings_undo(); if (d) { secFill(d); spdLoad(); toast('Вернул прежние настройки', 'ok'); } };
+$('#saveBtn').onclick = async () => {
+  const r = await api().save_settings(setData(), SEC.who); state.settings = r.settings; fillSettings(); toast(SEC.who ? 'Сохранено для ' + SEC.who : 'Сохранено', 'ok');
 };
 $('#updBtn').onclick = () => { $('#updBtn').disabled = true; $('#updBtn').lastChild.textContent = 'Обновляю…'; api().do_update(); };
 
