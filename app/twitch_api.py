@@ -1,9 +1,11 @@
-"""Клипы зрителей через официальное Twitch API (Helix).
+"""Клипы зрителей с этого стрима: по ним видно, какие моменты понравились людям.
 
-Нужны свои Client ID и Client Secret с dev.twitch.tv (бесплатно, см. инструкцию в Настройках).
-Без них функция просто выключена — программа работает как раньше.
+Со своими ключами dev.twitch.tv — официальное API (Helix), без ключей — открытый список клипов канала (до 100 самых популярных).
 """
 import datetime as dt
+import json
+import time
+import urllib.request
 
 from util import log
 
@@ -47,11 +49,36 @@ def check(cid, secret, channel):
         return {"ok": False, "error": f"Не получилось проверить ключи: {msg.split(' for url')[0]}"}
 
 
+def _open_clips(channel, vod_id, vod_start_epoch):
+    """То же без ключей: открытый список клипов канала, который видит любой зритель на сайте (до 100 самых популярных)."""
+    q = ("query($l:String!,$p:ClipsPeriod!){user(login:$l){clips(first:100,criteria:{period:$p})"
+         "{edges{node{slug viewCount durationSeconds videoOffsetSeconds video{id}}}}}}")
+    age = (time.time() - vod_start_epoch) / 86400 if vod_start_epoch else 3
+    out = {}
+    for period in [p for p, days in (("LAST_DAY", 1), ("LAST_WEEK", 7), ("LAST_MONTH", 30)) if age < days][:2] or ["ALL_TIME"]:
+        try:
+            req = urllib.request.Request("https://gql.twitch.tv/gql", data=json.dumps({"query": q, "variables": {"l": str(channel).lower(), "p": period}}).encode(),
+                                         headers={"Client-ID": "kimne78kx3ncx6brgo4mv6wki5h1ko", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                d = json.load(r)
+            for e in d["data"]["user"]["clips"]["edges"]:
+                c = e["node"]
+                if (c.get("video") or {}).get("id") == str(vod_id) and c.get("videoOffsetSeconds") is not None:
+                    out[c["slug"]] = (float(c["videoOffsetSeconds"]), float(c.get("durationSeconds") or 30), int(c.get("viewCount") or 0))
+        except Exception as e:
+            log(f"Клипы зрителей не получены ({str(e)[:120]}) — ищу моменты без них")
+            break
+    log(f"Клипов зрителей с этого стрима: {len(out)}")
+    return list(out.values())
+
+
 def vod_clips(cfg, channel, vod_id, vod_start_epoch, duration):
     """Клипы зрителей с этого стрима: [(секунда в записи, длина, просмотры)]."""
     cid, secret = (cfg.get("twitch_client_id") or "").strip(), (cfg.get("twitch_client_secret") or "").strip()
-    if not (cid and secret and cfg.get("use_viewer_clips", True) and vod_id):
+    if not (cfg.get("use_viewer_clips", True) and vod_id and channel):
         return []
+    if not (cid and secret):
+        return _open_clips(channel, vod_id, vod_start_epoch)
     try:
         users = _get(cid, secret, "users", {"login": channel}).get("data") or []
         if not users:

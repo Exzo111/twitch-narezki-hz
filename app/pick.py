@@ -1,5 +1,4 @@
 """Выбор точных границ клипа: по фразам (без ИИ) или с помощью Claude (если есть API-ключ)."""
-import json
 import re
 
 import ai
@@ -101,6 +100,26 @@ def auto_bounds(peak, words, cfg, burst_end=None, allow_story=False):
     return lead_in(words, start_at(words, start)), end
 
 
+_BYE = re.compile(r"\b(всем пока|ну пока|пока[,!. ]+(чат|ребят|всем)|пока-пока|до завтра|до завтре\w*|до послезавтра\w*|до свидания|до встречи|спокойной ночи|сладких снов|"
+                  r"заканчива(ю|ем)|завершаю|буду заканчивать|стрим(а)? (всё|все|окончен)|спасибо (всем|вам),? (что|за то)|всем спасибо|увидимся|"
+                  r"рейд(ану|нем|нём)?|подпи(шитесь|сывайтесь))\b", re.I)
+_HI = re.compile(r"\b(всем (большой )?привет|привет(ик\w*|ствую\w*)?|здарова|здравствуйте|добр(ый|ое|ой) (вечер|день|утро)|как (у вас )?дела|меня (слышно|видно)|начинаем стрим)\b", re.I)
+
+
+def talk_factor(words, s, e, duration=0):
+    """Поправка к оценке по словам самого стримера: здоровается или прощается — 0.1, почти молчит — чуть меньше единицы."""
+    text = " ".join(w["text"] for w in words if s <= w["start"] <= e)
+    bye = len({m.group(0).lower() for m in _BYE.finditer(text)})
+    hi = len(_HI.findall(text))
+    if bye >= 3 or (bye >= 1 and duration and s > duration * .94) or bye == 2 and duration and s > duration * .8:
+        return .1
+    if hi >= 4 or hi >= 2 and s < 480:
+        return .1
+    if hi >= 2:
+        return .5
+    return .8 if len(text.split()) < (e - s) * .5 else 1.0
+
+
 def ai_bounds(cands, cfg):
     """Нейросеть выбирает лучшие моменты и точные границы. Возвращает {индекс: (start, end, оценка, почему)}."""
     parts = []
@@ -114,7 +133,10 @@ def ai_bounds(cands, cfg):
         "Ты монтажёр TikTok-клипов с русскоязычного Twitch-стримера (IRL и общение с чатом). "
         "Ниже кандидаты: расшифровка речи с секундами и реакция чата. "
         f"Для каждого реши, получится ли цепляющий клип {cfg['min_clip_seconds']}-{cfg['max_clip_seconds']} секунд: "
-        "смешно, кринжово, неожиданно, яркая реакция, сильная фраза. Начало — сразу с сути, без раскачки, "
+        "смешно, кринжово, неожиданно, яркая реакция, сильная фраза. "
+        "Приветствие в начале стрима, прощание в конце, «всем спасибо», просьбы подписаться, жалобы на лаги и ответы на «как дела» — это НЕ момент, сколько бы ни писал чат: ставь 1. "
+        "Чат пишет много, но по речи не происходит ничего интересного человеку, который стрим не смотрел, — не выше 3. "
+        "Начало — сразу с сути, без раскачки, "
         "но так, чтобы был понятен контекст. Конец — только когда реакция полностью доиграла (смех, ответ собеседника, итоговая фраза), не обрывай на полуслове и не обрезай слишком рано; лучше на 2 секунды позже, чем раньше. "
         + (f"Если это цельная история, которая не влезает в {cfg['max_clip_seconds']} сек, можно взять до "
            f"{cfg['max_clip_seconds'] * 2} секунд — её поделят на части. " if cfg.get("parts_enabled", True) else "") +
@@ -140,7 +162,7 @@ def ai_bounds(cands, cfg):
     return res
 
 
-def choose(cands, cfg):
+def choose(cands, cfg, duration=0):
     """Финальный список клипов: [{'start','end','words','why'}]."""
     want = int(cfg["clips_per_stream"])
     chosen = []
@@ -148,7 +170,7 @@ def choose(cands, cfg):
         try:
             ranked = sorted(ai_bounds(cands, cfg).items(), key=lambda kv: -kv[1][2])
             for i, (s, e, sc, why) in ranked:
-                if sc < 4 or len(chosen) >= want:
+                if sc < 4 or len(chosen) >= want or talk_factor(cands[i]["words"], s, e, duration) < .2:
                     continue
                 limit = cfg["max_clip_seconds"] * (2 if cfg.get("parts_enabled", True) else 1)
                 s = s if e - s <= limit else lead_in(cands[i]["words"], start_at(cands[i]["words"], e - limit))  # длинно — режем начало, а не концовку
@@ -159,7 +181,15 @@ def choose(cands, cfg):
             chosen = []
     if not chosen:
         stories = 0
-        for c in sorted(cands, key=lambda c: -c["score"])[:want]:
+        rated = []
+        for c in cands:
+            s, e = auto_bounds(c["peak"], c["words"], cfg, c.get("burst_end"))
+            rated.append((c["score"] * talk_factor(c["words"], s, e, duration), c))
+        rated.sort(key=lambda x: -x[0])
+        drop = [c for f, c in rated if f < c["score"] * .2]
+        if drop:
+            log(f"Убрал приветствия и прощания: {len(drop)}")
+        for c in [c for f, c in rated if f >= c["score"] * .2][:want] or [c for _, c in rated[:1]]:
             s, e = auto_bounds(c["peak"], c["words"], cfg, c.get("burst_end"), allow_story=stories < 1)
             if e - s > cfg["max_clip_seconds"] * 1.1:
                 stories += 1  # без ИИ — не больше одной истории частями на стрим

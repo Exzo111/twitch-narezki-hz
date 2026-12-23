@@ -187,7 +187,7 @@ def _process(source, cfg):
     loud = moments.loudness_per_second(wav)
     duration = source.duration or len(loud)
     want = int(cfg["clips_per_stream"])
-    n_cand = max(want + 4, min(want * 2 + 2, 32)) if ai.active(cfg) else want + 2  # больше 32 — запрос к нейросети слишком длинный
+    n_cand = max(want + 4, min(want * 2 + 2, 32)) if ai.active(cfg) else want + max(3, want // 4)  # больше 32 — запрос к нейросети слишком длинный
     clip_points = []
     if getattr(source, "vod_id", None):
         import twitch_api
@@ -227,6 +227,8 @@ def _process(source, cfg):
             words = [w for w in all_words if ws <= w["start"] <= we]
             bs = [pick.auto_bounds(m["peak"], words, cfg, m.get("burst_end"), allow_story=x) for x in (True, False)]
             a, b = max(0.0, min(q[0] for q in bs) - PAD - EARLY_PAD), min(duration, max(q[1] for q in bs) + PAD + 1)
+            if pick.talk_factor(words, *bs[1], duration) < .2:
+                return  # приветствие или прощание — в ролики не пойдёт
             if (a, b) in early:
                 return  # у соседних моментов границы совпали — этот кусок уже качается
             path = os.path.join(work, f"early_{len(early)}.mp4")
@@ -252,7 +254,7 @@ def _process(source, cfg):
         cands.append({**m, "win_start": ws, "words": [w for w in all_words if ws <= w["start"] <= we]})
     timer["субтитры"] = time.time() - t1
 
-    chosen = pick.split_parts(pick.choose(cands, cfg), cfg)
+    chosen = pick.split_parts(pick.choose(cands, cfg, duration), cfg)
     out_dir = next_output_dir(who or cfg.get("channel") or "стримы")
     CURRENT["out"] = out_dir
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]

@@ -13,6 +13,7 @@ import numpy as np
 import emotes
 import faces
 import link
+import note as caption  # «note» в этом файле занято подписью к фону
 import scene
 import swears
 from util import BACKGROUNDS, FONTS, STREAMER_BG, NO_WINDOW, WORK, ffmpeg_bin, ffprobe_bin, log, probe_duration, probe_size, run, video_encoder_args
@@ -22,7 +23,8 @@ OUT_W, OUT_H = 1080, 1920
 MONTAGE = ["top_height", "top_zoom", "target_mb", "clarity", "zoom_moments", "smooth", "glow", "game_layout", "speaker_switch", "speaker_speed",
            "subtitle_size", "subtitle_words", "subtitle_position", "subtitle_offset", "subtitle_outline", "subtitle_color", "subtitle_highlight",
            "subtitle_uppercase", "chat_overlay", "chat_pos", "chat_size", "chat_rows", "chat_seconds", "chat_bg", "chat_max", "mute_swears", "max_pause",
-           "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y"]
+           "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y",
+           "note_on", "note_text", "note_font", "note_size", "note_color", "note_style", "note_outline", "note_outline_color", "note_plate_color", "note_fade", "note_upper", "note_align", "note_angle", "note_pos", "note_x", "note_y", "note_when", "note_secs"]
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 
 
@@ -496,7 +498,7 @@ def _ass_esc(t):
     return str(t).replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def subtitle_y(cfg, top_h, badge=None):
+def subtitle_y(cfg, top_h, badge=None, sign=None):
     """Центр субтитров. badge — (верх, низ) плашки со ссылкой: если они на одном месте, субтитры встают под неё."""
     pos = cfg.get("subtitle_position", "middle")
     bot_h = OUT_H - top_h
@@ -505,10 +507,12 @@ def subtitle_y(cfg, top_h, badge=None):
     half = int(int(cfg.get("subtitle_size", 92)) * .55) + 6
     if badge and badge[0] - half < y < badge[1] + half:
         y = badge[1] + half if badge[1] + half < OUT_H - 80 else badge[0] - half
+    if sign and sign[0] - half < y < sign[1] + half:  # и под свою надпись
+        y = sign[1] + half if sign[1] + half < OUT_H - 80 else sign[0] - half
     return y
 
 
-def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None, game=False, badge=None, proj_dir=""):
+def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None, game=False, badge=None, proj_dir="", sign=None):
     """Чат на экране, метка «Часть N», «продолжение в профиле» и вспышка после хука."""
     out = []
     if hook_len > 0:  # короткая белая вспышка: «а теперь с начала»
@@ -536,16 +540,16 @@ def overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics=None, game=
         if game and not top:  # вебка маленькая — чат не закрывает лицо, а идёт вниз по игре
             top, y0 = True, top_h + 40
             an = 9 if right else 7
-        sy, half = subtitle_y(cfg, top_h, badge), int(cfg.get("subtitle_size", 92)) * 0.6 + 16
+        sy, half = subtitle_y(cfg, top_h, badge, sign), int(cfg.get("subtitle_size", 92)) * 0.6 + 16
         if not top and sy - half < y0 < sy + half + 200:
             y0 = int(sy - half)  # чат не налезает на субтитры
         if top and y0 - 20 < sy + half and sy - half < y0 + rows * step:
             y0 = int(sy + half + 10)
-        if badge:  # и на плашку со ссылкой тоже не налезает
-            if top and y0 < badge[1] + 10 and y0 + rows * step > badge[0]:
-                y0 = max(y0, badge[1] + 14)
-            elif not top and y0 > badge[0] - 14 and y0 - rows * step < badge[1]:
-                y0 = badge[0] - 14
+        for b in sorted((b for b in (badge, sign) if b), reverse=not top):  # и на плашку со ссылкой, и на надпись тоже не налезает
+            if top and y0 < b[1] + 10 and y0 + rows * step > b[0]:
+                y0 = max(y0, b[1] + 14)
+            elif not top and y0 > b[0] - 14 and y0 - rows * step < b[1]:
+                y0 = b[0] - 14
         shown, slot_end = 0, [0.0] * rows
         known = {k: os.path.join(proj_dir, v) for k, v in (proj.get("emotes") or {}).items()} if proj_dir else {}
         colors = ["&H00FF8C8C&", "&H0066D9FF&", "&H00A8FF8C&", "&H00FFB48C&", "&H00F08CFF&"]
@@ -678,7 +682,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         hw = output_words({**proj, "start": hook[0], "end": hook[1], "cuts": []}, [hook_seg])
         words_out = hw + words_out
     chat_pics = [] if _pil_ok() else None
-    plate = badge = None
+    plate = badge = text_pic = sign = None
     try:
         plate = link.image(cfg, proj.get("streamer") or "") if chat_pics is not None else None
     except Exception as e:
@@ -687,10 +691,18 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         px, py = link.place(cfg, top_h, plate.width, plate.height)
         badge = (py, py + plate.height)
         plate.save(os.path.join(proj_dir, "link.png"))
-    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics, game, badge, proj_dir)
+    try:
+        text_pic = caption.image(cfg, proj.get("streamer") or "") if chat_pics is not None else None
+    except Exception as e:
+        log(f"Надпись пропущена: {str(e)[:120]}")
+    if text_pic:
+        nx, ny = caption.place(cfg, top_h, text_pic.width, text_pic.height)
+        sign = (ny, ny + text_pic.height)
+        text_pic.save(os.path.join(proj_dir, "note.png"))
+    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics, game, badge, proj_dir, sign)
     pic_inputs, pic_chain = _chat_pictures(proj_dir, {**proj, "bg": bg}, chat_pics or [], cfg)
     ass = os.path.join(proj_dir, "subs.ass")
-    y = subtitle_y(cfg, top_h, badge)
+    y = subtitle_y(cfg, top_h, badge, sign)
     write_ass(ass, words_out, 0.0, total, cfg, y, extra)
 
     # куски идут по порядку — выбираем их одним проходом (select), а не отдельными trim + concat:
@@ -746,10 +758,16 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         gw, gh, gk = p["bot"]
         low = (f"[top0]{top_fx}[top];[gb]{crop(gw, gh, on_clip(gk))},scale={OUT_W}:{bot_h}:flags=lanczos,setsar=1,fps={fps_out}[bot];")
     link_fx = ""
-    if plate:  # плашка под субтитрами и чатом; её картинка — последний вход
+    if plate:  # плашка под субтитрами и чатом; её картинка — следующий вход
         n_in = (2 if bg.get("path") else 1) + pic_inputs.count("-i")
         link_fx = f"null[lk0];[lk0][{n_in}:v]overlay={px}:{py},"
         pic_inputs = [*pic_inputs, "-i", os.path.join(os.path.abspath(proj_dir), "link.png")]
+    if text_pic:
+        n_in = (2 if bg.get("path") else 1) + pic_inputs.count("-i")
+        w = caption.when(cfg, total)
+        show = f":enable='between(t,{w[0]:.3f},{w[1]:.3f})'" if w else ""
+        link_fx += f"null[nt0];[nt0][{n_in}:v]overlay={nx}:{ny}{show},"
+        pic_inputs = [*pic_inputs, "-i", os.path.join(os.path.abspath(proj_dir), "note.png")]
     graph = (
         "".join(parts) +
         (low if game else f"[top0]{top_fx}[top];[1:v]{ball_fit}scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"

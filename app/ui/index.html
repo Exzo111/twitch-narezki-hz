@@ -205,7 +205,7 @@ video:fullscreen,video:-webkit-full-screen{object-fit:contain!important;backgrou
 .own{display:none;padding:14px 18px;margin:0 0 26px}.own.on{display:block}.lock{opacity:.38;pointer-events:none;user-select:none}.insec .glob{display:none}
 .lk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}@media (max-width:1100px){.lk{grid-template-columns:1fr}}.lk-p{min-height:150px;align-self:start;position:sticky;top:214px;margin-top:14px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(#4a4650 0 50%,#8d7253 50% 100%);display:grid;place-items:center;overflow:hidden}.lk-p img{display:block}.lk-p span{color:#fffc;font-size:13px}
 .ics{display:flex;gap:8px;flex-wrap:wrap}.ics button{position:relative;width:44px;height:44px;padding:5px;border-radius:11px;border:1px solid var(--line);background:#0f0f10;color:var(--mute);cursor:pointer;display:grid;place-items:center}.ics button.on{border-color:#ececee;box-shadow:0 0 0 1px #ececee}.ics img{width:100%;height:100%;object-fit:contain}.ics u{position:absolute;right:-6px;top:-6px;width:18px;height:18px;border-radius:50%;background:#e5484d;color:#fff;font:700 11px/18px Manrope;text-decoration:none;display:none}.ics button:hover u{display:block}
-.ed-f .wide{grid-column:1/-1}.ed-f input[type=text]{height:42px}
+.ed-f .wide,.ed-f [data-e=note_font],.ed-f [data-e=note_pos]{grid-column:1/-1}.ed-f .seg{flex-wrap:wrap;max-width:100%}.ed-f .seg button{white-space:nowrap}.ed-f input[type=text]{height:42px}
 .ed-l{position:sticky;top:10px;align-self:start}
 .ed .phone canvas{position:absolute;inset:0;width:100%;height:100%;display:none;cursor:grab;touch-action:none}.ed .phone.live canvas{display:block}.ed .phone.live video{visibility:hidden}
 .ed-f .hide{display:none}
@@ -523,7 +523,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="bgpick" id="edBgs"></div>
       </div>
       <div class="card" style="margin-top:12px;padding:16px" id="edSet">
-        <div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Монтаж этого ролика</h2><span class="grow"></span><div class="seg sm" id="edTab"><button data-v="pic" class="on">Картинка</button><button data-v="sub">Субтитры</button><button data-v="chat">Чат</button><button data-v="link">Ссылка</button><button data-v="snd">Звук и паузы</button></div></div>
+        <div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Монтаж этого ролика</h2><span class="grow"></span><div class="seg sm" id="edTab"><button data-v="pic" class="on">Картинка</button><button data-v="sub">Субтитры</button><button data-v="chat">Чат</button><button data-v="link">Ссылка</button><button data-v="note">Надпись</button><button data-v="snd">Звук и паузы</button></div></div>
         <div class="ed-f" id="edF"></div>
         <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sm" id="edDef">Как в настройках</button><button class="btn sm" id="edSave" title="Новые нарезки будут делаться с этими настройками">Делать так все новые ролики</button></div>
       </div>
@@ -610,13 +610,15 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="pvwrap"><div class="pv" id="pv">
           <div class="pv-top" id="pvTop"><div class="pv-face"></div><div class="pv-face two"></div></div>
           <div class="pv-bot" id="pvBot"></div>
-          <div class="pv-chat" id="pvChat"></div><img id="pvLink" alt="" style="position:absolute;display:none">
+          <div class="pv-chat" id="pvChat"></div><img id="pvLink" alt="" style="position:absolute;display:none"><img id="pvNote" alt="" style="position:absolute;display:none">
           <div class="pv-sub" id="pvSub"></div>
         </div><p class="mute" style="font-size:12px;text-align:center;margin-top:8px">Так будет в ролике</p></div>
       </div>
     </div>
     <div class="card" style="grid-column:1/-1"><div class="row"><h2>Ссылка на экране</h2><span class="mute" style="font-size:12px">значок и текст, например ник на Twitch</span></div>
       <div class="lk"><div class="ed-f" id="lkF"></div><div class="lk-p" id="lkP"></div></div></div>
+    <div class="card" style="grid-column:1/-1"><div class="row"><h2>Надпись на экране</h2><span class="mute" style="font-size:12px">любой твой текст поверх ролика</span></div>
+      <div class="lk"><div class="ed-f" id="ntF"></div><div class="lk-p" id="ntP"></div></div></div>
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
         <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
@@ -677,7 +679,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="field"><label class="tog"><input type="checkbox" id="s-pauses"><i></i><span>Вырезать паузы<small>смех и звуки событий остаются</small></span></label></div>
         <div class="field" data-r="max_pause" data-min="0.3" data-max="1.5" data-step="0.1" data-u=" сек"><div class="lb"><div>Максимальная пауза <span>· длиннее — вырезается</span></div><output></output></div></div>
         <div class="field glob"><label class="tog"><input type="checkbox" id="s-notify"><i></i><span>Уведомление Windows, когда готово</span></label></div>
-        <div class="field glob"><label class="tog"><input type="checkbox" id="s-clips"><i></i><span>Учитывать клипы зрителей<small>если указаны ключи Twitch выше</small></span></label></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-clips"><i></i><span>Учитывать клипы зрителей<small>что вырезали зрители, то чаще попадёт и в твои ролики</small></span></label></div>
         <div class="field glob" data-r="project_keep_days" data-min="1" data-max="60" data-step="1" data-u=" дн"><div class="lb"><div>Хранить исходники для редактора <span>· потом удаляются, ролики остаются</span></div><output></output></div></div>
       </div>
     </div>
@@ -908,20 +910,29 @@ $('#strAdd').onclick = async () => { const t = $('#strIn').value.trim(); if (/tw
 $('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
 
 /* плашка со ссылкой: картинку рисует программа (link.py), место — как в link.place */
-const LKC = new Map(), LKI = {last: null, busy: false, next: null}, LKQ = ['on', 'text', 'icon', 'style', 'color', 'size', 'outline', 'outline_color', 'text_fade', 'icon_fade'];
-/* пока точная картинка рисуется, показываем прошлую, сразу растянутую до нужного размера: ползунок идёт плавно */
-function lkBadge(c, who, again){ if (!c.link_on) return null; const q = {}; LKQ.forEach(k => q['link_' + k] = c['link_' + k]); const key = JSON.stringify([q, who]);
-  if (LKC.has(key)) { const b = LKC.get(key); if (b) LKI.last = b; return b; }
-  LKI.next = {key, q, who, again}; if (!LKI.busy) lkLoad();
-  const b = LKI.last; if (!b) return null; const z = Math.min((c.link_size || 50) / b.size, Math.max(1, 1008 / b.w)); return {...b, w: b.w * z, h: b.h * z}; }
-async function lkLoad(){ LKI.busy = true; while (LKI.next) { const {key, q, who, again} = LKI.next; LKI.next = null; if (LKC.has(key)) continue; let d = null; try { d = await api().link_image(q, who || ''); } catch (e) {}
-    let b = null; if (d && d.img) { const i = new Image(); i.src = d.img; try { await i.decode(); b = {img: i, src: d.img, w: d.w, h: d.h, size: q.link_size || 50}; LKI.last = b; } catch (e) {} }
-    if (LKC.size > 150) LKC.delete(LKC.keys().next().value); LKC.set(key, b); again(); } LKI.busy = false; }
-const lkVis = (box, c) => ['link_outline', 'link_outline_color'].forEach(k => box.querySelector(`[data-e=${k}]`)?.classList.toggle('hide', c.link_style === 'plate'));
-function lkPlace(c, H, b){ const y = ({top: 190, bottom: 1440}[c.link_pos] ?? H) + (c.link_y || 0), x = 540 + (c.link_x || 0); return {x: Math.min(Math.max(8, x - b.w / 2), Math.max(8, 1072 - b.w)), y: Math.min(Math.max(8, y - b.h / 2), 1912 - b.h), w: b.w, h: b.h}; }
-function subPos(y, size, b){ y = Math.max(80, Math.min(1840, y)); const half = Math.floor(size * .55) + 6; if (b && b.y - half < y && y < b.y + b.h + half) y = b.y + b.h + half < 1840 ? b.y + b.h + half : b.y - half; return y; }
+const LKQ = ['on', 'text', 'icon', 'style', 'color', 'size', 'outline', 'outline_color', 'text_fade', 'icon_fade'], NTQ = ['on', 'text', 'font', 'size', 'color', 'style', 'outline', 'outline_color', 'plate_color', 'fade', 'upper', 'align', 'angle'];
+/* картинку рисует программа (link.py, note.py). Пока точная готовится, показываем прошлую, сразу растянутую до нужного размера: ползунок идёт плавно */
+function pics(pre, keys, size0, call){ const C = new Map(), I = {last: null, busy: false, next: null};
+  async function load(){ I.busy = true; while (I.next) { const {key, q, who, again} = I.next; I.next = null; if (C.has(key)) continue; let d = null; try { d = await call(q, who || ''); } catch (e) {}
+    let b = null; if (d && d.img) { const i = new Image(); i.src = d.img; try { await i.decode(); b = {img: i, src: d.img, w: d.w, h: d.h, size: q[pre + 'size'] || size0}; I.last = b; } catch (e) {} }
+    if (C.size > 150) C.delete(C.keys().next().value); C.set(key, b); again(); } I.busy = false; }
+  return (c, who, again) => { if (!c[pre + 'on']) return null; const q = {}; keys.forEach(k => q[pre + k] = c[pre + k]); const key = JSON.stringify([q, who]);
+    if (C.has(key)) { const b = C.get(key); if (b) I.last = b; return b; }
+    I.next = {key, q, who, again}; if (!I.busy) load();
+    const b = I.last; if (!b) return null; const z = Math.min((c[pre + 'size'] || size0) / b.size, Math.max(1, 1008 / b.w)); return {...b, w: b.w * z, h: b.h * z}; }; }
+const lkBadge = pics('link_', LKQ, 50, (q, w) => api().link_image(q, w)), ntBadge = pics('note_', NTQ, 64, (q, w) => api().note_image(q, w));
+const lkVis = (box, c) => { const hide = (k, on) => box.querySelector(`[data-e=${k}]`)?.classList.toggle('hide', on); ['link_outline', 'link_outline_color'].forEach(k => hide(k, c.link_style === 'plate'));
+  ['note_outline', 'note_outline_color'].forEach(k => hide(k, c.note_style === 'plate')); hide('note_plate_color', c.note_style !== 'plate'); hide('note_secs', !c.note_when || c.note_when === 'all'); };
+const boxAt = (x, y, b) => ({x: Math.min(Math.max(8, x - b.w / 2), Math.max(8, 1072 - b.w)), y: Math.min(Math.max(8, y - b.h / 2), Math.max(8, 1912 - b.h)), w: b.w, h: b.h});
+const lkPlace = (c, H, b) => boxAt(540 + (c.link_x || 0), ({top: 190, bottom: 1440}[c.link_pos] ?? H) + (c.link_y || 0), b);
+const ntPlace = (c, H, b) => boxAt(540 + (c.note_x || 0), ({seam: H, bottom: 1440, middle: 960}[c.note_pos] ?? 220) + (c.note_y || 0) + (c.link_on && c.link_pos === c.note_pos && !(c.note_x || c.note_y || c.link_x || c.link_y) ? Math.floor(b.h / 2) + (c.link_size || 50) + 14 : 0), b);
+function subPos(y, size, ...bs){ y = Math.max(80, Math.min(1840, y)); const half = Math.floor(size * .55) + 6; bs.forEach(b => { if (b && b.y - half < y && y < b.y + b.h + half) y = b.y + b.h + half < 1840 ? b.y + b.h + half : b.y - half; }); return y; }
 function lkDraw(){ fieldsTo($('#lkF'), EF.link, LK, (k, v) => { LK[k] = v; lkVis($('#lkF'), LK); lkShow(); }); lkVis($('#lkF'), LK); lkShow(); }
-function lkShow(){ const b = lkBadge(LK, SEC.who, lkShow), p = $('#lkP'); if (!LK.link_on) p.innerHTML = '<span>выключено</span>'; else if (b) { let i = p.querySelector('img'); if (!i) { i = new Image(); p.replaceChildren(i); } if (i.src !== b.src) i.src = b.src; i.style.width = b.w / 10.8 + '%'; } else p.innerHTML = '<span>впиши текст или выбери значок</span>'; preview(); }
+const picShow = (p, b, on, none) => { if (!on) p.innerHTML = '<span>выключено</span>'; else if (b) { let i = p.querySelector('img'); if (!i) { i = new Image(); p.replaceChildren(i); } if (i.src !== b.src) i.src = b.src; i.style.width = b.w / 10.8 + '%'; } else p.innerHTML = none; };
+function lkShow(){ picShow($('#lkP'), lkBadge(LK, SEC.who, lkShow), LK.link_on, '<span>впиши текст или выбери значок</span>'); preview(); }
+let NOTE = {}; const ntNew = c => { if (c.note_text === undefined || c.note_text === null) c.note_text = ''; return c; };
+function ntDraw(){ const set = (k, v) => { NOTE[k] = v; lkVis($('#ntF'), NOTE); ntShow(); }; fieldsTo($('#ntF'), EF.note, NOTE, set); lkVis($('#ntF'), NOTE); ntShow(); }
+function ntShow(){ picShow($('#ntP'), (NOTE.note_text || '').trim() ? ntBadge(NOTE, SEC.who, ntShow) : null, NOTE.note_on, '<span>напиши текст</span>'); preview(); }
 async function icAdd(f){ const u = await new Promise(q => { const z = new FileReader(); z.onload = () => q(z.result); z.readAsDataURL(f); }), d = await api().add_icon(u); if (!d.ok) return toast(d.error, 'error'); IC = d.icons; if (ED.d && $('#p-edit').classList.contains('on')) { setE('link_icon', d.id); renderF(); } else { LK.link_icon = d.id; lkDraw(); } toast('Значок добавлен', 'ok'); }
 document.addEventListener('paste', e => { if ($('#rep').classList.contains('show') || !($('#p-set').classList.contains('on') || $('#p-edit').classList.contains('on') && edTab === 'link')) return; const f = [...e.clipboardData.items].filter(x => x.kind === 'file' && x.type.startsWith('image/')).map(x => x.getAsFile()); if (f.length) { e.preventDefault(); icAdd(f[0]); } });
 
@@ -980,7 +991,7 @@ function fillSettings(){
   $('#s-upper').checked = !!s.subtitle_uppercase;
   $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false;
   $('#s-chat').checked = s.chat_overlay !== false;
-  $('#s-parts').checked = s.parts_enabled !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
+  $('#s-parts').checked = s.parts_enabled !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); NOTE = ntNew(Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('note_')))); ntDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-zoom').checked = !!s.zoom_moments; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
@@ -1011,7 +1022,9 @@ function preview(){
   const pos = segv('#s-pos', 'middle'); let y = pos === 'middle' ? top : pos === 'bottom' ? top + (1920 - top) / 2 : top / 2;
   const lb = lkBadge(LK, SEC.who, preview), li = $('#pvLink'); li.style.display = lb ? 'block' : 'none'; let bb = null;
   if (lb) { bb = lkPlace(LK, top, lb); if (li.src !== lb.src) li.src = lb.src; Object.assign(li.style, {left: bb.x * k + 'px', top: bb.y * k + 'px', width: lb.w * k + 'px'}); }
-  y = subPos(y + rv('subtitle_offset'), rv('subtitle_size'), bb);
+  const nb = (NOTE.note_text || '').trim() ? ntBadge(NOTE, SEC.who, preview) : null, ni = $('#pvNote'); ni.style.display = nb ? 'block' : 'none'; let nbb = null;
+  if (nb) { nbb = ntPlace({...LK, ...NOTE}, top, nb); if (ni.src !== nb.src) ni.src = nb.src; Object.assign(ni.style, {left: nbb.x * k + 'px', top: nbb.y * k + 'px', width: nb.w * k + 'px'}); }
+  y = subPos(y + rv('subtitle_offset'), rv('subtitle_size'), bb, nbb);
   const n = +segv('#s-words', '1'), col = '#' + segv('#s-col', 'FFFFFF'), hl = '#' + segv('#s-hl', 'FFE14D');
   $('#hlField').style.opacity = n > 1 ? 1 : .4;
   const up = $('#s-upper').checked, words = ['ну', 'ты', 'видел'].slice(0, n).map(w => up ? w.toUpperCase() : w);
@@ -1108,7 +1121,7 @@ $('#s-auto').onchange = async e => { const on = await api().set_autostart(e.targ
 function setData(){
   const d = {subtitle_uppercase: $('#s-upper').checked,
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
-             ...LK, chat_overlay: $('#s-chat').checked,
+             ...LK, ...NOTE, chat_overlay: $('#s-chat').checked,
              parts_enabled: $('#s-parts').checked, game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
              telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', zoom_moments: $('#s-zoom').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
@@ -1276,11 +1289,17 @@ const EF = {pic: [['r','top_height','Высота стримера',700,1200,10,
   link: [['t','link_on','Показывать ссылку','значок и текст поверх ролика'],['x','link_text','Текст','{ник} заменится на ник стримера'],['i','link_icon','Значок'],['s','link_pos','Где',[['seam','На стыке'],['top','Вверху'],['bottom','Внизу']]],['s','link_style','Вид',[['plain','С обводкой'],['plate','На плашке']]],
     ['r','link_size','Размер',24,100,1,''],['c','link_color','Цвет текста'],['r','link_outline','Толщина обводки',0,25,1,'','0 — без обводки'],['c','link_outline_color','Цвет обводки','',['000000','FFFFFF','9146FF','E5484D','2F6BFF','1F9D55','FFB240']],
     ['r','link_text_fade','Прозрачность текста',0,90,1,'%'],['r','link_icon_fade','Прозрачность значка',0,90,1,'%'],['r','link_x','Сдвиг вбок',-500,500,2,' px'],['r','link_y','Сдвиг по высоте',-900,900,2,' px','минус — выше']],
+  note: [['t','note_on','Показывать надпись','текст поверх ролика'],['X','note_text','Текст','Enter — новая строка, {ник} — ник стримера'],
+    ['s','note_font','Шрифт',[['arial','Обычный'],['black','Жирный'],['impact','Impact'],['comic','Комикс'],['script','От руки'],['mono','Печатный']]],['s','note_pos','Где',[['top','Вверху'],['middle','В центре'],['seam','На стыке'],['bottom','Внизу']]],
+    ['r','note_size','Размер',24,180,1,''],['c','note_color','Цвет текста','',['FFFFFF','000000','FFE14D','FFB240','FF5C8A','9E8CFF','7CFFB2','6ED3FF']],['s','note_style','Вид',[['plain','С обводкой'],['plate','На плашке']]],['s','note_align','Строки',[['left','Слева'],['center','По центру'],['right','Справа']]],
+    ['r','note_outline','Толщина обводки',0,25,1,'','0 — без обводки'],['c','note_outline_color','Цвет обводки','',['000000','FFFFFF','9146FF','E5484D','2F6BFF','1F9D55','FFB240']],['c','note_plate_color','Цвет плашки','',['000000','FFFFFF','9146FF','E5484D','2F6BFF','1F9D55','FFB240']],
+    ['r','note_fade','Прозрачность',0,90,1,'%'],['r','note_angle','Наклон',-45,45,1,'°'],['t','note_upper','ЗАГЛАВНЫМИ',''],
+    ['s','note_when','Когда показывать',[['all','Весь ролик'],['start','В начале'],['end','В конце']]],['r','note_secs','Сколько секунд',1,30,1,' сек'],['r','note_x','Сдвиг вбок',-500,500,2,' px'],['r','note_y','Сдвиг по высоте',-900,900,2,' px','минус — выше']],
   snd: [['t','mute_swears','Тишина на мате','слова, отмеченные красным в субтитрах'],['r','max_pause','Максимальная пауза',.3,1.5,.1,' сек','потом нажми «Убрать паузы»']]};
 let edTab = 'pic', lookT = 0, lookN = 0, pvRaf = 0;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)), clone = o => JSON.parse(JSON.stringify(o));
 function edView(v){ $$('#edView button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); $('.ed .phone').classList.toggle('live', v === 'pv');
-  $('#edPvT').textContent = v === 'pv' ? 'Двигай картинку мышкой, колёсиком меняй масштаб. Ссылку и полоску между верхом и низом тоже можно тянуть' : 'Так ролик выглядит сейчас';
+  $('#edPvT').textContent = v === 'pv' ? 'Двигай картинку мышкой, колёсиком меняй масштаб. Ссылку, надпись и полоску между верхом и низом тоже можно тянуть' : 'Так ролик выглядит сейчас';
   if (v === 'pv') { $('#edClip').pause(); if (!pvRaf) pvRaf = requestAnimationFrame(pvLoop); } else if (pvRaf) { cancelAnimationFrame(pvRaf); pvRaf = 0; Object.values(PVB).forEach(x => x.pause && x.pause()); } }
 const pvShow = () => { if (!pvRaf) edView('pv'); };
 function lookOpen(d){ IC = d.icons || IC; ED.cfg = {...d.cfg}; ED.frame = clone(d.frame || {mode: 'auto'}); ED.look = null; edView('clip'); renderF(); renderFrame(); seekSrc(d.start + .5); lookLoad(); }
@@ -1330,8 +1349,8 @@ function grab(el, start){ el.onpointerdown = e => { if (!ED.look || e.button) re
   grab($(s + ' i'), () => { own(); pvShow(); const t = $('#edSrc').currentTime, q = rects(t)[w]; return dx => { sizeF(w, q.w + dx / ED.k); const p = ED.frame[w], nw = p.w, h = nw * q.h / q.w; moveF(w, 0, 0, [q.x + nw / 2, q.y + h / 2]); }; });
   $(s).addEventListener('wheel', e => { e.preventDefault(); own(); pvShow(); sizeF(w, ED.frame[w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); });
 { const c = $('#edPv'), part = e => { const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * 1920, H = topH(); return {y, H, k: 1080 / r.width, seam: Math.abs(y - H) < 34, w: y < H ? 'top' : 'bot'}; };
-  const hit = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1080, y = (e.clientY - r.top) / r.height * 1920, b = ED.bb; return b && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; };
-  grab(c, e => { const p = part(e); if (hit(e)) { const x0 = ED.cfg.link_x || 0, y0 = ED.cfg.link_y || 0; return (dx, dy) => { ED.cfg.link_x = clamp(Math.round((x0 + dx * p.k) / 2) * 2, -500, 500); ED.cfg.link_y = clamp(Math.round((y0 + dy * p.k) / 2) * 2, -900, 900); if (edTab === 'link') renderF(); }; }
+  const hit = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1080, y = (e.clientY - r.top) / r.height * 1920, inb = b => b && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; return inb(ED.nb) ? 'note' : inb(ED.bb) ? 'link' : ''; };
+  grab(c, e => { const p = part(e); const h = hit(e); if (h) { const x0 = ED.cfg[h + '_x'] || 0, y0 = ED.cfg[h + '_y'] || 0; return (dx, dy) => { ED.cfg[h + '_x'] = clamp(Math.round((x0 + dx * p.k) / 2) * 2, -500, 500); ED.cfg[h + '_y'] = clamp(Math.round((y0 + dy * p.k) / 2) * 2, -900, 900); if (edTab === h) renderF(); }; }
     if (p.seam) { const h0 = p.H; return (dx, dy) => { const h = Math.round((h0 + dy * p.k) / 10) * 10; if (edMode() === 'game') { own(); ED.frame.top_h = clamp(h, 400, 1400); renderFrame(); } else { ED.cfg.top_height = clamp(h, 700, 1200); renderF(); lookSoon(); renderFrame(); } }; }
     if (p.w === 'bot' && edMode() !== 'game') return null; own(); const q = rects($('#edSrc').currentTime)[p.w], s0 = [q.x + q.w / 2, q.y + q.h / 2], z = q.w / 1080 * p.k; return (dx, dy) => moveF(p.w, -dx * z, -dy * z, s0); });
   c.addEventListener('mousemove', e => { const p = part(e); c.style.cursor = hit(e) ? 'move' : p.seam ? 'ns-resize' : p.w === 'bot' && edMode() !== 'game' ? 'default' : 'grab'; });
@@ -1340,12 +1359,13 @@ $$('#edView button').forEach(b => b.onclick = () => { if (b.dataset.v === 'clip'
 $('#edSrc').addEventListener('seeked', () => { if (ED.d) renderFrame(); }); window.addEventListener('resize', () => { if (ED.d) placeF(); });
 /* поля настроек */
 const lookSoon = () => { clearTimeout(lookT); lookT = setTimeout(lookLoad, 350); };
-function setE(k, v){ ED.cfg[k] = v; if (k === 'link_style') lkVis($('#edF'), ED.cfg); if (['top_height', 'top_zoom', 'speaker_switch', 'speaker_speed'].includes(k)) lookSoon(); if (k === 'top_height') renderFrame(); pvShow(); }
+function setE(k, v){ ED.cfg[k] = v; if (/^(link|note)_(style|when)$/.test(k)) lkVis($('#edF'), ED.cfg); if (['top_height', 'top_zoom', 'speaker_switch', 'speaker_speed'].includes(k)) lookSoon(); if (k === 'top_height') renderFrame(); pvShow(); }
 function fieldsTo(box, list, C, set){ box.innerHTML = '';
   list.forEach(([ty, k, n, ...a]) => { const f = document.createElement('div'), v = C[k]; f.className = 'field'; f.dataset.e = k; const lb = h => `<div class="lb"><div>${n}${h ? ` <span>· ${h}</span>` : ''}</div>`;
     if (ty === 'r') { const [lo, hi, st, u, h] = a; f.dataset.step = st; f.dataset.u = u; f.innerHTML = lb(h) + `<output></output></div><input type="range" min="${lo}" max="${hi}" step="${st}">`; const i = f.querySelector('input'); i.value = v ?? lo; paint(f, i); i.oninput = () => { paint(f, i); set(k, +i.value); }; }
     else if (ty === 't') { f.innerHTML = `<label class="tog"><input type="checkbox"><i></i><span>${n}${a[0] ? `<small>${a[0]}</small>` : ''}</span></label>`; const i = f.querySelector('input'); i.checked = !!v; i.onchange = () => set(k, i.checked); }
     else if (ty === 'x') { f.innerHTML = lb(a[0]) + '</div><input type="text" maxlength="60" placeholder="twitch: {ник}">'; const i = f.querySelector('input'); i.value = v ?? ''; i.oninput = () => set(k, i.value); }
+    else if (ty === 'X') { f.classList.add('wide'); f.innerHTML = lb(a[0]) + '</div><textarea maxlength="200" rows="2" spellcheck="false" placeholder="Например: ждите до конца 😳"></textarea>'; const i = f.querySelector('textarea'); i.value = v ?? ''; i.oninput = () => { const on = box.querySelector('[data-e=note_on] input'); if (on && !on.checked && i.value.trim()) { on.checked = true; set('note_on', true); } set(k, i.value); }; }
     else if (ty === 'i') { f.classList.add('wide'); f.innerHTML = lb('свою картинку можно вставить через Ctrl+V') + '</div><div class="ics"></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden>'; const b = f.querySelector('.ics'), inp = f.querySelector('input');
       const add = (id, inner, title) => { const e = document.createElement('button'); e.innerHTML = inner; e.title = title; e.className = (v || '') === id ? 'on' : ''; e.onclick = async ev => { if (ev.target.tagName === 'U') { if (!await ask('Удалить значок?', 'Он уйдёт в Корзину. В уже готовых роликах останется.', 'Удалить')) return; IC = await api().delete_icon(id); if (C[k] === id) set(k, ''); fieldsTo(box, list, C, set); return; } b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, id); }; b.append(e); };
       add('', '<svg class="i"><use href="#i-x"/></svg>', 'Без значка'); IC.forEach(x => typeof x === 'string' ? add(x, `<img src="icons/${x}.png" alt="">`, x) : add(x.id, `<img src="${x.img}" alt=""><u>✕</u>`, 'Свой значок'));
@@ -1374,7 +1394,8 @@ function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').g
   const gl = (C.glow || 0) / 100; if (gl) { const g = pvG.getContext('2d'), th = Math.floor(200 - 70 * gl), sl = 255 / (255 - th), ct = 1 + 2 * th / (255 - th); g.filter = `brightness(${sl / ct}) contrast(${ct})`; g.drawImage(c.canvas, 0, 0, 270, 480); g.filter = 'none';
     c.save(); c.globalCompositeOperation = 'screen'; c.globalAlpha = .35 + .6 * gl; [6, 28].forEach(r => { c.filter = `blur(${r}px)`; c.drawImage(pvG, 0, 0, 1080, 1920); }); c.restore(); }
   /* субтитры */
-  const pos = C.subtitle_position || 'middle', lb = lkBadge(C, ED.d.streamer, () => {}), bb = ED.bb = lb ? lkPlace(C, H, lb) : null, sy = subPos((pos === 'middle' ? H : pos === 'bottom' ? H + B / 2 : H / 2) + (C.subtitle_offset || 0), C.subtitle_size || 92, bb), n = C.subtitle_words || 1; let gr = [], cur = null; if (bb) c.drawImage(lb.img, bb.x, bb.y, bb.w, bb.h);
+  const pos = C.subtitle_position || 'middle', lb = lkBadge(C, ED.d.streamer, () => {}), bb = ED.bb = lb ? lkPlace(C, H, lb) : null, nt = (C.note_text || '').trim() ? ntBadge(C, ED.d.streamer, () => {}) : null, nb = nt ? ntPlace(C, H, nt) : null, sy = subPos((pos === 'middle' ? H : pos === 'bottom' ? H + B / 2 : H / 2) + (C.subtitle_offset || 0), C.subtitle_size || 92, bb, nb), n = C.subtitle_words || 1; let gr = [], cur = null; if (bb) c.drawImage(lb.img, bb.x, bb.y, bb.w, bb.h);
+  { const T = keptLen(), o = outT(t), S = C.note_secs || 4, w = C.note_when, on = w === 'start' && S < T ? o <= S : w === 'end' && S < T ? o >= T - S : true; ED.nb = nb && on ? nb : null; if (ED.nb) c.drawImage(nt.img, nb.x, nb.y, nb.w, nb.h); }
   for (const w of ED.words) { if (w.e < ED.start || w.t > ED.end || inCut((w.t + w.e) / 2)) continue; const l = gr[gr.length - 1]; if (!l || l.length >= n || w.t - l[l.length - 1].e > .6 || /[.!?…]$/.test(l[l.length - 1].text.trim())) gr.push([w]); else l.push(w); }
   cur = gr.find(g => t >= g[0].t - .03 && t < Math.max(g[g.length - 1].e, g[0].t + .25)) || (!ED.playing && gr.slice().sort((a, b) => Math.abs(a[0].t - t) - Math.abs(b[0].t - t))[0]);
   const sz = C.subtitle_size || 92; if (cur) { const tx = cur.map(w => { let s = w.text.replace(/[.,!?…]+$/, ''); if (w.mute && C.mute_swears && s.length > 2) s = s[0] + '*'.repeat(s.length - 2) + s.slice(-1); return C.subtitle_uppercase ? s.toUpperCase() : s; }), now = cur.findIndex(w => t < w.e);
@@ -1382,7 +1403,7 @@ function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').g
     tx.forEach((s, i) => { if (C.subtitle_outline) { c.lineWidth = C.subtitle_outline * 2; c.strokeStyle = '#000'; c.strokeText(s, x, sy); } c.fillStyle = '#' + (n > 1 && i === (now < 0 ? tx.length - 1 : now) ? C.subtitle_highlight : C.subtitle_color); c.fillText(s, x, sy); x += ws[i] + sp; }); }
   /* чат: та же очередь строк, что в render.py (overlay_lines) */
   if (ED.chatOn) { const cs = C.chat_size || 40, rows = C.chat_rows || 3, st = Math.floor(cs * 1.75), right = C.chat_pos[0] === 'r', gm = !!q.bot && C.chat_pos[1] !== 't', up = gm || C.chat_pos[1] === 't', half = sz * .6 + 16, tot = keptLen(), slot = Array(rows).fill(0), o = outT(t); let y0 = gm ? H + 40 : up ? (ED.d.part ? 130 : 50) : H - 60, last = -9, k = 0;
-    if (!up && sy - half < y0 && y0 < sy + half + 200) y0 = sy - half; if (up && y0 - 20 < sy + half && sy - half < y0 + rows * st) y0 = sy + half + 10; if (bb && up && y0 < bb.y + bb.h + 10 && y0 + rows * st > bb.y) y0 = Math.max(y0, bb.y + bb.h + 14); if (bb && !up && y0 > bb.y - 14 && y0 - rows * st < bb.y + bb.h) y0 = bb.y - 14; c.font = `700 ${cs * .82}px Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left';
+    if (!up && sy - half < y0 && y0 < sy + half + 200) y0 = sy - half; if (up && y0 - 20 < sy + half && sy - half < y0 + rows * st) y0 = sy + half + 10; [bb, nb].filter(Boolean).sort((a, b) => up ? a.y - b.y : b.y - a.y).forEach(b => { if (up && y0 < b.y + b.h + 10 && y0 + rows * st > b.y) y0 = Math.max(y0, b.y + b.h + 14); else if (!up && y0 > b.y - 14 && y0 - rows * st < b.y + b.h) y0 = b.y - 14; }); c.font = `700 ${cs * .82}px Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left';
     for (const m of ED.d.chat || []) { if (ED.chatOff.has(m.i) || m.t < ED.start || m.t > ED.end || inCut(m.t)) continue; const a = outT(m.t); if (a - last < .45 || k >= C.chat_max || a > tot - .8) continue; const r = slot.findIndex(z => z <= a); if (r < 0) continue; last = a; k++; slot[r] = a + C.chat_seconds; if (o < a || o > slot[r]) continue;
       const nk = m.nick + ':', nw = c.measureText(nk).width + cs * .3, w = Math.min(1000, nw + c.measureText(m.msg).width), h = cs * 1.4, x = right ? 1040 - w - 28 : 40, y = up ? y0 + r * st : y0 - r * st - h; c.fillStyle = `rgba(0,0,0,${(C.chat_bg ?? 55) / 100})`; c.beginPath(); c.roundRect(x, y, w + 28, h, 14); c.fill();
       c.fillStyle = ['#8c8cff', '#ffd966', '#8cffa8', '#8cb4ff', '#ff8cf0'][[...m.nick].reduce((s, z) => s + z.charCodeAt(0), 0) % 5]; c.fillText(nk, x + 14, y + h / 2); c.fillStyle = '#fff'; c.fillText(m.msg, x + 14 + nw, y + h / 2, w - nw + 2); } } }

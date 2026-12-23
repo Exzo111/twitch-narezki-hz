@@ -104,6 +104,24 @@ DEFAULTS = {
     "link_size": 50,
     "link_x": 0,
     "link_y": 0,
+    "note_on": False,  # своя надпись на экране (note.py)
+    "note_text": "",
+    "note_font": "arial",
+    "note_size": 64,
+    "note_color": "FFFFFF",
+    "note_style": "plain",
+    "note_outline": 10,  # % от размера
+    "note_outline_color": "000000",
+    "note_plate_color": "000000",
+    "note_fade": 0,  # прозрачность, %
+    "note_upper": False,
+    "note_align": "center",
+    "note_angle": 0,
+    "note_pos": "top",
+    "note_x": 0,
+    "note_y": 0,
+    "note_when": "all",  # all — весь ролик, start — начало, end — конец
+    "note_secs": 4,
     "profiles": {},  # разделы стримеров: {ник: {own, own_bg, balls, game_frame, cfg}}
 }
 

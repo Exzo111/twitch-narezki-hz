@@ -33,7 +33,8 @@ SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_sec
                 "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
                 "chat_size", "chat_pos", "chat_rows", "chat_seconds", "chat_bg", "chat_max",
                 "smooth", "glow", "clarity", "zoom_moments", "game_layout",
-                "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y"]
+                "link_on", "link_text", "link_icon", "link_style", "link_color", "link_outline", "link_outline_color", "link_text_fade", "link_icon_fade", "link_pos", "link_size", "link_x", "link_y",
+                "note_on", "note_text", "note_font", "note_size", "note_color", "note_style", "note_outline", "note_outline_color", "note_plate_color", "note_fade", "note_upper", "note_align", "note_angle", "note_pos", "note_x", "note_y", "note_when", "note_secs"]
 # что из настроек может быть своим у каждого стримера (раздел «Стримеры»); остальное — общее для программы
 OWN_KEYS = ["clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds", "chat_delay_seconds", "cut_pauses", "parts_enabled",
             "subtitle_quality", "subtitle_dictionary"]  # + render.MONTAGE
@@ -373,13 +374,21 @@ class Api:
 
     def link_image(self, cfg, who=None):
         """Плашка картинкой — для предпросмотра в настройках и редакторе (та же, что попадёт в ролик)."""
-        import io
         import link
-        c = {**self._cfg, **self._clean(cfg or {}, [k for k in SETTING_KEYS if k.startswith("link_")])}
+        return self._picture(link.image, "link_", cfg, who)
+
+    def note_image(self, cfg, who=None):
+        """То же для своей надписи."""
+        import note
+        return self._picture(note.image, "note_", cfg, who)
+
+    def _picture(self, draw, prefix, cfg, who):
+        import io
+        c = {**self._cfg, **self._clean(cfg or {}, [k for k in SETTING_KEYS if k.startswith(prefix)])}
         try:
-            im = link.image(c, self._who if who is None else who)
+            im = draw(c, self._who if who is None else who)
         except Exception as e:
-            log(f"Плашка: {str(e)[:150]}")
+            log(f"Предпросмотр: {str(e)[:150]}")
             im = None
         if not im:
             return None
@@ -1315,15 +1324,20 @@ class Api:
     INTS = {"clips_per_stream", "min_clip_seconds", "max_clip_seconds", "chat_delay_seconds", "top_height",
             "subtitle_size", "watch_interval_minutes", "project_keep_days", "target_mb", "speaker_speed",
             "subtitle_words", "subtitle_offset", "subtitle_outline", "chat_size", "chat_rows", "chat_bg", "chat_max", "glow", "clarity",
-            "link_size", "link_x", "link_y", "link_outline", "link_text_fade", "link_icon_fade"}
+            "link_size", "link_x", "link_y", "link_outline", "link_text_fade", "link_icon_fade",
+            "note_size", "note_outline", "note_fade", "note_angle", "note_x", "note_y", "note_secs"}
     FLOATS = {"end_padding_seconds", "top_zoom", "max_pause", "chat_seconds"}
     BOOLS = {"subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses", "speaker_switch", "hook_enabled",
-             "chat_overlay", "parts_enabled", "telegram_commands", "zoom_moments", "link_on"}
+             "chat_overlay", "parts_enabled", "telegram_commands", "zoom_moments", "link_on", "note_on", "note_upper"}
+
+    ONE_OF = {"note_font": ("arial", "black", "impact", "comic", "script", "mono"), "note_style": ("plain", "plate"), "note_align": ("left", "center", "right"),
+              "note_pos": ("top", "seam", "bottom", "middle"), "note_when": ("all", "start", "end")}
 
     @classmethod
     def _clean(cls, data, keys):
         """Значения настроек из окна: приводим к нужному виду, непонятные пропускаем."""
         import re
+        self_one = cls.ONE_OF
         new = {}
         for k in keys:
             if k not in data:
@@ -1340,7 +1354,7 @@ class Api:
                     v = "strong" if v == "strong" else "off"
                 elif k == "game_layout":
                     v = v if v in ("off", "on") else "auto"
-                elif k in ("subtitle_color", "subtitle_highlight", "link_color", "link_outline_color"):
+                elif k in ("subtitle_color", "subtitle_highlight", "link_color", "link_outline_color", "note_color", "note_outline_color", "note_plate_color"):
                     v = str(v).strip().lstrip("#").upper()
                     if not re.fullmatch(r"[0-9A-F]{6}", v):
                         continue
@@ -1349,6 +1363,11 @@ class Api:
                         continue
                 elif k == "link_pos":
                     v = v if v in ("top", "bottom") else "seam"
+                elif k in self_one:
+                    if v not in self_one[k]:
+                        continue
+                elif k == "note_text":
+                    v = str(v).replace("\r", "")[:200]
                 elif k == "link_style":
                     v = "plate" if v == "plate" else "plain"
                 elif k == "channel":
@@ -1436,10 +1455,10 @@ class Api:
         self._import = got
         cur, new = for_streamer(self._cfg, who), got["settings"]
         words = share.join_words(cur.get("subtitle_dictionary"), new.get("subtitle_dictionary"))
-        n = sum(new[k] != cur.get(k) for k in new if k not in ("subtitle_dictionary", "link_text")) + bool(got["icon"])
-        theirs = new.get("link_text", cur.get("link_text"))
+        n = sum(new[k] != cur.get(k) for k in new if k not in ("subtitle_dictionary", "link_text", "note_text")) + bool(got["icon"])
+        texts = [new[k] for k in ("link_text", "note_text") if new.get(k) and new[k] != cur.get(k)]
         return {"ok": True, "name": got["name"], "changes": n, "words": len(words) > len(cur.get("subtitle_dictionary") or ""),
-                "text": theirs if theirs != cur.get("link_text") else "",
+                "text": " · ".join(" ".join(t.split()) for t in texts),
                 "balls": bool(got["balls"] is not None and (not who or self._profile(who).get("own_bg")) and got["balls"] != list(cur.get("balls") or [])),
                 "turn_on": bool(who and not self._profile(who).get("own")),
                 "own": [c for c in self._channels() if self._profile(c).get("own")] if not who else []}
@@ -1457,6 +1476,7 @@ class Api:
         new = dict(got["settings"])
         if not take_text:
             new.pop("link_text", None)
+            new.pop("note_text", None)
         if "subtitle_dictionary" in new:
             new["subtitle_dictionary"] = share.join_words(cur.get("subtitle_dictionary"), new["subtitle_dictionary"])
         if got["icon"]:

@@ -14,9 +14,10 @@ LIMITS = {"clips_per_stream": (3, 20), "min_clip_seconds": (8, 30), "max_clip_se
           "top_height": (700, 1200), "top_zoom": (1, 1.8), "target_mb": (12, 60), "clarity": (0, 100), "glow": (0, 100), "subtitle_size": (50, 140),
           "subtitle_words": (1, 3), "subtitle_offset": (-400, 400), "subtitle_outline": (0, 16), "chat_size": (28, 64), "chat_rows": (1, 5),
           "chat_seconds": (1.5, 5), "chat_bg": (0, 100), "chat_max": (4, 30), "speaker_speed": (1, 10), "max_pause": (.3, 1.5),
-          "link_size": (24, 100), "link_outline": (0, 25), "link_text_fade": (0, 90), "link_icon_fade": (0, 90), "link_x": (-500, 500), "link_y": (-900, 900)}
+          "link_size": (24, 100), "link_outline": (0, 25), "link_text_fade": (0, 90), "link_icon_fade": (0, 90), "link_x": (-500, 500), "link_y": (-900, 900),
+          "note_size": (24, 180), "note_outline": (0, 25), "note_fade": (0, 90), "note_angle": (-45, 45), "note_x": (-500, 500), "note_y": (-900, 900), "note_secs": (1, 30)}
 ONE_OF = {"subtitle_quality": ("fast", "good", "best"), "subtitle_position": ("middle", "bottom", "top")}
-TEXT = {"link_text": 60, "subtitle_dictionary": 2000}
+TEXT = {"link_text": 60, "note_text": 200, "subtitle_dictionary": 2000}
 
 
 class BadFile(Exception):
@@ -65,7 +66,7 @@ def unpack(raw, clean, bools):
         elif k in bools and not isinstance(v, bool) or k in ONE_OF and v not in ONE_OF[k]:
             continue
         elif k in TEXT:
-            v = re.sub(r"[\x00-\x1f]+", " ", str(v))[:TEXT[k]]
+            v = re.sub(r"[\x00-\x09\x0b-\x1f]+" if k == "note_text" else r"[\x00-\x1f]+", " ", str(v))[:TEXT[k]]
         got[k] = v
     got = clean(got, keys())
     if got.get("min_clip_seconds", 0) >= got.get("max_clip_seconds", 999):
