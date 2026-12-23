@@ -549,7 +549,7 @@ class App(BaseTk):
 
         c = section("Канал и ролики")
         entry(c, "channel", "Канал Twitch")
-        slider(c, "clips_per_stream", "Роликов со стрима", 3, 15, 1)
+        slider(c, "clips_per_stream", "Роликов со стрима", 3, 20, 1)
         slider(c, "min_clip_seconds", "Мин. длина, сек", 8, 30, 1)
         slider(c, "max_clip_seconds", "Макс. длина, сек", 20, 90, 1)
         slider(c, "end_padding_seconds", "Запас в конце, сек", 0, 5, 0.5, "{:.1f}")

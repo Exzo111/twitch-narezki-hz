@@ -185,7 +185,7 @@ def _process(source, cfg):
     loud = moments.loudness_per_second(wav)
     duration = source.duration or len(loud)
     want = int(cfg["clips_per_stream"])
-    n_cand = want * 2 + 2 if ai.active(cfg) else want + 2
+    n_cand = max(want + 4, min(want * 2 + 2, 32)) if ai.active(cfg) else want + 2  # больше 32 — запрос к нейросети слишком длинный
     clip_points = []
     if getattr(source, "vod_id", None):
         import twitch_api

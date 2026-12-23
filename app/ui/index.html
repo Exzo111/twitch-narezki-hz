@@ -536,7 +536,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="spd-c" id="spdC"></div></div>
   <div class="sets">
     <div class="card"><h2>Ролики</h2>
-      <div class="field" data-r="clips_per_stream" data-min="3" data-max="15" data-step="1"><div class="lb">Роликов со стрима<output></output></div></div>
+      <div class="field" data-r="clips_per_stream" data-min="3" data-max="20" data-step="1"><div class="lb"><div>Роликов со стрима <span>· на коротком стриме может набраться меньше</span></div><output></output></div></div>
       <div class="field" data-r="min_clip_seconds" data-min="8" data-max="30" data-step="1" data-u=" сек"><div class="lb">Минимальная длина<output></output></div></div>
       <div class="field" data-r="max_clip_seconds" data-min="20" data-max="90" data-step="1" data-u=" сек"><div class="lb">Максимальная длина<output></output></div></div>
       <div class="field" data-r="end_padding_seconds" data-min="0" data-max="5" data-step="0.5" data-u=" сек"><div class="lb"><div>Запас в конце <span>· чтобы не обрезать реакцию</span></div><output></output></div></div>
@@ -1027,7 +1027,7 @@ function spdCost(c){ const S = SP || {nvidia: true, gpu: true, parallel: 3, own:
   const on = BL.filter(x => x.on).length, len = c.min + .45 * (Math.max(c.max, c.min) - c.min), draw = Math.min(c.clips * on / Math.max(1, on + S.own), c.balls) * 90;
   return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw; }
 function spdShow(){ if (!$('[data-r="clarity"] input')) return; const c = spdNow(), t = spdCost(c), lite = {clips: 3, min: 8, max: 20, clarity: false, zoom: false, glow: false, smooth: false, q: 'fast', balls: 0};
-  const lo = spdCost(lite), hi = spdCost({clips: 15, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
+  const lo = spdCost(lite), hi = spdCost({clips: 20, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
   const col = `hsl(${Math.round(130 * (1 - p) ** 1.05)} 75% 52%)`, box = $('#spd'); box.style.setProperty('--p', p * 100 + '%'); box.style.setProperty('--c', col);
   $('#spdL').textContent = p < .25 ? 'очень быстро' : p < .45 ? 'быстро' : p < .62 ? 'средне' : p < .8 ? 'долго' : 'очень долго';
   $('#spdM').textContent = SP && SP.last ? `нарезка займёт ${hms(t)}, без скачивания звука` : 'точное время появится после первой нарезки';
