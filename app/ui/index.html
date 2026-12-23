@@ -423,8 +423,8 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
   <div class="seg sm" id="cutT"><button data-v="vod" class="on">Нарезать стрим</button><button data-v="links">Готовые клипы</button></div>
   <div class="card lnk" id="lnkCard" style="display:none">
     <h2>Готовые клипы по ссылкам</h2>
-    <div class="mute">Вставь ссылки с YouTube, каждую с новой строки: клипы, Shorts и видео до 5 минут. Из каждой ссылки выйдет один ролик с настройками этого стримера.</div>
-    <textarea id="lnk" spellcheck="false" placeholder="https://www.youtube.com/shorts/…&#10;https://www.youtube.com/clip/…"></textarea>
+    <div class="mute">Вставь ссылки на клипы Twitch, каждую с новой строки. Из каждого клипа выйдет один ролик с настройками этого стримера.</div>
+    <textarea id="lnk" spellcheck="false" placeholder="https://clips.twitch.tv/…&#10;https://www.twitch.tv/ник/clip/…"></textarea>
     <div class="lnkB"><div class="mute" id="lnkN"></div><button class="btn main" id="lnkGo"><svg class="i"><use href="#i-film"/></svg><span></span></button></div>
   </div>
   <div class="go" id="goRow">
@@ -807,10 +807,10 @@ function livePct(){ const q = myQ(SEC.who), n = JOB.who || JOB.name || ''; $('#i
   $$('#strs .str').forEach(e => { const w = e.dataset.w, c = e.querySelector('.now'), k = myQ(w), t = state.busy && JOB.who === w ? `режется · ${JOB.p}%` : k >= 0 ? `в очереди · ${k + 1}` : ''; c.textContent = t; c.style.display = t ? '' : 'none'; e.querySelector('.go').textContent = state.busy ? 'В очередь' : 'Нарезать'; }); }
 function liveOpen(){ if (JOB.who in SL) secOpen(JOB.who, 'cut'); else $('nav button[data-p=str]').click(); }
 $('#liveN').onclick = liveOpen;
-const YT = /^https?:\/\/((www|m|music)\.)?(youtube\.com\/(clip\/|shorts\/|live\/|embed\/|watch\?)|youtu\.be\/)\S+$/i;
-const lnkList = () => { const a = $('#lnk').value.split(/\s+/).filter(Boolean), ok = [...new Set(a.filter(x => YT.test(x)))].slice(0, 50); return {ok, bad: a.filter(x => !YT.test(x)).length}; };
+const CLIP = /^https?:\/\/(clips\.twitch\.tv\/(embed\?\S*?\bclip=)?[\w\/-]+|((www|m|go)\.)?twitch\.tv\/([^\/\s]+\/)?clip\/[\w-]+)\S*$/i;
+const lnkList = () => { const a = $('#lnk').value.split(/\s+/).filter(Boolean), ok = [...new Set(a.filter(x => CLIP.test(x)))].slice(0, 50); return {ok, bad: a.filter(x => !CLIP.test(x)).length}; };
 const plur = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
-function lnkShow(){ const l = lnkList(), n = l.ok.length; $('#lnkN').textContent = (n ? 'Нашёл ' + plur(n, 'ссылку', 'ссылки', 'ссылок') : 'Ссылок пока нет') + (l.bad ? ` · не с YouTube: ${l.bad}` : ''); $('#lnkGo').disabled = !n; $('#lnkGo span').textContent = n ? 'Сделать ' + plur(n, 'ролик', 'ролика', 'роликов') : 'Сделать ролики'; if (state.busy) $('#lnkGo span').textContent = n ? 'В очередь: ' + plur(n, 'ролик', 'ролика', 'роликов') : 'В очередь'; }
+function lnkShow(){ const l = lnkList(), n = l.ok.length; $('#lnkN').textContent = (n ? 'Нашёл ' + plur(n, 'ссылку', 'ссылки', 'ссылок') : 'Ссылок пока нет') + (l.bad ? ` · не клип Twitch: ${l.bad}` : ''); $('#lnkGo').disabled = !n; $('#lnkGo span').textContent = n ? 'Сделать ' + plur(n, 'ролик', 'ролика', 'роликов') : 'Сделать ролики'; if (state.busy) $('#lnkGo span').textContent = n ? 'В очередь: ' + plur(n, 'ролик', 'ролика', 'роликов') : 'В очередь'; }
 $('#lnk').oninput = lnkShow; lnkShow();
 $('#lnkGo').onclick = () => start('', SEC.who, lnkList().ok);
 const cutTab = v => $(`#cutT button[data-v=${v}]`).click();
@@ -820,7 +820,7 @@ let QU = {now: null, list: []}; const QN = () => QU.list.length ? ` Дальше
 function quShow(q){ QU = q && q.list ? q : {now: null, list: []}; if (QU.now) { JOB.name = QU.now; JOB.who = QU.who || ''; if (!!JOB.clips !== !!QU.clips) { JOB.clips = QU.clips; renderSteps(state.stage); } } const b = $('#qu'); b.classList.toggle('on', QU.list.length > 0); b.innerHTML = '<span class="mute">Дальше по очереди:</span>' + QU.list.map((x, i) => `<span class="kf">${i + 1}. ${esc(x.name)}<u data-q="${x.id}" title="Убрать из очереди">✕</u></span>`).join('') + (QU.list.length > 1 ? '<button class="btn sm" id="quC">Очистить</button>' : '');
   b.querySelectorAll('u').forEach(u => u.onclick = () => api().queue_remove(+u.dataset.q)); const c = $('#quC'); if (c) c.onclick = () => api().queue_remove(); liveShow(); }
 async function start(url, who, links){
-  if (YT.test(url || '')) { if (!who) return toast('Открой стримера: ссылки на YouTube вставляются в «Нарезка» → «Готовые клипы»', 'info'); $('#lnk').value = ($('#lnk').value.trim() + '\n' + url).trim(); $('#url').value = ''; return cutTab('links'); }
+  if (CLIP.test(url || '')) { if (!who) return toast('Открой стримера: ссылки на клипы вставляются в «Нарезка» → «Готовые клипы»', 'info'); $('#lnk').value = ($('#lnk').value.trim() + '\n' + url).trim(); $('#url').value = ''; return cutTab('links'); }
   const go = () => links ? api().start_clips(links, who || '') : api().start(url || '', who || ''), clear = () => { $(links ? '#lnk' : '#url').value = ''; lnkShow(); };
   if (state.busy) { const q = await go(); if (q === 'queued') { toast('Поставил в очередь', 'ok'); clear(); } else toast(links ? 'Эти клипы уже в работе' : 'Этот стрим уже режется или стоит в очереди', 'warn'); return; }
   $('#log').textContent = ''; $('#bar i').style.width = '0'; $('#pct').textContent = '0%'; $('#stage').textContent = 'Запускаю…'; $('#eta').textContent = '';
@@ -899,7 +899,7 @@ async function loadStrs(){ const l = await api().streamers(), g = $('#strs'); if
     el.onclick = () => secOpen(w, 'cut'); el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) secOpen(w, 'cut'); }; stop('.go', () => strCut(w)); stop('.mn', async () => { await api().main_streamer(w); loadStrs(); });
     stop('.x', async () => { if (await ask('Убрать ' + w + '?', 'Пропадут его раздел и настройки. Ролики и фоны останутся на компьютере.', 'Убрать')) { await api().remove_streamer(w); loadStrs(); } }); }); }
 $('#strAdd').onclick = async () => { const t = $('#strIn').value.trim(); if (/twitch\.tv\/(videos|[^\/]+\/v(ideo)?)\/\d+/i.test(t) || /^"?([a-z]:[\\/]|\\\\)/i.test(t)) { $('#strIn').value = ''; return start(t, ''); }
-  if (YT.test(t)) return start(t, '');
+  if (CLIP.test(t)) { const w = (t.match(/twitch\.tv\/([^\/\s]+)\/clip\//i)?.[1] || '').toLowerCase(); if (!(w in SL)) return start(t, ''); $('#strIn').value = ''; await secOpen(w, 'cut'); return start(t, w); }
   const q = await api().add_streamer($('#strIn').value); if (!q.ok) return toast(q.error, 'warn'); $('#strIn').value = ''; toast('Добавил: ' + q.nick, 'ok'); loadStrs(); };
 $('#strIn').onkeydown = e => { if (e.key === 'Enter') $('#strAdd').click(); };
 

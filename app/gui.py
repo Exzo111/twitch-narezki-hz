@@ -401,7 +401,8 @@ class Api:
 
     def start_clips(self, links, who=""):
         """Готовые клипы по ссылкам: из каждого — один ролик. Встаёт в ту же очередь, что и стримы."""
-        links = [u for u in dict.fromkeys(str(x).strip() for x in links or []) if yt.is_link(u)][:50]
+        import clips
+        links = [u for u in dict.fromkeys(str(x).strip() for x in links or []) if clips.is_link(u)][:50]
         if not links:
             return False
         return self._enqueue({"url": None, "links": links, "who": who or "", "name": f"клипы ({len(links)})", "key": "клипы " + who + " ".join(sorted(links))})

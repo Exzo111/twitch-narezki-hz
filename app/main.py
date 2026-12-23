@@ -479,7 +479,7 @@ def run_twitch(url, cfg):
 
 def run_clips(links, cfg):
     """Готовые клипы по ссылкам: из каждого один ролик целиком — без поиска моментов, чата и вырезания пауз."""
-    import yt
+    import clips
     who = cfg.get("_who") or ""
     cfg = for_streamer(cfg, who)
     work = os.path.join(WORK, time.strftime("clips_%Y%m%d_%H%M%S"))
@@ -494,18 +494,15 @@ def run_clips(links, cfg):
             show(0)
             path = os.path.join(work, f"{k}.mp4")
             try:
-                got = yt.fetch(url, path, work, show)
+                got = clips.fetch(url, path, work, show)
             except (Cancelled, KeyboardInterrupt):
                 raise
             except Exception as e:
                 check_cancel()
                 log(f"⚠ Клип {k} пропускаю ({url}): {str(e)[:600]}")
                 bad.append(url)
-                if isinstance(e, yt.Blocked):  # остальные ссылки он тоже не отдаст
-                    bad += links[k:]
-                    break
                 continue
-            log(f"Клип {k}: «{got['title']}», {got['duration']:.0f} сек")
+            log(f"Клип {k}: «{got['title']}»{' с канала ' + got['channel'] if got['channel'] else ''}, {got['duration']:.0f} сек")
             items.append({**got, "url": url, "path": path})
         if not items:
             log("Ни один клип не скачался.")
@@ -579,7 +576,7 @@ def run_clips(links, cfg):
         import notify
         try:
             progress(1.0, "done", "Отправляю ролики в Telegram…") if cfg.get("telegram_enabled") else None
-            notify.telegram_batch(cfg, made, nums=sorted(results), who=cfg.get("_streamer") or "", title="Готовые клипы с YouTube", head=True)
+            notify.telegram_batch(cfg, made, nums=sorted(results), who=cfg.get("_streamer") or "", title="Готовые клипы Twitch", head=True)
         except Exception as e:
             log(f"Telegram: {e}")
         progress(1.0, "done", f"Готово: {len(made)} из {n}, остальные не скачались" if bad else f"Готово: {len(made)} роликов")
