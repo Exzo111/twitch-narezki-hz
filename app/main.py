@@ -515,6 +515,18 @@ def _process(source, cfg):
             raise
         except Exception as e:
             log(f"Ролик {i} не получился: {e}")
+    # раскладка у роликов одного стрима должна быть одинаковой: вебку могли найти только в одном из следующих
+    for i in sorted(results):
+        check_cancel()
+        d = os.path.join(out_dir, PROJECTS, str(i))
+        try:
+            if render.recheck(d, cfg):
+                log(f"Ролик {i}: нашёл вебку по соседним роликам — пересобираю")
+                render.render_project(d, cfg, results[i][0])
+        except Cancelled:
+            raise
+        except Exception as e:
+            log(f"Ролик {i}: раскладка осталась прежней ({str(e)[:200]})")
     pool.shutdown(wait=True, cancel_futures=True)
     check_cancel()
     timer["монтаж"] = time.time() - t1

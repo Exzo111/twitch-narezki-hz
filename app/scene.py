@@ -3,18 +3,58 @@
 Вебка ищется так: лицо маленькое и всё время на одном месте, а вокруг него — неподвижная прямоугольная рамка.
 Линии рамки видны на всех кадрах, хотя картинка внутри и снаружи меняется, поэтому берём перепады яркости,
 которые держатся почти всегда. Рамки нет — сами игру не включаем: второй человек в комнате, который спокойно сидит с краю,
-ничем не отличается от вебки без фона. Область вокруг лица тогда только подсказка (weak) для «Всегда» и редактора."""
+ничем не отличается от вебки без фона. Область вокруг лица тогда только подсказка (weak) для «Всегда» и редактора.
+
+Вокруг вебки должно быть видно, что это экран компьютера: там либо что-то происходит (игра, видео), либо картинка стоит
+мёртво (открытый сайт) — у живой камеры так не бывает, она всегда немного шумит (_dead).
+Где у стримера стоит вебка, запоминаем (CAMS): в следующих роликах то же место узнаётся увереннее."""
+import os
 import subprocess
+import threading
+import time
 
 import cv2
 import numpy as np
 
 import faces
-from util import NO_WINDOW, ffmpeg_bin, probe_duration, probe_size
+from util import NO_WINDOW, WORK, ffmpeg_bin, probe_duration, probe_size, read_json, write_json
 
 W = 960  # на такой ширине ищем рамку
 SHOTS = 24  # сколько кадров смотрим
 PEN, EDGE, ASP = .15, .5, .8  # подобрано на живых стримах
+VER = 2  # версия поиска: в старых роликах неуверенный ответ проверяем заново
+CAMS = os.path.join(WORK, "cams.json")  # ник → [[x, y, w, h в долях кадра, когда видели], …]
+_lock = threading.Lock()
+
+
+def known(nick):
+    """Места, где у этого стримера уже находили вебку."""
+    try:
+        return [c for c in (read_json(CAMS, None) or {}).get(nick or "", []) if len(c) == 5]
+    except Exception:
+        return []
+
+
+def _remember(nick, box):
+    if not nick:
+        return
+    try:
+        with _lock:
+            d = read_json(CAMS, None) or {}
+            old = [c for c in d.get(nick, []) if len(c) == 5]
+            same = [c for c in old if _iou(c, box) > .85]
+            # то же место уже знаем — дату не трогаем, чтобы было видно, когда оно появилось
+            d[nick] = [c for c in old if c not in same[:1]][-5:] + [same[0] if same else [*[round(float(v), 4) for v in box], time.time()]]
+            write_json(CAMS, d)
+    except Exception:
+        pass  # это только подсказка
+
+
+def _iou(a, b):
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    i = max(0, w) * max(0, h)
+    return i / max(a[2] * a[3] + b[2] * b[3] - i, 1e-9)
 
 
 def _read(path, H, pre, vf, n):
@@ -88,9 +128,17 @@ def _edges(fr):
     return np.percentile(gx, p, axis=0), np.percentile(gy, p, axis=0), lx, ly
 
 
-def _rect(fr, f):
-    """Рамка вебки вокруг лица f (в координатах маленького кадра): (x0, y0, x1, y1, уверенность) или None."""
+def _dead(fr):
+    """Точки, которые весь ролик стоят мёртво. Так бывает только у картинки с экрана компьютера: камера всегда шумит."""
+    return np.stack([cv2.cvtColor(q, cv2.COLOR_BGR2GRAY) for q in fr]).astype(np.float32).std(axis=0) < .3
+
+
+def _rect(fr, f, hints=()):
+    """Рамка вебки вокруг лица f (в координатах маленького кадра): (x0, y0, x1, y1, уверенность, узнали ли место) или None.
+    hints — где вебка у этого стримера стояла раньше (в долях кадра)."""
     H = fr.shape[1]
+    dead = _dead(fr)
+    still = dead.mean() > .25  # на экране открыто что-то неподвижное
     vx, vy, ax, ay = _edges(fr)
     # слабая линия — полбалла, чёткая — балл
     lx = ((vx > 4) * .5 + (vx > 11) * .5) * (.75 + .25 * ax)
@@ -140,6 +188,41 @@ def _rect(fr, f):
         if (1, y, x0, x1) not in memo:
             memo[1, y, x0, x1] = None if y < 0 or y >= H - 1 else side(cov_h, y, max(0, x0 + 2), x1 - 1, W - 1)
         return memo[1, y, x0, x1]
+
+    def noisy(x0, y0, x1, y1):
+        """Экран неподвижен, а сразу за линией — живая камера: значит, это линия внутри вебки (шкаф, картина), а не её край."""
+        if not still:
+            return 0.0
+        a, b, c, d = max(0, x0 + 3), max(1, x1 - 3), max(0, y0 + 3), max(1, y1 - 3)
+        out = [dead[c:d, max(0, x0 - 12):x0 - 2]] if x0 > 14 else []
+        out += [dead[c:d, x1 + 4:x1 + 14]] if x1 < W - 16 else []
+        out += [dead[max(0, y0 - 12):y0 - 2, a:b]] if y0 > 14 else []
+        out += [dead[y1 + 4:y1 + 14, a:b]] if y1 < H - 16 else []
+        return sum(1 - float(o.mean()) for o in out if o.size) * .3
+
+    def score(x0, y0, x1, y1):
+        real = [q for q in (v(x0, y0, y1), v(x1, y0, y1), g(y0, x0, x1), g(y1, x0, x1)) if q is not None]
+        if len(real) < 2 or min(q[0] for q in real) < .3:
+            return None
+        w, h = x1 - x0, y1 - y0
+        asp = min(abs(w / h - 16 / 9), abs(w / h - 4 / 3), abs(w / h - 1), .3)
+        return (sum(q[0] - PEN * q[1] for q in real) + EDGE * (4 - len(real))) / 4 - ASP * asp  # край кадра — ни за, ни против
+    # сначала знакомое место: лицо внутри и рамка там же — искать дальше незачем
+    top = None
+    for hx, hy, hw, hh, *_ in hints:
+        hx0, hy0, hx1, hy1 = hx * W, hy * H, (hx + hw) * W, (hy + hh) * H
+        if not (hx0 < cx < hx1 and hy0 < cy < hy1) or fw * 1.6 > hx1 - hx0:
+            continue
+        near = lambda q, end: [-1] if q < 3 else [end - 1] if q > end - 3 else range(int(round(q)) - 3, int(round(q)) + 3)
+        for x0 in near(hx0, W):
+            for x1 in near(hx1, W):
+                for y0 in near(hy0, H):
+                    for y1 in near(hy1, H):
+                        s = score(x0, y0, x1, y1)
+                        if s is not None and s >= .5 and (top is None or s > top[4]):
+                            top = (x0 + 1, y0 + 1, x1 + (x1 >= W - 1), y1 + (y1 >= H - 1), s, True)
+    if top:
+        return top
     best = None
     for y0 in tops:
         for y1 in bots:
@@ -154,14 +237,13 @@ def _rect(fr, f):
                     w = x1 - x0
                     if not fw * 1.6 < w < W * .62 or not .6 < w / h < 2.4:
                         continue
-                    real = [q for q in (v(x0, y0, y1), v(x1, y0, y1), g(y0, x0, x1), g(y1, x0, x1)) if q is not None]
-                    if len(real) < 2 or min(q[0] for q in real) < .3:
+                    s = score(x0, y0, x1, y1)
+                    if s is None:
                         continue
-                    asp = min(abs(w / h - 16 / 9), abs(w / h - 4 / 3), abs(w / h - 1), .3)
-                    s = (sum(q[0] - PEN * q[1] for q in real) + EDGE * (4 - len(real))) / 4 - ASP * asp  # край кадра — ни за, ни против
-                    if best is None or s > best[4]:
-                        best = (x0 + 1, y0 + 1, x1 + (x1 >= W - 1), y1 + (y1 >= H - 1), s)
-    return best
+                    rank = s - noisy(x0, y0, x1, y1)
+                    if best is None or rank > best[0]:
+                        best = (rank, (x0 + 1, y0 + 1, x1 + (x1 >= W - 1), y1 + (y1 >= H - 1), s, False))
+    return best and best[1]
 
 
 def _screen(fr, cam):
@@ -191,6 +273,15 @@ def _alive(fr, cam):
     m = np.ones(g.shape, bool)
     m[y0:y1 + 1, x0:x1 + 1] = False
     return float((g[m] > 5).mean()) if m.any() else 0.0
+
+
+def _desktop(fr, cam):
+    """Вокруг вебки — неподвижный экран компьютера (сайт, рабочий стол), а в самой вебке — живая камера."""
+    d = _dead(fr)
+    x0, y0, x1, y1 = [int(v) for v in cam]
+    m = np.ones(d.shape, bool)
+    m[y0:y1, x0:x1] = False
+    return bool(m.any() and d[m].mean() > .35 and d[y0:y1, x0:x1].mean() < .15)
 
 
 def _ask_ai(fr, q, cfg):
@@ -224,14 +315,18 @@ def find(path, cfg=None):
     q = _still_face(_faces(fr), len(fr))
     if not q or q["w"] > W * .17 or q["spread"] > .75:
         return None
-    r = _rect(fr, q)
+    nick = (cfg or {}).get("_streamer") or ""
+    r = _rect(fr, q, known(nick))
     weak = q["w"] > W * .09  # на вебке в углу лицо маленькое (на живых стримах до .06)
     if r:
-        x0, y0, x1, y1, sure = r
+        x0, y0, x1, y1, sure, seen = r
         # на обычном стриме за рамку иногда сходят мебель, картины и окна, поэтому вебка должна стоять у края
-        # (по центру — только с очень чёткой рамкой), а вокруг неё должно что-то происходить
+        # (по центру — только с очень чёткой рамкой), а вокруг неё — экран компьютера: живой или совсем неподвижный
         side = min(x0, W - x1) < W * .12
-        weak = weak or sure < (.5 if side else .75) or _alive(fr, (x0, y0, x1, y1)) < .28
+        box = (x0, y0, x1, y1)
+        weak = weak or not seen and (sure < (.5 if side else .75) or _alive(fr, box) < .28 and not _desktop(fr, box))
+        if not weak:
+            _remember(nick, (x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H))
         if weak and sure < .5:
             r = None
     if not r:
@@ -247,4 +342,4 @@ def find(path, cfg=None):
             (x0, y0, x1, y1), weak, sure = b, False, .5
     game = _screen(fr, (x0, y0, x1, y1))
     px = lambda a: [int(round(v / k)) for v in (a[0], a[1], a[2] - a[0], a[3] - a[1])]
-    return {"cam": px((x0, y0, x1, y1)), "game": px(game), "face": [int(round(q[n] / k)) for n in ("cx", "cy", "w")], "sure": round(float(sure), 2), "weak": bool(weak)}
+    return {"cam": px((x0, y0, x1, y1)), "game": px(game), "face": [int(round(q[n] / k)) for n in ("cx", "cy", "w")], "sure": round(float(sure), 2), "weak": bool(weak), "ver": VER}

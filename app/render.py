@@ -17,7 +17,7 @@ import link
 import note as caption  # «note» в этом файле занято подписью к фону
 import scene
 import swears
-from util import BACKGROUNDS, FONTS, STREAMER_BG, NO_WINDOW, WORK, ffmpeg_bin, ffprobe_bin, log, probe_duration, probe_size, run, video_encoder_args
+from util import BACKGROUNDS, FONTS, STREAMER_BG, NO_WINDOW, WORK, ffmpeg_bin, ffprobe_bin, log, probe_duration, probe_size, read_json, run, video_encoder_args, write_json
 
 OUT_W, OUT_H = 1080, 1920
 # настройки, от которых зависит вид ролика: у каждого ролика своя копия (project.json → cfg), в редакторе их можно менять
@@ -389,10 +389,28 @@ def clip_cfg(proj, cfg):
     return {**cfg, **{k: v for k, v in (proj.get("cfg") or {}).items() if k in MONTAGE}}
 
 
+def recheck(proj_dir, cfg):
+    """Ролик собран как обычный, а вебку на этом месте потом нашли в соседнем: ищем ещё раз. True — раскладка изменилась."""
+    path = os.path.join(proj_dir, "scene.json")
+    old = read_json(path, None)
+    if cfg.get("game_layout", "auto") != "auto" or not old or not old.get("weak") or not old.get("sure"):
+        return False
+    if not any(c[4] > os.path.getmtime(path) - 1 for c in scene.known(cfg.get("_streamer"))):
+        return False
+    new = scene.find(os.path.join(proj_dir, "source.mp4"), cfg)
+    if not new or new.get("weak"):
+        return False
+    write_json(path, new)
+    return True
+
+
 def look(proj_dir, src, cfg):
     """Лица и вебка в исходнике ролика."""
     scan = _cached(proj_dir, "faces.json", lambda: faces.scan(src))
     try:
+        old = read_json(os.path.join(proj_dir, "scene.json"), None)
+        if old and old.get("weak") and old.get("sure") and old.get("ver") != scene.VER:
+            os.remove(os.path.join(proj_dir, "scene.json"))  # рамку нашли, но прежний поиск себе не поверил — проверяем по-новому
         found = _cached(proj_dir, "scene.json", lambda: scene.find(src, cfg))
         if found and not found.get("sure"):
             found["weak"] = True  # до 3.25.1 вебку иногда «угадывали» без рамки — в старых проектах это осталось
