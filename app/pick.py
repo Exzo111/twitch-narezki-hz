@@ -162,6 +162,16 @@ def ai_bounds(cands, cfg):
     return res
 
 
+def snap(words, s, e, cfg):
+    """Границы, найденные по черновому тексту, — точно по словам чистовой расшифровки."""
+    pad = float(cfg.get("end_padding_seconds", 1.5))
+    near = [w for w in words if s - 1.2 <= w["start"] <= s + 1.2]
+    s = min(near, key=lambda w: abs(w["start"] - s))["start"] if near else s
+    last = [w for w in words if w["start"] < e - .05]
+    e2 = natural_end(words, max(s + 1, e - .6), e + 4, pad) if last else e
+    return lead_in(words, start_at(words, s)), max(e2, s + 2)
+
+
 def choose(cands, cfg, duration=0):
     """Финальный список клипов: [{'start','end','words','why'}]."""
     want = int(cfg["clips_per_stream"])
@@ -180,6 +190,13 @@ def choose(cands, cfg, duration=0):
             log(f"{ai.name(cfg)} не помогла ({str(ex)[:200]}) — выбираю сам по чату и звуку")
             chosen = []
     if not chosen:
+        whole = [c for c in cands if c.get("span")]
+        if whole:  # весь стрим прослушан: лучшие отрезки уже найдены
+            for c in sorted(whole, key=lambda c: -c["score"])[:want]:
+                s, e = c["span"]
+                chosen.append({"start": s, "end": e, "words": c["words"], "why": c.get("why", ""), "score": c["score"], "peak": c["peak"]})
+            chosen.sort(key=lambda c: c["start"])
+            return chosen
         stories = 0
         rated = []
         for c in cands:

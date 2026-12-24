@@ -153,8 +153,8 @@ def _edges(n, hi, bye, total):
 WEIGHTS = [("laugh", 2.5, 20), ("all", .4, 20), ("wow", .6, 20)]  # что считаем, вес, за сколько секунд
 
 
-def find_moments(duration, chat, loud, cfg, count, clip_points=None):
-    """Возвращает список пиков: (секунда, оценка, сообщения чата рядом)."""
+def _reaction(duration, chat, loud, cfg):
+    """Оценка реакции по секундам (чат и громкость) и где кончается приветствие и начинается прощание."""
     n = int(duration) + 1
     lag = float(cfg.get("chat_delay_seconds", 6))
     K = {k: np.zeros(n) for k in ("laugh", "wow", "talk", "hi", "bye", "lag", "vote", "bot")}
@@ -184,6 +184,16 @@ def find_moments(duration, chat, loud, cfg, count, clip_points=None):
         w_loud = 0.6 if len(chat) > 50 else 1.0
         score += w_loud * np.clip(_robust_z(_smooth(L, 3)), -3, 8)
 
+    a, b = _edges(n, K["hi"], K["bye"], total) if len(chat) > 50 else (90, max(0, n - 30))
+    sharp = _surprise(2 * K["laugh"] + K["wow"] + .4 * K["talk"], 7) if len(chat) > 50 else None
+    return score, sharp, a, b, n
+
+
+def find_moments(duration, chat, loud, cfg, count, clip_points=None):
+    """Возвращает список пиков: (секунда, оценка, сообщения чата рядом)."""
+    lag = float(cfg.get("chat_delay_seconds", 6))
+    score, sharp, a, b, n = _reaction(duration, chat, loud, cfg)
+
     # клипы зрителей: усиливают момент, только если там и так что-то происходило (чат/звук),
     # сами по себе ролик не создают — чтобы не брать «фигню»
     if clip_points:
@@ -202,13 +212,13 @@ def find_moments(duration, chat, loud, cfg, count, clip_points=None):
         log(f"Клипы зрителей учтены: {used} из {len(clip_points)} (остальные — без реакции чата, пропущены)")
 
     # не берём приветствие в начале и прощание в конце
-    a, b = _edges(n, K["hi"], K["bye"], total) if len(chat) > 50 else (90, max(0, n - 30))
     score[:a] = -99
     score[b:] = -99
     if a > 90 or b < n - 30:
         log(f"Приветствие и прощание пропускаю: беру моменты с {a // 60}:{a % 60:02d} до {b // 3600}:{b % 3600 // 60:02d}:{b % 60:02d}")
 
-    sharp = _surprise(2 * K["laugh"] + K["wow"] + .4 * K["talk"], 7) if len(chat) > 50 else score
+    if sharp is None:
+        sharp = score
     picks = []
     s = score.copy()
     gap = int(cfg.get("max_clip_seconds", 45)) + 15

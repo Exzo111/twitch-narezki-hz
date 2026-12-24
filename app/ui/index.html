@@ -622,6 +622,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
         <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим и находит истории, даже если чат молчал. Нарезка дольше на несколько минут, нужна видеокарта NVIDIA</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
         <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
@@ -991,7 +992,7 @@ function fillSettings(){
   $('#s-upper').checked = !!s.subtitle_uppercase;
   $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false;
   $('#s-chat').checked = s.chat_overlay !== false;
-  $('#s-parts').checked = s.parts_enabled !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); NOTE = ntNew(Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('note_')))); ntDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
+  $('#s-parts').checked = s.parts_enabled !== false; $('#s-deep').checked = s.deep_pick !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); NOTE = ntNew(Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('note_')))); ntDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-zoom').checked = !!s.zoom_moments; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
@@ -1055,19 +1056,19 @@ function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.s
 /* индикатор скорости: сколько займёт нарезка с этими настройками (замеры монтажа — на ролике 31 сек) */
 const SPX = {clarity: .11, zoom: .33, glow: .40, smooth: 6.4};
 function spdNow(){ const sg = (id, d) => ($(id + ' button.on') || {}).dataset?.v || d;
-  return {clips: rv('clips_per_stream') || 8, min: rv('min_clip_seconds') || 12, max: rv('max_clip_seconds') || 45, clarity: rv('clarity') > 0, zoom: $('#s-zoom').checked, glow: rv('glow') > 0, smooth: sg('#s-smooth', 'off') === 'strong', q: sg('#s-quality', 'good'), balls: SP ? SP.balls_left : 0}; }
+  return {clips: rv('clips_per_stream') || 8, min: rv('min_clip_seconds') || 12, max: rv('max_clip_seconds') || 45, clarity: rv('clarity') > 0, zoom: $('#s-zoom').checked, glow: rv('glow') > 0, smooth: sg('#s-smooth', 'off') === 'strong', q: sg('#s-quality', 'good'), balls: SP ? SP.balls_left : 0, deep: $('#s-deep').checked && (!SP || SP.nvidia)}; }
 function spdCost(c){ const S = SP || {nvidia: true, gpu: true, parallel: 3, own: 0}, L = S.last, mul = x => (S.gpu ? .65 : 1) + SPX.clarity * !!x.clarity + SPX.zoom * !!x.zoom + SPX.glow * !!x.glow + SPX.smooth * !!x.smooth;
   const Q = S.nvidia ? {fast: 5, good: 7, best: 22} : {fast: 40, good: 60, best: 170}; let km = .8 / S.parallel, kq = 1;
   if (L && L.clips) { const o = L.cfg || {}; km = L.render / (L.clips * L.seconds * mul({clarity: o.clarity > 0, zoom: o.zoom_moments, glow: o.glow > 0, smooth: o.smooth === 'strong'})); kq = L.subs / (L.cands * (Q[o.subtitle_quality] || Q.good)); km = Math.max(.05, Math.min(8, km)); kq = Math.max(.2, Math.min(6, kq)); }
   const on = BL.filter(x => x.on).length, len = c.min + .45 * (Math.max(c.max, c.min) - c.min), draw = Math.min(c.clips * on / Math.max(1, on + S.own), c.balls) * 90;
-  return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw; }
-function spdShow(){ if (!$('[data-r="clarity"] input')) return; const c = spdNow(), t = spdCost(c), lite = {clips: 3, min: 8, max: 20, clarity: false, zoom: false, glow: false, smooth: false, q: 'fast', balls: 0};
-  const lo = spdCost(lite), hi = spdCost({clips: 20, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
+  return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw + (c.deep ? L && L.deep || 300 : 0); }
+function spdShow(){ if (!$('[data-r="clarity"] input')) return; const c = spdNow(), t = spdCost(c), lite = {clips: 3, min: 8, max: 20, clarity: false, zoom: false, glow: false, smooth: false, q: 'fast', balls: 0, deep: false};
+  const lo = spdCost(lite), hi = spdCost({clips: 20, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28, deep: true}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
   const col = `hsl(${Math.round(130 * (1 - p) ** 1.05)} 75% 52%)`, box = $('#spd'); box.style.setProperty('--p', p * 100 + '%'); box.style.setProperty('--c', col);
   $('#spdL').textContent = p < .25 ? 'очень быстро' : p < .45 ? 'быстро' : p < .62 ? 'средне' : p < .8 ? 'долго' : 'очень долго';
   $('#spdM').textContent = SP && SP.last ? `нарезка займёт ${hms(t)}, без скачивания звука` : 'точное время появится после первой нарезки';
   // все настройки, от которых зависит скорость: включённые — с процентом (на столько быстрее без неё или на минимуме), выключенные — серым
-  const F = [['smooth', 'Плавность', c.smooth], ['glow', 'Свечение', c.glow], ['zoom', 'Зум', c.zoom], ['clarity', 'Чёткость', c.clarity],
+  const F = [['deep', 'Умный отбор', c.deep], ['smooth', 'Плавность', c.smooth], ['glow', 'Свечение', c.glow], ['zoom', 'Зум', c.zoom], ['clarity', 'Чёткость', c.clarity],
     ['q', 'Субтитры: ' + {fast: 'быстрые', good: 'хорошие', best: 'максимум'}[c.q], true], ['clips', `Роликов: ${c.clips}`, true], ['max', `Длина до ${c.max} сек`, true], ['min', `Длина от ${c.min} сек`, true]];
   if (BL.some(x => x.on)) F.unshift(['balls', c.balls ? 'Шарики не подготовлены' : 'Шарики подготовлены', c.balls > 0, '✓']);
   const w = F.map(([k, n, on, off]) => ({n, on, off: off || 'выкл', v: on ? Math.max(0, (t - spdCost({...c, [k]: Math.min(c[k], lite[k]) || lite[k]})) / t) : -1})).sort((a, b) => b.v - a.v);
@@ -1122,7 +1123,7 @@ function setData(){
   const d = {subtitle_uppercase: $('#s-upper').checked,
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
              ...LK, ...NOTE, chat_overlay: $('#s-chat').checked,
-             parts_enabled: $('#s-parts').checked, game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
+             parts_enabled: $('#s-parts').checked, deep_pick: $('#s-deep').checked, game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
              telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', zoom_moments: $('#s-zoom').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
              subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),

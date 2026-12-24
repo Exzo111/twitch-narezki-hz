@@ -27,6 +27,7 @@ import swears  # noqa: E402
 import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
+import story  # noqa: E402
 import transcribe  # noqa: E402
 from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, for_streamer, load_config, log, progress, render_parallel  # noqa: E402
 
@@ -128,6 +129,46 @@ def _fmt(t):
 CURRENT = {"out": None, "work": None}  # что сейчас нарезается — чтобы «Отменить» могла всё убрать
 
 
+def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer):
+    """Умный отбор: прослушать весь стрим и выбрать отрезки по речи, смеху и чату. Пусто — не вышло, ищем по чату, как раньше."""
+    if not transcribe.can_draft():
+        log("Умный отбор слушает весь стрим, для этого нужна видеокарта NVIDIA. Ищу моменты по чату и громкости.")
+        return []
+    t0 = time.time()
+    try:
+        log(f"Умный отбор: слушаю весь стрим ({duration / 3600:.1f} ч)…")
+        noise = {}
+        try:
+            import sounds
+            noise = sounds.listen(wav, lambda x: progress(0.2 + 0.03 * x, "moments", "Ищу смех и крики"))
+        except Cancelled:
+            raise
+        except Exception as e:
+            log(f"Смех и крики не распознал ({str(e)[:100]}) — выбираю по речи и чату")
+        words = transcribe.draft(wav, duration, cfg, lambda x: progress(0.23 + 0.22 * x, "moments", f"Слушаю стрим: {round(100 * x)}%"))
+        timer["прослушивание"] = time.time() - t0
+        if not words or len(words) < duration / 60 * 8:
+            log("Речи в стриме почти нет — ищу моменты по чату и громкости" if words is not None else "Видеокарта не справилась со всем стримом — ищу моменты по чату и громкости")
+            return []
+        score, _, a, b, _ = moments._reaction(duration, chat, loud, cfg)
+        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points)
+        log(f"Прослушал весь стрим за {timer['прослушивание'] / 60:.1f} мин: слов {len(words)}, выбрал моментов {len(got)}")
+        lag = float(cfg.get("chat_delay_seconds", 6))
+        out = []
+        for g in got:
+            ws, we = max(0.0, g["start"] - 12), min(duration, g["end"] + 14)
+            out.append({"peak": g["peak"], "score": g["score"], "burst_end": g["end"], "span": (g["start"], g["end"]), "why": g["why"], "win_start": ws,
+                        "words": [w for w in words if ws <= w["start"] <= we],
+                        "chat": [(t - lag, n, m) for t, n, m in chat if ws <= t - lag <= we]})
+        return out
+    except Cancelled:
+        raise
+    except Exception as e:
+        log(f"Умный отбор не сработал ({type(e).__name__}: {str(e)[:150]}) — ищу моменты по чату и громкости")
+        timer["прослушивание"] = time.time() - t0
+        return []
+
+
 def process(source, cfg):
     try:
         return _process(source, cfg)
@@ -197,20 +238,25 @@ def _process(source, cfg):
         import twitch_api
         clip_points = twitch_api.vod_clips(cfg, getattr(source, "channel", None) or cfg["channel"], source.vod_id, getattr(source, "vod_start", None),
                                            duration)
-    found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points)
+    # подсказки Whisper: название стрима и частые слова чата рядом с моментом (ники, сленг)
+    tcfg = dict(cfg, _stream_title=getattr(source, "title", "") or "")
+    found = deep_pick(wav, duration, chat, loud, tcfg, max(n_cand, want), clip_points, timer) if cfg.get("deep_pick", True) else []
+    deep = bool(found)
+    if not deep:
+        found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points)
     if not found:
         log("Не нашёл ни одного яркого момента. Стрим слишком короткий или тихий?")
         return None
-    timer["поиск моментов"] = time.time() - t1
-    if len(found) > want:
+    timer["поиск моментов"] = time.time() - t1 - timer.get("прослушивание", 0)
+    if len(found) > want and not deep:
         log(f"Нашёл {len(found)} кандидатов — проверю все и оставлю {want} лучших "
             "(запас нужен: часть моментов отсеивается после расшифровки)")
 
     t1 = time.time()
-    # подсказки Whisper: название стрима и частые слова чата рядом с моментом (ники, сленг)
-    tcfg = dict(cfg, _stream_title=getattr(source, "title", "") or "")
     pre = pick.PRE_STORY if cfg.get("parts_enabled", True) else pick.PRE
     wins = [(max(0.0, m["peak"] - pre), min(duration, m["peak"] + pick.POST)) for m in found]
+    if deep:  # текст уже есть; чистовая расшифровка — только для выбранных роликов, ниже
+        wins = []
     # близкие моменты перекрываются — расшифровываем общий кусок один раз, а не дважды
     spans = []
     for a0, b0 in sorted(wins):
@@ -256,9 +302,27 @@ def _process(source, cfg):
     cands = []
     for m, (ws, we) in zip(found, wins):
         cands.append({**m, "win_start": ws, "words": [w for w in all_words if ws <= w["start"] <= we]})
-    timer["субтитры"] = time.time() - t1
+    if deep:
+        cands = found
 
-    chosen = pick.split_parts(pick.choose(cands, cfg, duration), cfg)
+    chosen = pick.choose(cands, cfg, duration)
+    if deep:  # видео качается, пока идёт чистовая расшифровка
+        for c in chosen:
+            a, b = max(0.0, c["start"] - PAD - EARLY_PAD), min(duration, c["end"] + PAD + 8)
+            path = os.path.join(work, f"early_{len(early)}.mp4")
+            early[(a, b)] = (path, pool.submit(source.cut, a, b - a, path))
+        for i, c in enumerate(chosen, 1):
+            check_cancel()
+            progress(0.45 + 0.1 * (i - 1) / len(chosen), "transcribe", f"Делаю субтитры: ролик {i} из {len(chosen)}")
+            a0, b0 = max(0.0, c["start"] - PAD - 2), min(duration, c["end"] + PAD + 8)
+            log(f"Расшифровываю ролик {i}/{len(chosen)} ({_fmt(c['start'])}–{_fmt(c['end'])}; {c['why'] or 'речь'})…")
+            got = transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=transcribe.chat_hints(chat, a0 - 20, b0 + 20)))
+            all_words = transcribe.merge(all_words + got)
+            covered.append((a0, b0))
+            c["words"] = [w for w in all_words if a0 <= w["start"] <= b0]
+            c["start"], c["end"] = pick.snap(c["words"], c["start"], c["end"], cfg)
+    timer["субтитры"] = time.time() - t1
+    chosen = pick.split_parts(chosen, cfg)
     out_dir = next_output_dir(who or cfg.get("channel") or "стримы")
     CURRENT["out"] = out_dir
     report = [f"Стрим: {getattr(source, 'title', '')}", f"Источник: {getattr(source, 'url', '') or getattr(source, 'video_path', '')}", ""]
@@ -435,7 +499,7 @@ def _process(source, cfg):
     if made:  # для индикатора скорости в настройках: сколько заняло на этом компьютере и с какими настройками
         try:
             from util import write_json
-            write_json(os.path.join(WORK, "speed.json"), {"render": timer["монтаж"], "subs": timer["субтитры"], "clips": len(made), "cands": len(found),
+            write_json(os.path.join(WORK, "speed.json"), {"render": timer["монтаж"], "subs": timer["субтитры"], "clips": len(made), "cands": len(chosen) + 2 if deep else len(found), "deep": round(timer.get("прослушивание", 0)) if deep else 0,
                        "seconds": sum(c["end"] - c["start"] for c in chosen) / len(chosen),
                        "cfg": {k: cfg.get(k) for k in ("smooth", "glow", "clarity", "zoom_moments", "chat_overlay", "subtitle_quality", "cut_pauses")}})
         except Exception:

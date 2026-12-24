@@ -27,7 +27,7 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
                 "subtitle_position", "watch_interval_minutes", "mute_swears",
-                "notify_windows", "use_viewer_clips", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
+                "notify_windows", "use_viewer_clips", "deep_pick", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
                 "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
                 "chat_overlay", "parts_enabled", "channels", "telegram_commands",
                 "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
@@ -1338,7 +1338,7 @@ class Api:
             "link_size", "link_x", "link_y", "link_outline", "link_text_fade", "link_icon_fade",
             "note_size", "note_outline", "note_fade", "note_angle", "note_x", "note_y", "note_secs"}
     FLOATS = {"end_padding_seconds", "top_zoom", "max_pause", "chat_seconds"}
-    BOOLS = {"subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses", "speaker_switch", "hook_enabled",
+    BOOLS = {"deep_pick", "subtitle_uppercase", "mute_swears", "notify_windows", "use_viewer_clips", "cut_pauses", "speaker_switch", "hook_enabled",
              "chat_overlay", "parts_enabled", "telegram_commands", "zoom_moments", "link_on", "note_on", "note_upper"}
 
     ONE_OF = {"note_font": ("arial", "black", "impact", "comic", "script", "mono"), "note_style": ("plain", "plate"), "note_align": ("left", "center", "right"),

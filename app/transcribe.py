@@ -285,6 +285,37 @@ def merge(words):
     return out
 
 
+def can_draft():
+    """Слушать весь стрим есть смысл только на видеокарте: на процессоре это часы."""
+    from util import has_nvidia
+    return bool(has_nvidia())
+
+
+def draft(wav_path, duration, cfg, tick=None):
+    """Черновой текст всего стрима для отбора моментов: быстро, без вторых проходов. None — видеокарта не справилась."""
+    p = dict(_preset(cfg), beam=1)
+    p.pop("sequential", None)
+    out, step, fails, t = [], 300.0, 0, 0.0
+    while t < duration - 1:
+        b = min(duration, t + step)
+        try:
+            m = _model(p["model"], p.get("gpu", "float16"))
+            if "cuda" not in str(getattr(getattr(m, "model", None), "device", "")).lower():
+                return None  # модель не поднялась на видеокарте: на процессоре весь стрим — слишком долго
+            a0 = max(0.0, t - 1)
+            for s, e, txt in glue(_run_limited(m, speech_audio(wav_path, a0, b + 1), dict(cfg, _hints=None), p, vad=True)):
+                if t <= a0 + s < b:
+                    out.append({"start": a0 + s, "end": a0 + e, "text": txt})
+        except TimeoutError:
+            fails += 1
+        if fails > 2:
+            return None
+        t = b
+        if tick:
+            tick(t / duration)
+    return merge(out)
+
+
 def transcribe(wav_path, start, end, cfg):
     """Слова в отрезке [start, end] со временем относительно начала стрима."""
     pad = 1.0  # чуть шире, чтобы не обрезать слова на краях
