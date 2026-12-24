@@ -622,7 +622,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
         <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
-        <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим и находит истории, даже если чат молчал. Нарезка дольше на несколько минут, нужна видеокарта NVIDIA</small></span></label></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим и находит истории, даже если чат молчал. Нарезка дольше на несколько минут. В первый раз скачает 160 МБ</small></span></label></div>
         <div class="field glob"><div class="lb"><div>Свои моменты <span>· чтобы ролики не совпадали с чужими</span></div></div><div class="seg" id="s-variety"><button data-v="off">Только лучшие</button><button data-v="some">Немного свои</button><button data-v="max">Самые разные</button></div><div class="mute" id="varH" style="font-size:12px;margin-top:8px"></div></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
@@ -1059,12 +1059,12 @@ function paint(f, r){ const p = (r.value - r.min)/(r.max - r.min)*100; r.style.s
 /* индикатор скорости: сколько займёт нарезка с этими настройками (замеры монтажа — на ролике 31 сек) */
 const SPX = {clarity: .11, zoom: .33, glow: .40, smooth: 6.4};
 function spdNow(){ const sg = (id, d) => ($(id + ' button.on') || {}).dataset?.v || d;
-  return {clips: rv('clips_per_stream') || 8, min: rv('min_clip_seconds') || 12, max: rv('max_clip_seconds') || 45, clarity: rv('clarity') > 0, zoom: $('#s-zoom').checked, glow: rv('glow') > 0, smooth: sg('#s-smooth', 'off') === 'strong', q: sg('#s-quality', 'good'), balls: SP ? SP.balls_left : 0, deep: $('#s-deep').checked && (!SP || SP.nvidia)}; }
+  return {clips: rv('clips_per_stream') || 8, min: rv('min_clip_seconds') || 12, max: rv('max_clip_seconds') || 45, clarity: rv('clarity') > 0, zoom: $('#s-zoom').checked, glow: rv('glow') > 0, smooth: sg('#s-smooth', 'off') === 'strong', q: sg('#s-quality', 'good'), balls: SP ? SP.balls_left : 0, deep: $('#s-deep').checked}; }
 function spdCost(c){ const S = SP || {nvidia: true, gpu: true, parallel: 3, own: 0}, L = S.last, mul = x => (S.gpu ? .65 : 1) + SPX.clarity * !!x.clarity + SPX.zoom * !!x.zoom + SPX.glow * !!x.glow + SPX.smooth * !!x.smooth;
   const Q = S.nvidia ? {fast: 5, good: 7, best: 22} : {fast: 40, good: 60, best: 170}; let km = .8 / S.parallel, kq = 1;
   if (L && L.clips) { const o = L.cfg || {}; km = L.render / (L.clips * L.seconds * mul({clarity: o.clarity > 0, zoom: o.zoom_moments, glow: o.glow > 0, smooth: o.smooth === 'strong'})); kq = L.subs / (L.cands * (Q[o.subtitle_quality] || Q.good)); km = Math.max(.05, Math.min(8, km)); kq = Math.max(.2, Math.min(6, kq)); }
   const on = BL.filter(x => x.on).length, len = c.min + .45 * (Math.max(c.max, c.min) - c.min), draw = Math.min(c.clips * on / Math.max(1, on + S.own), c.balls) * 90;
-  return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw + (c.deep ? L && L.deep || 300 : 0); }
+  return 60 + c.clips * len * km * mul(c) + (c.clips + 2) * Q[c.q] * kq + draw + (c.deep ? L && L.deep || 240 : 0); }
 function spdShow(){ if (!$('[data-r="clarity"] input')) return; const c = spdNow(), t = spdCost(c), lite = {clips: 3, min: 8, max: 20, clarity: false, zoom: false, glow: false, smooth: false, q: 'fast', balls: 0, deep: false};
   const lo = spdCost(lite), hi = spdCost({clips: 20, min: 30, max: 90, clarity: true, zoom: true, glow: true, smooth: true, q: 'best', balls: 28, deep: true}), p = Math.max(.02, Math.min(1, Math.log(t / lo) / Math.log(hi / lo)));
   const col = `hsl(${Math.round(130 * (1 - p) ** 1.05)} 75% 52%)`, box = $('#spd'); box.style.setProperty('--p', p * 100 + '%'); box.style.setProperty('--c', col);

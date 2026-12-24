@@ -27,6 +27,7 @@ import swears  # noqa: E402
 import pick  # noqa: E402
 import render  # noqa: E402
 import source as src_mod  # noqa: E402
+import speech  # noqa: E402
 import story  # noqa: E402
 import transcribe  # noqa: E402
 from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, for_streamer, load_config, log, progress, render_parallel, save_config  # noqa: E402
@@ -131,8 +132,8 @@ CURRENT = {"out": None, "work": None}  # что сейчас нарезаетс�
 
 def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=None):
     """Умный отбор: прослушать весь стрим и выбрать отрезки по речи, смеху и чату. Пусто — не вышло, ищем по чату, как раньше."""
-    if not transcribe.can_draft():
-        log("Умный отбор слушает весь стрим, для этого нужна видеокарта NVIDIA. Ищу моменты по чату и громкости.")
+    if not speech.fits(cfg) and not transcribe.can_draft():
+        log("Умный отбор для этого языка работает только с видеокартой NVIDIA. Ищу моменты по чату и громкости.")
         return []
     t0 = time.time()
     try:
@@ -145,10 +146,24 @@ def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=N
             raise
         except Exception as e:
             log(f"Смех и крики не распознал ({str(e)[:100]}) — выбираю по речи и чату")
-        words = transcribe.draft(wav, duration, cfg, lambda x: progress(0.23 + 0.22 * x, "moments", f"Слушаю стрим: {round(100 * x)}%"))
+        words = None
+
+        def heard(x):
+            progress(0.23 + 0.22 * x, "moments", f"Слушаю стрим: {round(100 * x)}%")
+        if speech.fits(cfg):
+            try:
+                speech.ensure(lambda x: progress(0.23, "moments", f"Скачиваю модель для умного отбора: {round(100 * x)}%"))
+                got = speech.listen(wav, duration, heard)
+                words = got and [{"start": a, "end": b, "text": t} for a, b, t in transcribe.glue(got)]
+            except Cancelled:
+                raise
+            except Exception as e:
+                log(f"Быстрая расшифровка не сработала ({type(e).__name__}: {str(e)[:150]})")
+        if words is None and transcribe.can_draft():  # запасной путь: Whisper на видеокарте
+            words = transcribe.draft(wav, duration, cfg, heard)
         timer["прослушивание"] = time.time() - t0
         if not words or len(words) < duration / 60 * 8:
-            log("Речи в стриме почти нет — ищу моменты по чату и громкости" if words is not None else "Видеокарта не справилась со всем стримом — ищу моменты по чату и громкости")
+            log("Речи в стриме почти нет — ищу моменты по чату и громкости" if words is not None else "Весь стрим прослушать не получилось — ищу моменты по чату и громкости")
             return []
         score, _, a, b, _ = moments._reaction(duration, chat, loud, cfg)
         got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points, taste=taste)
@@ -315,15 +330,24 @@ def _process(source, cfg):
             a, b = max(0.0, c["start"] - PAD - EARLY_PAD), min(duration, c["end"] + PAD + 8)
             path = os.path.join(work, f"early_{len(early)}.mp4")
             early[(a, b)] = (path, pool.submit(source.cut, a, b - a, path))
-        for i, c in enumerate(chosen, 1):
-            check_cancel()
-            progress(0.45 + 0.1 * (i - 1) / len(chosen), "transcribe", f"Делаю субтитры: ролик {i} из {len(chosen)}")
+        # соседние ролики делят общий кусок: расшифровываем его один раз, иначе слова двух расшифровок перемешаются
+        joint = []
+        for c in chosen:
             a0, b0 = max(0.0, c["start"] - PAD - 2), min(duration, c["end"] + PAD + 8)
-            log(f"Расшифровываю ролик {i}/{len(chosen)} ({_fmt(c['start'])}–{_fmt(c['end'])}; {c['why'] or 'речь'})…")
-            got = transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=transcribe.chat_hints(chat, a0 - 20, b0 + 20)))
-            all_words = transcribe.merge(all_words + got)
+            if joint and a0 <= joint[-1][1] + 2:
+                joint[-1][1] = max(joint[-1][1], b0)
+            else:
+                joint.append([a0, b0])
+        for i, (a0, b0) in enumerate(joint, 1):
+            check_cancel()
+            progress(0.45 + 0.1 * (i - 1) / len(joint), "transcribe", f"Делаю субтитры: кусок {i} из {len(joint)}")
+            log(f"Расшифровываю кусок {i}/{len(joint)} ({_fmt(a0)}–{_fmt(b0)})…")
+            all_words += transcribe.transcribe(wav, a0, b0, dict(tcfg, _hints=transcribe.chat_hints(chat, a0 - 20, b0 + 20)))
             covered.append((a0, b0))
-            c["words"] = [w for w in all_words if a0 <= w["start"] <= b0]
+        all_words = transcribe.merge(all_words)
+        for c in chosen:
+            c["words"] = [w for w in all_words if c["start"] - PAD - 2 <= w["start"] <= c["end"] + PAD + 8]
+            log(f"Момент {_fmt(c['start'])}–{_fmt(c['end'])}: {c['why'] or 'речь'}")
             c["start"], c["end"] = pick.snap(c["words"], c["start"], c["end"], cfg)
     timer["субтитры"] = time.time() - t1
     chosen = pick.split_parts(chosen, cfg)
