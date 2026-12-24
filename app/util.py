@@ -66,6 +66,7 @@ DEFAULTS = {
     "twitch_client_secret": "",
     "use_viewer_clips": True,
     "deep_pick": True,
+    "variety": "some",
     "target_mb": 16,
     "smooth": "off",
     "glow": 0,

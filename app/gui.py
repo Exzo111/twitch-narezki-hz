@@ -27,7 +27,7 @@ ICON = os.path.join(APP_DIR, "icon.ico")
 SETTING_KEYS = ["channel", "clips_per_stream", "min_clip_seconds", "max_clip_seconds", "end_padding_seconds",
                 "chat_delay_seconds", "top_height", "top_zoom", "subtitle_size", "subtitle_uppercase",
                 "subtitle_position", "watch_interval_minutes", "mute_swears",
-                "notify_windows", "use_viewer_clips", "deep_pick", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
+                "notify_windows", "use_viewer_clips", "deep_pick", "variety", "project_keep_days", "target_mb", "cut_pauses", "max_pause",
                 "speaker_switch", "speaker_speed", "subtitle_quality", "subtitle_dictionary", "hook_enabled",
                 "chat_overlay", "parts_enabled", "channels", "telegram_commands",
                 "yt_minutes", "subtitle_words", "subtitle_color", "subtitle_highlight", "subtitle_offset", "subtitle_outline",
@@ -1363,6 +1363,8 @@ class Api:
                     v = bool(v)
                 elif k == "smooth":
                     v = "strong" if v == "strong" else "off"
+                elif k == "variety":
+                    v = v if v in ("off", "some", "max") else "some"
                 elif k == "game_layout":
                     v = v if v in ("off", "on") else "auto"
                 elif k in ("subtitle_color", "subtitle_highlight", "link_color", "link_outline_color", "note_color", "note_outline_color", "note_plate_color"):

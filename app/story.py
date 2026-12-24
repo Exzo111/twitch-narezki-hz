@@ -145,7 +145,7 @@ def reactions(chat_score, sounds, n):
     return react
 
 
-def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_points=None, _long=False):
+def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_points=None, _long=False, taste=None):
     """Лучшие отрезки стрима: [{"start", "end", "peak", "score", "why", "parts"}], без пересечений."""
     ph = [p for p in phrases(words) if p["start"] >= lo and (hi is None or p["end"] <= hi)]
     if len(ph) < 3:
@@ -174,6 +174,8 @@ def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_po
                 top = (sc, j, p)
         if top:
             best.append((top[0], i, top[1], top[2]))
+    if taste is not None:  # у каждого человека свой выбор среди хороших моментов (moments.taste)
+        best = [(sc + taste[min(len(taste) - 1, int((ph[i]["start"] + ph[j]["end"]) / 2))], i, j, p) for sc, i, j, p in best]
     best.sort(key=lambda x: -x[0])
     out = []
 
@@ -197,7 +199,7 @@ def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_po
         o.pop("_t")
     if not _long and out and cfg.get("parts_enabled", True):
         # одна длинная история на стрим может пойти двумя частями — если она не слабее коротких роликов из того же места
-        for big in find(words, chat_score, sounds, cfg, 3, duration, lo, hi, clip_points, True):
+        for big in find(words, chat_score, sounds, cfg, 3, duration, lo, hi, clip_points, True, taste):
             same = [o for o in out if o["start"] < big["end"] + 8 and o["end"] > big["start"] - 8]
             if big["parts"].get("рассказ", 0) >= 1.3 and "развязка" in big["parts"] and big["score"] >= max([o["score"] for o in same] or [out[len(out) // 3]["score"]]) * .97:
                 out = [o for o in out if o not in same] + [big]

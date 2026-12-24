@@ -29,7 +29,7 @@ import render  # noqa: E402
 import source as src_mod  # noqa: E402
 import story  # noqa: E402
 import transcribe  # noqa: E402
-from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, for_streamer, load_config, log, progress, render_parallel  # noqa: E402
+from util import CANCEL, OUTPUT, WORK, Cancelled, check_cancel, ensure_dirs, for_streamer, load_config, log, progress, render_parallel, save_config  # noqa: E402
 
 STATE = os.path.join(WORK, "processed.json")
 PARALLEL = 3  # сколько роликов монтируется одновременно
@@ -129,7 +129,7 @@ def _fmt(t):
 CURRENT = {"out": None, "work": None}  # что сейчас нарезается — чтобы «Отменить» могла всё убрать
 
 
-def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer):
+def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=None):
     """Умный отбор: прослушать весь стрим и выбрать отрезки по речи, смеху и чату. Пусто — не вышло, ищем по чату, как раньше."""
     if not transcribe.can_draft():
         log("Умный отбор слушает весь стрим, для этого нужна видеокарта NVIDIA. Ищу моменты по чату и громкости.")
@@ -151,7 +151,7 @@ def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer):
             log("Речи в стриме почти нет — ищу моменты по чату и громкости" if words is not None else "Видеокарта не справилась со всем стримом — ищу моменты по чату и громкости")
             return []
         score, _, a, b, _ = moments._reaction(duration, chat, loud, cfg)
-        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points)
+        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points, taste=taste)
         log(f"Прослушал весь стрим за {timer['прослушивание'] / 60:.1f} мин: слов {len(words)}, выбрал моментов {len(got)}")
         lag = float(cfg.get("chat_delay_seconds", 6))
         out = []
@@ -240,10 +240,14 @@ def _process(source, cfg):
                                            duration)
     # подсказки Whisper: название стрима и частые слова чата рядом с моментом (ники, сленг)
     tcfg = dict(cfg, _stream_title=getattr(source, "title", "") or "")
-    found = deep_pick(wav, duration, chat, loud, tcfg, max(n_cand, want), clip_points, timer) if cfg.get("deep_pick", True) else []
+    if not cfg.get("pick_seed") and cfg.get("variety", "some") != "off":
+        cfg["pick_seed"] = os.urandom(8).hex()
+        save_config({"pick_seed": cfg["pick_seed"]})
+    taste = moments.taste(cfg, getattr(source, "vod_id", None) or os.path.basename(str(getattr(source, "video_path", ""))), duration)
+    found = deep_pick(wav, duration, chat, loud, tcfg, max(n_cand, want), clip_points, timer, taste) if cfg.get("deep_pick", True) else []
     deep = bool(found)
     if not deep:
-        found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points)
+        found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points, taste)
     if not found:
         log("Не нашёл ни одного яркого момента. Стрим слишком короткий или тихий?")
         return None

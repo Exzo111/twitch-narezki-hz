@@ -1,5 +1,7 @@
 """Поиск ярких моментов по чату и звуку."""
+import hashlib
 import re
+import uuid
 import wave
 
 import numpy as np
@@ -189,7 +191,23 @@ def _reaction(duration, chat, loud, cfg):
     return score, sharp, a, b, n
 
 
-def find_moments(duration, chat, loud, cfg, count, clip_points=None):
+VARIETY = {"off": 0.0, "some": 1.0, "max": 2.0}  # «Свои моменты»: насколько выбор у разных людей расходится
+
+
+def taste(cfg, stream, duration):
+    """Личная поправка к оценке по секундам: из одного стрима у разных людей выходят разные ролики, а у одного и того же — те же самые.
+    None — всем одинаково, только самые лучшие."""
+    sd = VARIETY.get(cfg.get("variety", "some"), 1.0)
+    if not sd:
+        return None
+    # свой номер лежит в настройках; номер компьютера добавляем на случай, если папку с программой скопировали другу целиком
+    key = f"{cfg.get('pick_seed') or ''}|{uuid.getnode()}|{stream}"
+    r = np.random.default_rng(int(hashlib.sha256(key.encode()).hexdigest()[:15], 16))
+    grid = np.arange(0, duration + 180, 60)
+    return np.interp(np.arange(int(duration) + 1), grid, r.normal(0, 1, len(grid))) * sd
+
+
+def find_moments(duration, chat, loud, cfg, count, clip_points=None, taste=None):
     """Возвращает список пиков: (секунда, оценка, сообщения чата рядом)."""
     lag = float(cfg.get("chat_delay_seconds", 6))
     score, sharp, a, b, n = _reaction(duration, chat, loud, cfg)
@@ -210,6 +228,10 @@ def find_moments(duration, chat, loud, cfg, count, clip_points=None):
             extra[idx] += (1.5 + min(4.0, 1.1 * np.log1p(views))) * np.exp(-((idx - center) / 8.0) ** 2)
         score += np.minimum(extra, 9)
         log(f"Клипы зрителей учтены: {used} из {len(clip_points)} (остальные — без реакции чата, пропущены)")
+
+    if taste is not None:
+        k = min(n, len(taste))
+        score[:k] *= np.where(score[:k] > 0, np.exp(.4 * taste[:k]), 1)
 
     # не берём приветствие в начале и прощание в конце
     score[:a] = -99

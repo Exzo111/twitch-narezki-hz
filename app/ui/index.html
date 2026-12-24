@@ -623,6 +623,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
       <div class="sets" style="gap:0 28px">
         <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
         <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим и находит истории, даже если чат молчал. Нарезка дольше на несколько минут, нужна видеокарта NVIDIA</small></span></label></div>
+        <div class="field glob"><div class="lb"><div>Свои моменты <span>· чтобы ролики не совпадали с чужими</span></div></div><div class="seg" id="s-variety"><button data-v="off">Только лучшие</button><button data-v="some">Немного свои</button><button data-v="max">Самые разные</button></div><div class="mute" id="varH" style="font-size:12px;margin-top:8px"></div></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
         <div class="field" data-r="speaker_speed" data-min="1" data-max="10" data-step="1"><div class="lb"><div>Скорость переключения <span>· 1 — спокойно, 10 — сразу</span></div><output></output></div></div>
@@ -884,6 +885,8 @@ $$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v))
 $('#ownSet input').onchange = async e => { secFill(await api().section_own('set', e.target.checked, SEC.who)); }; $('#ownBg input').onchange = async e => { secFill(await api().section_own('bg', e.target.checked, SEC.who)); loadBgs(); };
 $('#frForget').onclick = async () => { secFill(await api().forget_frame()); toast('Забыл. Дальше ищу вебку сам', 'ok'); };
 const gameH = () => $('#gameH').textContent = {auto: 'программа сама видит вебку в углу экрана; разговорные стримы и IRL остаются с фоном', on: 'для игровых стримеров: игра снизу в каждом ролике, даже если вебка не нашлась', off: 'всегда следить за лицом, снизу фон или шарики'}[segv('#s-game', 'auto')];
+const varH = () => $('#varH').textContent = {off: 'самые сильные моменты, но у всех, кто режет этот стрим, они одинаковые', some: 'часть роликов будет только у тебя, а сами моменты чуть слабее', max: 'совпадений меньше всего, но средних роликов попадётся больше'}[segv('#s-variety', 'some')];
+$$('#s-variety button').forEach(b => b.onclick = () => { segSet('#s-variety', b.dataset.v); varH(); });
 $$('#s-game button').forEach(b => b.onclick = () => { segSet('#s-game', b.dataset.v); gameH(); });
 function strCut(who){ if (!state.busy) secOpen(who, 'cut'); start('', who); }
 $('#strAll').onclick = async () => { const l = await api().streamers(); if (!l.length) return toast('Сначала добавь стримеров', 'warn'); if (!await ask('Нарезать всех?', `Последние стримы (${l.map(x => x.nick).join(', ')}) нарежутся один за другим, ничего нажимать не нужно.`, 'Нарезать')) return;
@@ -992,7 +995,7 @@ function fillSettings(){
   $('#s-upper').checked = !!s.subtitle_uppercase;
   $('#s-mute').checked = s.mute_swears !== false; $('#s-pauses').checked = s.cut_pauses !== false;
   $('#s-chat').checked = s.chat_overlay !== false;
-  $('#s-parts').checked = s.parts_enabled !== false; $('#s-deep').checked = s.deep_pick !== false; segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); NOTE = ntNew(Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('note_')))); ntDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
+  $('#s-parts').checked = s.parts_enabled !== false; $('#s-deep').checked = s.deep_pick !== false; segSet('#s-variety', s.variety || 'some'); varH(); segSet('#s-game', s.game_layout || 'auto'); gameH(); LK = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('link_'))); lkDraw(); NOTE = ntNew(Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('note_')))); ntDraw(); $('#s-switch').checked = s.speaker_switch !== false; $('#s-dict').value = s.subtitle_dictionary || '';
   $('#s-tgcmd').checked = s.telegram_commands !== false;
   $$('#s-quality button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_quality || 'good'))); $$('#s-smooth button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.smooth || 'off'))); $('#s-zoom').checked = !!s.zoom_moments; $('#s-notify').checked = s.notify_windows !== false; $('#s-clips').checked = s.use_viewer_clips !== false;
   $$('#s-pos button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.subtitle_position || 'middle')));
@@ -1123,7 +1126,7 @@ function setData(){
   const d = {subtitle_uppercase: $('#s-upper').checked,
              mute_swears: $('#s-mute').checked, cut_pauses: $('#s-pauses').checked,
              ...LK, ...NOTE, chat_overlay: $('#s-chat').checked,
-             parts_enabled: $('#s-parts').checked, deep_pick: $('#s-deep').checked, game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
+             parts_enabled: $('#s-parts').checked, deep_pick: $('#s-deep').checked, variety: segv('#s-variety', 'some'), game_layout: segv('#s-game', 'auto'), speaker_switch: $('#s-switch').checked, subtitle_dictionary: $('#s-dict').value,
              telegram_commands: $('#s-tgcmd').checked, subtitle_quality: ($('#s-quality button.on') || {}).dataset?.v || 'good', smooth: ($('#s-smooth button.on') || {}).dataset?.v || 'off', zoom_moments: $('#s-zoom').checked, notify_windows: $('#s-notify').checked, use_viewer_clips: $('#s-clips').checked,
              subtitle_position: ($('#s-pos button.on') || {}).dataset?.v || 'middle',
              subtitle_words: +segv('#s-words', '1'), chat_pos: segv('#s-cpos', 'lb'),
