@@ -316,8 +316,8 @@ def _box(p, aspect, sw, sh):
     return w, h, out
 
 
-def game_default(found, sw, sh):
-    """Раскладка «вебка сверху, игра снизу» по найденной вебке (или просто с угла, если не нашли)."""
+def game_default(found, sw, sh, top_h=None):
+    """Раскладка «вебка сверху, игра снизу» по найденной вебке (или просто с угла, если не нашли). top_h — высота верха, если она уже задана."""
     if found:
         x, y, w, h = found["cam"]
         d = max(2, round(w * .008))  # рамку вокруг вебки не показываем
@@ -326,7 +326,7 @@ def game_default(found, sw, sh):
     else:  # вебки нет: сверху весь экран целиком, снизу он же крупно
         x, y, w, h = 0.0, 0.0, float(sw), float(sh)
         fx, fy = sw / 2, sh / 2
-    top_h = int(min(800, max(640, OUT_W / (w / h)))) // 2 * 2
+    top_h = top_h or int(min(800, max(640, OUT_W / (w / h)))) // 2 * 2
     a = OUT_W / top_h
     cw = min(w, h * a)
     ch = cw / a
@@ -358,14 +358,56 @@ def game_start(cfg, found, sw, sh):
     return {"top_h": g["top_h"], "top": part(g["top"]), "bot": part(g["bot"])}
 
 
+def cam_share(proj, found):
+    """Какую часть ролика вебка стоит в углу, 0..1 (в остальное время камера на весь экран)."""
+    sp = (found or {}).get("spans")
+    if sp is None:
+        return 1.0
+    segs = segments(proj)
+    return sum(max(0.0, min(y, d) - max(x, c)) for x, y in segs for c, d in sp) / max(.01, sum(y - x for x, y in segs))
+
+
+def _face_keys(proj, cfg, scan, found, crop_w, crop_h):
+    """Камера за лицом. Пока вебка в углу, лица на экране чужие (люди в видео, игре) — на них не смотрим."""
+    how = {"speed": int(cfg.get("speaker_speed", 5)), "switch": bool(cfg.get("speaker_switch", True))}
+    off, sp = proj["source_offset"], (found or {}).get("spans")
+    if not sp or cam_share(proj, found) >= .97:
+        return faces.camera(scan, crop_w, crop_h, proj.get("words"), off, **how)[0]
+    fr, end, keys, t = scan["frames"], len(scan["frames"]) * faces.STEP, [], 0.0
+    for a, b in [*sp, [end, end]]:
+        i, j = int(np.ceil(t / faces.STEP - 1e-6)), int(min(a, end) / faces.STEP)
+        if j > i:  # кусок без вебки: своя камера, в стыках стоит на месте
+            t0 = i * faces.STEP
+            ks = [(k[0] + t0, k[1], k[2]) for k in faces.camera({**scan, "frames": fr[i:j]}, crop_w, crop_h, proj.get("words"), off + t0, **how)[0]]
+            ks = [(t, *ks[0][1:])] + [k for k in ks if t < k[0] < a] + [(a, *ks[-1][1:])]
+            keys += [k for k in ks if not keys or k[0] > keys[-1][0]]
+        t = max(t, b)
+    return keys or [(0.0, (scan["w"] - crop_w) / 2, (scan["h"] - crop_h) / 2)]
+
+
+def mix_boxes(cfg, found, sw, sh, top_h):
+    """Рамки вебки и игры для ролика, где раскладка меняется по ходу: высота верха одна на весь ролик, чтобы граница не прыгала."""
+    if not cfg.get("game_frame"):
+        return game_default(found, sw, sh, top_h)
+    g = game_start(cfg, found, sw, sh)
+    g["top"]["w"] *= g["top_h"] / top_h  # видно ту же высоту вебки, что человек поставил сам
+    return {**g, "top_h": top_h}
+
+
 def plan(proj, cfg, scan, found):
-    """Что и откуда показываем: {"mode": face | hand | game, "top_h", "top": (ширина, высота, ключи), "bot": … или None}."""
+    """Что и откуда показываем: {"mode": face | hand | game | mix, "top_h", "top": (ширина, высота, ключи), "bot": … или None}.
+    mix — стример переключался: пока вебка в углу ("spans"), берём рамки "cam" и "bot", в остальное время — камеру за лицом "top"."""
     fr = proj.get("frame") or {}
     sw, sh = scan["w"], scan["h"]
     mode = fr.get("mode") or "auto"
     if mode == "auto":
         how = cfg.get("game_layout", "auto")  # on — стример всегда играет
         mode = "game" if how == "on" or how != "off" and found and not found.get("weak") else "face"
+        if mode == "game" and how != "on":
+            n = cam_share(proj, found)
+            mode = "game" if n >= .97 else "mix" if n > .03 else "face"
+    if mode == "mix" and (not found or found.get("weak") or not found.get("spans")):
+        mode = "face"
     if mode == "game":
         g = {**game_start(cfg, found, sw, sh), **{k: fr[k] for k in ("top_h", "top", "bot") if fr.get("mode") == "game" and fr.get(k)}}
         top_h = min(1400, max(400, int(g["top_h"]))) // 2 * 2
@@ -379,8 +421,11 @@ def plan(proj, cfg, scan, found):
     if crop_w > sw:
         crop_w, crop_h = sw, sw / aspect
     crop_w, crop_h = int(crop_w) // 2 * 2, int(crop_h) // 2 * 2
-    keys, _ = faces.camera(scan, crop_w, crop_h, proj.get("words"), proj["source_offset"],
-                           speed=int(cfg.get("speaker_speed", 5)), switch=bool(cfg.get("speaker_switch", True)))
+    keys = _face_keys(proj, cfg, scan, found, crop_w, crop_h)
+    if mode == "mix":
+        g = mix_boxes(cfg, found, sw, sh, top_h)
+        return {"mode": mode, "top_h": top_h, "top": (crop_w, crop_h, keys), "cam": _box(g["top"], aspect, sw, sh),
+                "bot": _box(g["bot"], OUT_W / (OUT_H - top_h), sw, sh), "spans": found["spans"]}
     return {"mode": "face", "top_h": top_h, "top": (crop_w, crop_h, keys), "bot": None}
 
 
@@ -393,7 +438,7 @@ def recheck(proj_dir, cfg):
     """Ролик собран как обычный, а вебку на этом месте потом нашли в соседнем: ищем ещё раз. True — раскладка изменилась."""
     path = os.path.join(proj_dir, "scene.json")
     old = read_json(path, None)
-    if cfg.get("game_layout", "auto") != "auto" or not old or not old.get("weak") or not old.get("sure"):
+    if cfg.get("game_layout", "auto") != "auto" or not old or not (old.get("weak") or old.get("none")):
         return False
     if not any(c[4] > os.path.getmtime(path) - 1 for c in scene.known(cfg.get("_streamer"))):
         return False
@@ -408,10 +453,12 @@ def look(proj_dir, src, cfg):
     """Лица и вебка в исходнике ролика."""
     scan = _cached(proj_dir, "faces.json", lambda: faces.scan(src))
     try:
-        old = read_json(os.path.join(proj_dir, "scene.json"), None)
-        if old and old.get("weak") and old.get("sure") and old.get("ver") != scene.VER:
-            os.remove(os.path.join(proj_dir, "scene.json"))  # рамку нашли, но прежний поиск себе не поверил — проверяем по-новому
-        found = _cached(proj_dir, "scene.json", lambda: scene.find(src, cfg))
+        path = os.path.join(proj_dir, "scene.json")
+        if os.path.exists(path) and (read_json(path, None) or {}).get("ver") != scene.VER:
+            os.remove(path)  # искали прежней версией — проверяем по-новому
+        found = _cached(proj_dir, "scene.json", lambda: scene.find(src, cfg) or {"none": True, "ver": scene.VER})
+        if not found or found.get("none"):
+            return scan, None
         if found and not found.get("sure"):
             found["weak"] = True  # до 3.25.1 вебку иногда «угадывали» без рамки — в старых проектах это осталось
     except Exception as e:
@@ -688,7 +735,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
 
     scan, found = look(proj_dir, src, cfg)
     p = plan(proj, cfg, scan, found)
-    game = p["mode"] == "game"
+    game, mix = p["mode"] == "game", p["mode"] == "mix"
     top_h = p["top_h"]
     bot_h = OUT_H - top_h
     crop_w, crop_h, keys = p["top"]
@@ -733,7 +780,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
         nx, ny = caption.place(cfg, top_h, text_pic.width, text_pic.height)
         sign = (ny, ny + text_pic.height)
         text_pic.save(os.path.join(proj_dir, "note.png"))
-    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics, game, badge, proj_dir, sign)
+    extra = overlay_lines(proj, segs, hook_len, total, top_h, cfg, chat_pics, game or mix, badge, proj_dir, sign)
     pic_inputs, pic_chain = _chat_pictures(proj_dir, {**proj, "bg": bg}, chat_pics or [], cfg)
     ass = os.path.join(proj_dir, "subs.ass")
     y = subtitle_y(cfg, top_h, badge, sign)
@@ -749,10 +796,17 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
             o += y2 - x
         return out
     kk_all = on_clip(keys)
+    # mix: когда в готовом ролике вебка в углу
+    small, o = [], 0.0
+    for x, y2 in all_segs:
+        small += [(o + max(x, a) - x, o + min(y2, b) - x) for a, b in (p.get("spans") or []) if mix and min(y2, b) - max(x, a) > .001]
+        o += y2 - x
+    small_on = _any([f"gte(t,{a - .002:.4f})*lt(t,{b - .002:.4f})" for a, b in small]) if small else "0"
     zooms = []
     if cfg.get("zoom_moments"):
         try:
             zooms = zoom_moments(src, all_segs, proj, scan, keys, crop_w, crop_h)
+            zooms = [z for z in zooms if not any(a < z[1] and z[0] < b for a, b in small)]  # где вебка в углу, лицо и так крупно
         except Exception as e:
             log(f"Приближение в моментах пропущено: {str(e)[:120]}")
     # читаем только нужную часть исходника, а не весь запас для редактора
@@ -761,14 +815,19 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     sel = _any([f"gte(t,{x - skip - 0.001:.4f})*lt(t,{y2 - skip - 0.001:.4f})" for x, y2 in all_segs])
     smooth = cfg.get("smooth", "off") == "strong" and quality == "final"
     fps_out = 60 if smooth else 30
-    fps_in = 60 if smooth and game and _src_fps(src) > 45 else 30  # у игры обычно свои 60 кадров — дорисовывать не нужно
+    fps_in = 60 if smooth and (game or mix) and _src_fps(src) > 45 else 30  # у игры обычно свои 60 кадров — дорисовывать не нужно
     if fps_in == 60:
         smooth = False
     crop = lambda w, h, ks: f"crop={w}:{h}:'{_piecewise(ks, 1)}':'{_piecewise(ks, 2)}'"
+    second = ""
+    if mix:  # поверх крупного плана в нужное время кладём вебку из угла
+        cw, ch, ck = p["cam"]
+        second = (f",format=yuv420p[tf];[gc]{crop(cw, ch, on_clip(ck))},scale={OUT_W}:{top_h}:flags=lanczos,setsar=1,format=yuv420p[tc];"
+                  f"[tf][tc]overlay=0:0:enable='{small_on}'")
     parts = [
-        f"[0:v]fps={fps_in},select='{sel}',setpts=N/{fps_in}/TB{',split[ga][gb];[ga]' if game else ','}"
+        f"[0:v]fps={fps_in},select='{sel}',setpts=N/{fps_in}/TB{',split=3[ga][gb][gc];[ga]' if mix else ',split[ga][gb];[ga]' if game else ','}"
         f"{crop(crop_w, crop_h, kk_all)},"
-        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms, fps=fps_in)}{_clarity_chain(cfg.get('clarity'))}[top0];"
+        f"scale={OUT_W}:{top_h}:flags=lanczos,setsar=1{_zoom_chain(zooms, fps=fps_in)}{second}{_clarity_chain(cfg.get('clarity'))}[top0];"
         f"[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=160:p=0,aselect='{sel}',asetpts=N/SR/TB[acat];"]
     labels = []
     mutes = mute_ranges(words_out) if cfg.get("mute_swears", True) else []
@@ -791,6 +850,12 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     if game:
         gw, gh, gk = p["bot"]
         low = (f"[top0]{top_fx}[top];[gb]{crop(gw, gh, on_clip(gk))},scale={OUT_W}:{bot_h}:flags=lanczos,setsar=1,fps={fps_out}[bot];")
+    bot_name, under = "bot", ""
+    if mix:  # снизу фон, а пока вебка в углу — то, что на экране у стримера
+        gw, gh, gk = p["bot"]
+        bot_name = "bf"
+        under = (f"[gb]{crop(gw, gh, on_clip(gk))},scale={OUT_W}:{bot_h}:flags=lanczos,setsar=1,fps={fps_out},format=yuv420p[bg0];"
+                 f"[bf]format=yuv420p[bf0];[bf0][bg0]overlay=0:0:enable='{small_on}'[bot];")
     link_fx = ""
     if plate:  # плашка под субтитрами и чатом; её картинка — следующий вход
         n_in = (2 if bg.get("path") else 1) + pic_inputs.count("-i")
@@ -805,11 +870,11 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     graph = (
         "".join(parts) +
         (low if game else f"[top0]{top_fx}[top];[1:v]{ball_fit}scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
-         f"setsar=1,fps={fps_out}[bot];" if bg.get("path") else
+         f"setsar=1,fps={fps_out}[{bot_name}];" if bg.get("path") else
          # фонов нет — снизу тот же стример, увеличенный и размытый
          f"[top0]split[top1][tb];[top1]{top_fx}[top];"
          f"[tb]scale={OUT_W}:{bot_h}:force_original_aspect_ratio=increase,crop={OUT_W}:{bot_h},"
-         f"boxblur=20:2,eq=brightness=-0.08,setsar=1,fps={fps_out}[bot];") +
+         f"boxblur=20:2,eq=brightness=-0.08,setsar=1,fps={fps_out}[{bot_name}];") + under +
         f"[top][bot]vstack=2,{glow_fx}{link_fx}subtitles={os.path.basename(ass)}:fontsdir={fonts_rel}"
         f"{'[v0];' + pic_chain.format(first='v0') if pic_chain else ''}[v];"
         f"[acat]{vol}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
@@ -823,7 +888,7 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
     cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", str(skip), "-t", f"{span:.3f}", "-i", os.path.abspath(src), *bg_in,
            *pic_inputs, "-filter_complex_script", os.path.basename(graph_file),
            "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-           *video_encoder_args(quality, video_bitrate(cfg, fps_out, is_balls or game)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
+           *video_encoder_args(quality, video_bitrate(cfg, fps_out, is_balls or game or mix)), "-r", str(fps_out), "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", "-f", "mp4", os.path.abspath(tmp_out)]
     try:
         try:
@@ -847,4 +912,4 @@ def render_project(proj_dir, cfg, out_path, quality="final"):
                 os.remove(tmp_out)
             except OSError:
                 pass
-    return bg.get("note", "")
+    return bg.get("note", "") + (" · раскладка меняется вместе со стримом" if mix else "")

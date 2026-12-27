@@ -7,7 +7,8 @@
 
 Вокруг вебки должно быть видно, что это экран компьютера: там либо что-то происходит (игра, видео), либо картинка стоит
 мёртво (открытый сайт) — у живой камеры так не бывает, она всегда немного шумит (_dead).
-Где у стримера стоит вебка, запоминаем (CAMS): в следующих роликах то же место узнаётся увереннее."""
+Где у стримера стоит вебка, запоминаем (CAMS): в следующих роликах то же место узнаётся увереннее.
+Стример может переключаться посреди ролика (камера на весь экран ↔ игра с вебкой в углу) — тогда отдаём ещё и spans."""
 import os
 import subprocess
 import threading
@@ -22,7 +23,7 @@ from util import NO_WINDOW, WORK, ffmpeg_bin, probe_duration, probe_size, read_j
 W = 960  # на такой ширине ищем рамку
 SHOTS = 24  # сколько кадров смотрим
 PEN, EDGE, ASP = .15, .5, .8  # подобрано на живых стримах
-VER = 2  # версия поиска: в старых роликах неуверенный ответ проверяем заново
+VER = 3  # версия поиска: в старых роликах неуверенный ответ проверяем заново
 CAMS = os.path.join(WORK, "cams.json")  # ник → [[x, y, w, h в долях кадра, когда видели], …]
 _lock = threading.Lock()
 
@@ -93,8 +94,8 @@ def _faces(fr):
     return np.array(out, float).reshape(-1, 5)
 
 
-def _still_face(a, n):
-    """Лицо, которое почти всё время стоит на одном месте."""
+def _still_face(a, n, least=.4):
+    """Лицо, которое почти всё время (least — какую часть) стоит на одном месте."""
     best, top = None, 0.0
     for w0 in range(0, len(a), max(1, len(a) // 40)):
         c = a[w0]
@@ -102,7 +103,7 @@ def _still_face(a, n):
         seen = len(np.unique(near[:, 4])) / n
         if seen > top:
             top, best = seen, near
-    if best is None or top < .4 or len(best) < 2:
+    if best is None or top < least or len(best) < 2:
         return None
     m = np.median(best, axis=0)
     spread = float(np.hypot(best[:, 0].std(), best[:, 1].std()) / max(m[2], 1))
@@ -304,33 +305,129 @@ def _ask_ai(fr, q, cfg):
     return x0, y0, x1, y1
 
 
+def _onscreen(crops, idx):
+    """Насколько каждый кадр угла похож на то, что там бывает с вебкой (idx — кадры, где в ней точно есть лицо): -1..1.
+    Сравниваем в основном комнату за стримером: сам он двигается, комната — нет."""
+    c = crops.astype(np.float32)
+    ref = np.median(c[idx], axis=0)
+    w = 1 / (c[idx].std(axis=0) + 4) ** 2
+    w /= w.sum()
+    return _onscreen_ref(c, ref, w), ref, w
+
+
+CW, CH, SAME = 48, 27, .87  # угол с вебкой в мелком виде; с вебкой сходство от .95, без неё — до .77
+
+
+def _spans(path, fr, a, cam):
+    """Когда вебка в углу есть, а когда её убрали (стример развернул камеру на весь экран): [[начало, конец], …] в секундах файла.
+    None — она там весь ролик."""
+    x0, y0, x1, y1 = cam
+    ins = a[(a[:, 0] > x0) & (a[:, 0] < x1) & (a[:, 1] > y0) & (a[:, 1] < y1) & (a[:, 2] < (x1 - x0) * .5)]
+    idx = np.unique(ins[:, 4]).astype(int)
+    if len(idx) < 3:
+        return None
+    small = np.stack([cv2.resize(cv2.cvtColor(q, cv2.COLOR_BGR2GRAY)[int(y0):int(y1), int(x0):int(x1)], (CW, CH), interpolation=cv2.INTER_AREA) for q in fr])
+    s, ref, w = _onscreen(small, idx)
+    if (s > SAME).all():
+        return None
+    # вебка то есть, то нет: проходим всё видео (только этот угол), чтобы знать место смены с точностью до кадра
+    sw, sh = probe_size(path)
+    k = sw / W
+    box = [int(round(v * k)) // 2 * 2 for v in (x1 - x0, y1 - y0, x0, y0)]
+    r = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", path, "-an", "-vf", f"fps=30,crop={box[0]}:{box[1]}:{box[2]}:{box[3]},scale={CW}:{CH}:flags=area,format=gray",
+                        "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    n = len(r.stdout) // (CW * CH)
+    if n < 30:
+        return None
+    c = np.frombuffer(r.stdout[:n * CW * CH], np.uint8).reshape(n, CH, CW)
+    s = np.concatenate([_onscreen_ref(c[i:i + 2000].astype(np.float32), ref, w) for i in range(0, n, 2000)])
+    on = s > SAME
+    for need in (9, 20):  # вспышки и помехи короче 0.3–0.7 сек сменой не считаем
+        edge = np.flatnonzero(np.diff(on.astype(int))) + 1
+        cuts = [0, *edge, n]
+        for i, j in zip(cuts, cuts[1:]):
+            if j - i < need and i > 0 and j < n:
+                on[i:j] = on[i - 1]
+    edge = [0, *(np.flatnonzero(np.diff(on.astype(int))) + 1), n]
+    out = [[round(float(i) / 30, 3), round(float(j) / 30, 3)] for i, j in zip(edge, edge[1:]) if on[i]]
+    if out and out[-1][1] >= n / 30 - .05:
+        out[-1][1] = round(n / 30 + 5, 3)
+    return None if on.all() else out
+
+
+def _onscreen_ref(c, ref, w):
+    d, t = c - (w * c).sum(axis=(1, 2), keepdims=True), ref - (w * ref).sum()
+    return (w * d * t).sum(axis=(1, 2)) / np.sqrt((w * d * d).sum(axis=(1, 2)) * (w * t * t).sum() + 1e-6)
+
+
+def _sure(fr, q, r):
+    """Рамка r вокруг лица q — точно вебка?"""
+    x0, y0, x1, y1, sure, seen = r
+    if q["w"] > W * .09:
+        return False  # на вебке в углу лицо маленькое (на живых стримах до .06)
+    # на обычном стриме за рамку иногда сходят мебель, картины и окна, поэтому вебка должна стоять у края
+    # (по центру — только с очень чёткой рамкой), а вокруг неё — экран компьютера: живой или совсем неподвижный
+    side = min(x0, W - x1) < W * .12
+    box = (x0, y0, x1, y1)
+    return bool(seen or sure >= (.5 if side else .75) and (_alive(fr, box) >= .28 or _desktop(fr, box)))
+
+
+def _sometimes(fr, a, hints):
+    """Вебка в углу только часть ролика, а в остальное время самое заметное лицо — другое (камера на весь экран, люди в видео).
+    Ищем маленькое лицо, которое стоит на одном месте хотя бы на части кадров: (лицо, рамка) или None."""
+    small = a[a[:, 2] < W * .09]
+    for hx, hy, hw, hh, *_ in hints:  # знакомое место: лицо внутри и рамка там же
+        ins = small[(small[:, 0] > hx * W) & (small[:, 0] < (hx + hw) * W) & (small[:, 1] > hy * fr.shape[1]) & (small[:, 1] < (hy + hh) * fr.shape[1])]
+        idx = np.unique(ins[:, 4]).astype(int)
+        q = _still_face(ins, max(1, len(idx))) if len(idx) >= 3 else None
+        r = _rect(fr[idx], q, [(hx, hy, hw, hh)]) if q and q["spread"] < .75 else None
+        if r and r[5]:
+            return q, r
+    left = small
+    for _ in range(3):
+        q = _still_face(left, len(fr), .28)
+        if not q:
+            return None
+        near = np.hypot(left[:, 0] - q["cx"], left[:, 1] - q["cy"]) < q["w"] * 1.5
+        idx = np.unique(left[near][:, 4]).astype(int)
+        if len(idx) >= 6 and q["spread"] < .5:
+            r = _rect(fr[idx], q)
+            if r and r[4] >= .55 and _sure(fr[idx], q, r):
+                return q, r
+        left = left[~near]
+    return None
+
+
 def find(path, cfg=None):
     """Вебка и главный экран в пикселях исходника: {"cam": [x, y, w, h], "game": [...], "face": [cx, cy, w], "sure": …} или None.
-    "weak": True — не уверены (скорее обычный стрим): годится, только если человек сам сказал, что стрим игровой."""
+    "weak": True — не уверены (скорее обычный стрим): годится, только если человек сам сказал, что стрим игровой.
+    "spans": [[начало, конец], …] — вебка в углу только в это время (секунды файла), в остальное — обычный стрим."""
     fr = _frames(path)
     if len(fr) < 2:
         return None
     H = fr.shape[1]
     k = W / probe_size(path)[0]
-    q = _still_face(_faces(fr), len(fr))
-    if not q or q["w"] > W * .17 or q["spread"] > .75:
-        return None
+    a = _faces(fr)
     nick = (cfg or {}).get("_streamer") or ""
-    r = _rect(fr, q, known(nick))
-    weak = q["w"] > W * .09  # на вебке в углу лицо маленькое (на живых стримах до .06)
-    if r:
-        x0, y0, x1, y1, sure, seen = r
-        # на обычном стриме за рамку иногда сходят мебель, картины и окна, поэтому вебка должна стоять у края
-        # (по центру — только с очень чёткой рамкой), а вокруг неё — экран компьютера: живой или совсем неподвижный
-        side = min(x0, W - x1) < W * .12
-        box = (x0, y0, x1, y1)
-        weak = weak or not seen and (sure < (.5 if side else .75) or _alive(fr, box) < .28 and not _desktop(fr, box))
-        if not weak:
-            _remember(nick, (x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H))
-        if weak and sure < .5:
-            r = None
-    if not r:
-        weak = True
+    hints = known(nick)
+    q = _still_face(a, len(fr))
+    if q and (q["w"] > W * .17 or q["spread"] > .75):
+        q = None
+    r = _rect(fr, q, hints) if q else None
+    good = bool(r and _sure(fr, q, r))
+    if not good:
+        part = _sometimes(fr, a, hints)
+        if part:
+            (q, r), good = part, True
+    if not q:
+        return None
+    weak = not good
+    if good:
+        x0, y0, x1, y1, sure, _ = r
+        _remember(nick, (x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H))
+    elif r and r[4] >= .5:
+        x0, y0, x1, y1, sure, _ = r
+    else:
         w = min(q["w"] * 4.2, W * .6)
         h = w / 1.5
         x0, y0 = q["cx"] - w / 2, q["cy"] - h * .45
@@ -340,6 +437,16 @@ def find(path, cfg=None):
         b = _ask_ai(fr, q, cfg)
         if b:
             (x0, y0, x1, y1), weak, sure = b, False, .5
-    game = _screen(fr, (x0, y0, x1, y1))
+    spans = None if weak else _spans(path, fr, a, (x0, y0, x1, y1))
+    game = _screen(fr if spans is None else _during(fr, path, spans), (x0, y0, x1, y1))
     px = lambda a: [int(round(v / k)) for v in (a[0], a[1], a[2] - a[0], a[3] - a[1])]
-    return {"cam": px((x0, y0, x1, y1)), "game": px(game), "face": [int(round(q[n] / k)) for n in ("cx", "cy", "w")], "sure": round(float(sure), 2), "weak": bool(weak), "ver": VER}
+    out = {"cam": px((x0, y0, x1, y1)), "game": px(game), "face": [int(round(q[n] / k)) for n in ("cx", "cy", "w")], "sure": round(float(sure), 2), "weak": bool(weak), "ver": VER}
+    return out if spans is None else {**out, "spans": spans}
+
+
+def _during(fr, path, spans):
+    """Кадры, где вебка в углу (кадры взяты равномерно по видео)."""
+    d = probe_duration(path)
+    t = [d * i / max(1, len(fr) - 1) for i in range(len(fr))]
+    got = [i for i, v in enumerate(t) if any(x <= v < y for x, y in spans)]
+    return fr[got] if len(got) >= 2 else fr

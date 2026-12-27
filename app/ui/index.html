@@ -496,7 +496,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
       <button class="btn main" id="edRender2" style="width:100%;margin-top:12px;justify-content:center"><svg class="i"><use href="#i-refresh"/></svg>Пересобрать</button>
     </div>
     <div>
-      <div class="card" style="padding:16px;margin-bottom:12px"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Кадр</h2><div class="seg sm" id="edMode"><button data-v="face">Следить за лицом</button><button data-v="hand">Двигать самому</button><button data-v="game">Вебка и игра</button></div><span class="grow"></span><span class="mute" id="edFound" style="font-size:12px"></span></div>
+      <div class="card" style="padding:16px;margin-bottom:12px"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:14px">Кадр</h2><div class="seg sm" id="edMode"><button data-v="face">Следить за лицом</button><button data-v="hand">Двигать самому</button><button data-v="game">Вебка и игра</button><button data-v="mix" style="display:none" title="Камера на весь экран — следит за лицом. Вебка в углу — вебка сверху, экран снизу">Меняется сама</button></div><span class="grow"></span><span class="mute" id="edFound" style="font-size:12px"></span></div>
       <div class="srcbox" id="edBox"><video id="edSrc" playsinline muted></video><div class="fr" id="frB"><b>Низ</b><i></i></div><div class="fr" id="frT"><b>Верх</b><i></i></div></div>
       <div class="row" id="edKeys" style="flex-wrap:wrap;gap:8px"></div>
       <div class="field" id="edTopH" style="padding-bottom:0"><div class="lb"><div>Высота верха</div><output></output></div><input type="range" min="400" max="1400" step="10"></div></div>
@@ -1312,7 +1312,8 @@ function lookOpen(d){ IC = d.icons || IC; ED.cfg = {...d.cfg}; ED.frame = clone(
 async function lookLoad(){ const n = ++lookN, clip = ED.d.clip; $('#edFound').textContent = ED.look ? '' : 'ищу вебку…'; let q = null; try { q = await api().editor_look(clip, ED.cfg); } catch (e) {}
   if (n !== lookN || !ED.d || ED.d.clip !== clip) return; if (!q || !q.face) { $('#edFound').textContent = ''; return; } ED.look = q; $('#edFound').textContent = q.found ? 'вебка найдена' : ''; renderFrame(); }
 /* что показываем: те же расчёты, что в render.py (plan, _box) */
-const edMode = () => ED.frame.mode === 'auto' ? (ED.look && ED.look.auto || 'face') : ED.frame.mode;
+const edMode = () => ED.frame.mode === 'auto' ? (ED.look && ED.look.auto || 'face') : ED.frame.mode === 'mix' && ED.look && !ED.look.mix ? 'face' : ED.frame.mode;
+const inCam = t => !!(ED.look && ED.look.mix && ED.look.mix.spans.some(([a, b]) => t >= a - .002 && t < b - .002)); /* mix: вебка сейчас в углу */
 const gameF = () => ED.frame.mode === 'game' ? {...ED.look.game, ...ED.frame} : ED.look.game;
 const topH = () => edMode() === 'game' && ED.look ? gameF().top_h : ED.cfg.top_height || 960;
 function rectOf(p, asp, t){ const L = ED.look, w = clamp(p.w, 64, Math.min(L.w, L.h * asp)), h = w / asp, ks = p.keys; let i = 0; while (i + 1 < ks.length && ks[i + 1][0] <= t) i++;
@@ -1321,6 +1322,7 @@ function rectOf(p, asp, t){ const L = ED.look, w = clamp(p.w, 64, Math.min(L.w, 
 function faceRect(t){ const f = ED.look.face, k = f.keys; let i = 0; while (i + 1 < k.length && k[i + 1][0] <= t) i++; let x = k[i][1], y = k[i][2]; const n = k[i + 1];
   if (n && t > k[i][0]) { const q = (t - k[i][0]) / Math.max(n[0] - k[i][0], .001); x += (n[1] - x) * q; y += (n[2] - y) * q; } return {x, y, w: f.w, h: f.h}; }
 function rects(t){ if (!ED.look) return null; const m = edMode(), H = topH(); if (m === 'game') { const g = gameF(); return {top: rectOf(g.top, 1080 / H, t), bot: rectOf(g.bot, 1080 / (1920 - H), t)}; }
+  if (m === 'mix' && inCam(t)) { const g = ED.look.mix; return {top: rectOf(g.top, 1080 / H, t), bot: rectOf(g.bot, 1080 / (1920 - H), t)}; }
   return {top: m === 'hand' && ED.frame.top ? rectOf(ED.frame.top, 1080 / H, t) : faceRect(t)}; }
 /* перед ручной правкой превращаем то, что выбрала программа, в свои рамки */
 function own(){ const m = edMode(), t = $('#edSrc').currentTime; if (m === 'game') { if (ED.frame.mode !== 'game') ED.frame = {mode: 'game', ...clone(ED.look.game)}; else ED.frame = {mode: 'game', ...clone(gameF())}; }
@@ -1332,35 +1334,36 @@ function sizeF(which, w){ const p = ED.frame[which], H = topH(), asp = 1080 / (w
 function placeF(){ const v = $('#edSrc'), box = $('#edBox'), q = rects(v.currentTime), L = ED.look; if (!q || !box.clientWidth) { $$('#edBox .fr').forEach(e => e.style.display = 'none'); return; }
   const k = Math.min(box.clientWidth / L.w, box.clientHeight / L.h), ox = (box.clientWidth - L.w * k) / 2, oy = (box.clientHeight - L.h * k) / 2; ED.k = k;
   [['#frT', q.top], ['#frB', q.bot]].forEach(([s, a]) => { const e = $(s); e.style.display = a ? 'block' : 'none'; if (a) { e.style.left = ox + a.x * k + 'px'; e.style.top = oy + a.y * k + 'px'; e.style.width = a.w * k + 'px'; e.style.height = a.h * k + 'px'; } }); }
-function renderFrame(){ const m = edMode(), g = m === 'game'; $$('#edMode button').forEach(b => b.classList.toggle('on', b.dataset.v === m)); $('#edBgCard').style.display = g ? 'none' : ''; $('#frT b').textContent = g ? 'Вебка' : 'Кадр'; $('#frB b').textContent = 'Игра';
+function renderFrame(){ const m = edMode(), g = m === 'game', cam = g || m === 'mix' && inCam($('#edSrc').currentTime); $$('#edMode button').forEach(b => { b.classList.toggle('on', b.dataset.v === m); if (b.dataset.v === 'mix') b.style.display = ED.look && ED.look.mix ? '' : 'none'; }); $('#edBgCard').style.display = g ? 'none' : ''; $('#frT b').textContent = cam ? 'Вебка' : 'Кадр'; $('#frB b').textContent = 'Игра';
   const f = $('#edTopH'), i = f.querySelector('input'); f.style.display = g && ED.look ? '' : 'none'; i.value = topH(); i.style.setProperty('--p', (i.value - 400) / 10 + '%'); f.querySelector('output').textContent = topH() + ' px';
   const box = $('#edKeys'), t = $('#edSrc').currentTime; box.innerHTML = ''; if (ED.look) {
-    if (m === 'face') box.innerHTML = '<span class="mute" style="font-size:12px">Камера сама держит лицо. Потяни рамку, если хочешь поставить кадр по-своему</span>';
+    if (m === 'mix') box.innerHTML = '<span class="mute" style="font-size:12px">Камера на весь экран — следит за лицом. Вебка в углу — она сверху, а экран снизу. Чтобы двигать рамки, выбери другой вид кадра</span>';
+    else if (m === 'face') box.innerHTML = '<span class="mute" style="font-size:12px">Камера сама держит лицо. Потяни рамку, если хочешь поставить кадр по-своему</span>';
     else { const p = ED.frame.mode === 'auto' ? null : ED.frame.top, cur = p && keyAt(p, t);
       if (p) p.keys.forEach((k, n) => { const b = document.createElement('button'); b.className = 'kf' + (k === cur ? ' on' : ''); b.innerHTML = (n ? 'с ' + fmt1(Math.max(0, k[0] - ED.start)) : 'с начала') + (n ? '<u>✕</u>' : '');
         b.onclick = e => { if (e.target.tagName === 'U') { ['top', 'bot'].forEach(w => { const q = ED.frame[w]; if (q) q.keys = q.keys.filter(z => z[0] !== k[0]); }); renderFrame(); return; } seekSrc(n ? k[0] + .01 : ED.start); setTimeout(renderFrame, 60); }; box.append(b); });
       const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Другое положение с этого момента'; b.onclick = addKey; box.append(b);
       const h = document.createElement('span'); h.className = 'mute'; h.style.fontSize = '12px'; h.textContent = 'поставь полосу на нужное место, нажми и подвинь рамку'; box.append(h); } }
-  $('#edF [data-e=top_height]')?.classList.toggle('hide', g); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); placeF(); }
+  $('#edF [data-e=top_height]')?.classList.toggle('hide', g); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face' && m !== 'mix'); placeF(); }
 function addKey(){ own(); const t = Math.round($('#edSrc').currentTime * 100) / 100; if (t <= ED.start + .05) return toast('Сначала поставь полосу туда, где кадр должен поменяться', 'info');
   ['top', 'bot'].forEach(w => { const p = ED.frame[w]; if (!p || p.keys.some(k => Math.abs(k[0] - t) < .2)) return; const k = keyAt(p, t); p.keys.push([t, k[1], k[2]]); p.keys.sort((a, b) => a[0] - b[0]); }); renderFrame(); pvShow(); }
 $$('#edMode button').forEach(b => b.onclick = () => { if (!ED.look) return; const v = b.dataset.v, m = edMode(); if (v === m) return; ED.kept = {...(ED.kept || {}), [m]: clone(ED.frame)};
-  if (v === 'face') ED.frame = {mode: 'face'}; else if (v === 'game') ED.frame = ED.kept.game || {mode: 'game', ...clone(ED.look.game)};
+  if (v === 'face' || v === 'mix') ED.frame = {mode: v}; else if (v === 'game') ED.frame = ED.kept.game || {mode: 'game', ...clone(ED.look.game)};
   else if (ED.kept.hand) ED.frame = ED.kept.hand; else { ED.frame = {mode: 'face'}; own(); } renderFrame(); pvShow(); });
 $('#edTopH input').oninput = e => { own(); ED.frame.top_h = +e.target.value; renderFrame(); pvShow(); };
 function grab(el, start){ el.onpointerdown = e => { if (!ED.look || e.button) return; e.preventDefault(); e.stopPropagation(); const mv = start(e); if (!mv) return; el.setPointerCapture(e.pointerId); const X = e.clientX, Y = e.clientY;
   el.onpointermove = ev => mv(ev.clientX - X, ev.clientY - Y); el.onpointerup = el.onpointercancel = () => { el.onpointermove = el.onpointerup = el.onpointercancel = null; renderFrame(); }; }; }
 [['#frT', 'top'], ['#frB', 'bot']].forEach(([s, w]) => {
-  grab($(s), () => { own(); pvShow(); const k = keyAt(ED.frame[w], $('#edSrc').currentTime), q = rects($('#edSrc').currentTime)[w], s0 = [q.x + q.w / 2, q.y + q.h / 2]; return (dx, dy) => moveF(w, dx / ED.k, dy / ED.k, s0); });
-  grab($(s + ' i'), () => { own(); pvShow(); const t = $('#edSrc').currentTime, q = rects(t)[w]; return dx => { sizeF(w, q.w + dx / ED.k); const p = ED.frame[w], nw = p.w, h = nw * q.h / q.w; moveF(w, 0, 0, [q.x + nw / 2, q.y + h / 2]); }; });
-  $(s).addEventListener('wheel', e => { e.preventDefault(); own(); pvShow(); sizeF(w, ED.frame[w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); });
+  grab($(s), () => { if (edMode() === 'mix') return null; own(); pvShow(); const k = keyAt(ED.frame[w], $('#edSrc').currentTime), q = rects($('#edSrc').currentTime)[w], s0 = [q.x + q.w / 2, q.y + q.h / 2]; return (dx, dy) => moveF(w, dx / ED.k, dy / ED.k, s0); });
+  grab($(s + ' i'), () => { if (edMode() === 'mix') return null; own(); pvShow(); const t = $('#edSrc').currentTime, q = rects(t)[w]; return dx => { sizeF(w, q.w + dx / ED.k); const p = ED.frame[w], nw = p.w, h = nw * q.h / q.w; moveF(w, 0, 0, [q.x + nw / 2, q.y + h / 2]); }; });
+  $(s).addEventListener('wheel', e => { e.preventDefault(); if (!ED.look || edMode() === 'mix') return; own(); pvShow(); sizeF(w, ED.frame[w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); });
 { const c = $('#edPv'), part = e => { const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * 1920, H = topH(); return {y, H, k: 1080 / r.width, seam: Math.abs(y - H) < 34, w: y < H ? 'top' : 'bot'}; };
   const hit = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1080, y = (e.clientY - r.top) / r.height * 1920, inb = b => b && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; return inb(ED.nb) ? 'note' : inb(ED.bb) ? 'link' : ''; };
   grab(c, e => { const p = part(e); const h = hit(e); if (h) { const x0 = ED.cfg[h + '_x'] || 0, y0 = ED.cfg[h + '_y'] || 0; return (dx, dy) => { ED.cfg[h + '_x'] = clamp(Math.round((x0 + dx * p.k) / 2) * 2, -500, 500); ED.cfg[h + '_y'] = clamp(Math.round((y0 + dy * p.k) / 2) * 2, -900, 900); if (edTab === h) renderF(); }; }
     if (p.seam) { const h0 = p.H; return (dx, dy) => { const h = Math.round((h0 + dy * p.k) / 10) * 10; if (edMode() === 'game') { own(); ED.frame.top_h = clamp(h, 400, 1400); renderFrame(); } else { ED.cfg.top_height = clamp(h, 700, 1200); renderF(); lookSoon(); renderFrame(); } }; }
-    if (p.w === 'bot' && edMode() !== 'game') return null; own(); const q = rects($('#edSrc').currentTime)[p.w], s0 = [q.x + q.w / 2, q.y + q.h / 2], z = q.w / 1080 * p.k; return (dx, dy) => moveF(p.w, -dx * z, -dy * z, s0); });
-  c.addEventListener('mousemove', e => { const p = part(e); c.style.cursor = hit(e) ? 'move' : p.seam ? 'ns-resize' : p.w === 'bot' && edMode() !== 'game' ? 'default' : 'grab'; });
-  c.addEventListener('wheel', e => { const p = part(e); if (!ED.look || (p.w === 'bot' && edMode() !== 'game')) return; e.preventDefault(); own(); sizeF(p.w, ED.frame[p.w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); }
+    if (edMode() === 'mix' || p.w === 'bot' && edMode() !== 'game') return null; own(); const q = rects($('#edSrc').currentTime)[p.w], s0 = [q.x + q.w / 2, q.y + q.h / 2], z = q.w / 1080 * p.k; return (dx, dy) => moveF(p.w, -dx * z, -dy * z, s0); });
+  c.addEventListener('mousemove', e => { const p = part(e); c.style.cursor = hit(e) ? 'move' : p.seam ? 'ns-resize' : edMode() === 'mix' || p.w === 'bot' && edMode() !== 'game' ? 'default' : 'grab'; });
+  c.addEventListener('wheel', e => { const p = part(e); if (!ED.look || edMode() === 'mix' || (p.w === 'bot' && edMode() !== 'game')) return; e.preventDefault(); own(); sizeF(p.w, ED.frame[p.w].w * (e.deltaY > 0 ? 1.06 : .943)); }, {passive: false}); }
 $$('#edView button').forEach(b => b.onclick = () => { if (b.dataset.v === 'clip') stopPreview(); edView(b.dataset.v); });
 $('#edSrc').addEventListener('seeked', () => { if (ED.d) renderFrame(); }); window.addEventListener('resize', () => { if (ED.d) placeF(); });
 /* поля настроек */
@@ -1380,7 +1383,7 @@ function fieldsTo(box, list, C, set){ box.innerHTML = '';
       o.forEach(([q, t]) => { const e = document.createElement('button'); e.textContent = t; if (c) e.style.background = '#' + q; e.className = String(v).toUpperCase() === String(q).toUpperCase() ? 'on' : ''; e.onclick = () => { b.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === e)); set(k, q); }; b.append(e); }); }
     box.append(f); }); }
 function renderF(){ $$('#edTab button').forEach(b => b.classList.toggle('on', b.dataset.v === edTab)); fieldsTo($('#edF'), EF[edTab], ED.cfg, setE);
-  lkVis($('#edF'), ED.cfg); const m = edMode(); $('#edF [data-e=top_height]')?.classList.toggle('hide', m === 'game'); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face'); }
+  lkVis($('#edF'), ED.cfg); const m = edMode(); $('#edF [data-e=top_height]')?.classList.toggle('hide', m === 'game'); $('#edF [data-e=top_zoom]')?.classList.toggle('hide', m !== 'face' && m !== 'mix'); }
 $$('#edTab button').forEach(b => b.onclick = () => { edTab = b.dataset.v; renderF(); });
 $('#edDef').onclick = async () => { ED.cfg = {...ED.cfg, ...await api().montage_defaults(ED.d.streamer)}; renderF(); lookSoon(); renderFrame(); pvShow(); toast('Поставил общие настройки', 'ok'); };
 $('#edSave').onclick = async () => { const g = ED.frame.mode === 'game', w = ED.d.streamer; if (!await ask('Делать так все новые ролики?', 'Настройки картинки, субтитров, чата и ссылки запомнятся.' + (g && w ? ` Рамки вебки и игры запомню для ${w}: на его стримах вебка обычно на одном месте.` : '') + ' Уже готовые ролики не изменятся.', 'Да, запомнить')) return;
@@ -1391,7 +1394,7 @@ const PVB = {}; function pvBg(src){ if (!src) return null; if (!PVB[src]) { if (
 const pvG = document.createElement('canvas'); pvG.width = 270; pvG.height = 480;
 function outT(t){ let L = Math.min(t, ED.end) - ED.start; ED.cuts.forEach(([a, b]) => { const x = Math.max(a, ED.start), y = Math.min(b, ED.end, t); if (y > x) L -= y - x; }); return L; }
 function cover(c, e, x, y, w, h){ const ew = e.videoWidth || e.naturalWidth || e.width, eh = e.videoHeight || e.naturalHeight || e.height, k = Math.max(w / ew, h / eh), sw = w / k, sh = h / k; c.drawImage(e, (ew - sw) / 2, (eh - sh) / 2, sw, sh, x, y, w, h); }
-function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').getContext('2d'), v = $('#edSrc'), C = ED.cfg, t = v.currentTime; if (!ED.d || !$('#p-edit').classList.contains('on')) return; if (ED.playing) { placeF(); $('#tlPh').style.left = pct(t); }
+function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').getContext('2d'), v = $('#edSrc'), C = ED.cfg, t = v.currentTime; if (!ED.d || !$('#p-edit').classList.contains('on')) return; if (ED.playing) { placeF(); if (edMode() === 'mix') $('#frT b').textContent = inCam(t) ? 'Вебка' : 'Кадр'; $('#tlPh').style.left = pct(t); }
   const q = rects(t); c.setTransform(.5, 0, 0, .5, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, 1080, 1920); if (!q || !v.videoWidth) return; const H = topH(), B = 1920 - H, z = v.videoWidth / ED.look.w, put = (r, y, h) => c.drawImage(v, r.x * z, r.y * z, r.w * z, r.h * z, 0, y, 1080, h);
   const cl = (C.clarity || 0) / 100; c.filter = cl ? `contrast(${1 + .1 * cl}) saturate(${1 + .38 * cl}) brightness(${1 + .04 * cl})` : 'none'; put(q.top, 0, H); c.filter = 'none';
   if (q.bot) put(q.bot, H, B); else { const id = ED.bg, b = ED.d.bgs.find(x => x.id === id), src = id === 'keep' ? ED.d.bg_prev : id.startsWith('balls:') ? 'balls/' + id.slice(6) + '.webm' : b && b.thumb, e = pvBg(src);
@@ -1408,7 +1411,7 @@ function pvLoop(){ pvRaf = requestAnimationFrame(pvLoop); const c = $('#edPv').g
     c.font = `900 ${sz * .8}px "Arial Black",Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineJoin = 'round'; const sp = sz * .28, ws = tx.map(s => c.measureText(s).width); let x = 540 - (ws.reduce((a, b) => a + b, 0) + sp * (tx.length - 1)) / 2;
     tx.forEach((s, i) => { if (C.subtitle_outline) { c.lineWidth = C.subtitle_outline * 2; c.strokeStyle = '#000'; c.strokeText(s, x, sy); } c.fillStyle = '#' + (n > 1 && i === (now < 0 ? tx.length - 1 : now) ? C.subtitle_highlight : C.subtitle_color); c.fillText(s, x, sy); x += ws[i] + sp; }); }
   /* чат: та же очередь строк, что в render.py (overlay_lines) */
-  if (ED.chatOn) { const cs = C.chat_size || 40, rows = C.chat_rows || 3, st = Math.floor(cs * 1.75), right = C.chat_pos[0] === 'r', gm = !!q.bot && C.chat_pos[1] !== 't', up = gm || C.chat_pos[1] === 't', half = sz * .6 + 16, tot = keptLen(), slot = Array(rows).fill(0), o = outT(t); let y0 = gm ? H + 40 : up ? (ED.d.part ? 130 : 50) : H - 60, last = -9, k = 0;
+  if (ED.chatOn) { const cs = C.chat_size || 40, rows = C.chat_rows || 3, st = Math.floor(cs * 1.75), right = C.chat_pos[0] === 'r', gm = ['game', 'mix'].includes(edMode()) && C.chat_pos[1] !== 't', up = gm || C.chat_pos[1] === 't', half = sz * .6 + 16, tot = keptLen(), slot = Array(rows).fill(0), o = outT(t); let y0 = gm ? H + 40 : up ? (ED.d.part ? 130 : 50) : H - 60, last = -9, k = 0;
     if (!up && sy - half < y0 && y0 < sy + half + 200) y0 = sy - half; if (up && y0 - 20 < sy + half && sy - half < y0 + rows * st) y0 = sy + half + 10; [bb, nb].filter(Boolean).sort((a, b) => up ? a.y - b.y : b.y - a.y).forEach(b => { if (up && y0 < b.y + b.h + 10 && y0 + rows * st > b.y) y0 = Math.max(y0, b.y + b.h + 14); else if (!up && y0 > b.y - 14 && y0 - rows * st < b.y + b.h) y0 = b.y - 14; }); c.font = `700 ${cs * .82}px Arial,sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left';
     for (const m of ED.d.chat || []) { if (ED.chatOff.has(m.i) || m.t < ED.start || m.t > ED.end || inCut(m.t)) continue; const a = outT(m.t); if (a - last < .45 || k >= C.chat_max || a > tot - .8) continue; const r = slot.findIndex(z => z <= a); if (r < 0) continue; last = a; k++; slot[r] = a + C.chat_seconds; if (o < a || o > slot[r]) continue;
       const nk = m.nick + ':', nw = c.measureText(nk).width + cs * .3, w = Math.min(1000, nw + c.measureText(m.msg).width), h = cs * 1.4, x = right ? 1040 - w - 28 : 40, y = up ? y0 + r * st : y0 - r * st - h; c.fillStyle = `rgba(0,0,0,${(C.chat_bg ?? 55) / 100})`; c.beginPath(); c.roundRect(x, y, w + 28, h, 14); c.fill();

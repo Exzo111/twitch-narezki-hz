@@ -37,6 +37,7 @@ _HEAT = re.compile(r"\b(взорв\w*|взрыв\w*|горе[лт]\w*|сгоре
                    r"отказа\w*|отмен\w*|запрет\w*|забан\w*|уволи\w*|выгна\w*|потеря\w*|заблуди\w*|застря\w*|спас\w*|больниц\w*|скор(?:ая|ую)|врач\w*|"
                    r"шок\w*|безум\w*|тупо[йе]|тупая|дебил\w*|идиот\w*|урод\w*|корова|крыс\w*|плак\w*|пла[чк]\w*|ору|орал\w*|крич\w*|смешн\w*|мертв\w*|мёртв\w*)\b", re.I)
 _DULL = re.compile(r"\b(спасибо (?:большое|за|тебе|вам)|благодарю|за (?:подписку|фоллоу|фолоу|сабку|донат|рейд|битсы)|подпи(?:шитесь|сывайтесь)|приветик\w*|привет|всем пока|"
+                   r"на следующ\w+ стрим\w*|(?:будем|давайте|хочу|хотите|пойд[её]м) (?:\S+ ){0,3}(?:играть|поиграть|посмотреть|смотреть)|посоветуй\w*|поиграй\w*|удачного стрима|в чатик\w*|как в это играть|"
                    r"как (?:у вас )?дела|(?:напишите|пишите|поставьте|ставьте)(?: в чат\w*)?|в чате|меня слышно|слышно меня|видно меня|секунд(?:у|очку)|подожди\w*|сейчас включу|щас включу|загружа\w*|лага\w*|завис\w*|"
                    r"pre-?save|ссылк\w*|телеграм\w*|тгш\w*|субтитры|продолжение следует)\b", re.I)
 _TURN = re.compile(r"\b(в итоге|оказ(?:алось|ывается)|и что вы думаете|и тут|вдруг|внезапно|просто взял[аи]?|а он[аи]? (?:просто|такой|такая|взял)|лома(?:ется|лся|лась)|слома\w*|"
@@ -71,7 +72,8 @@ def phrases(words):
 
 
 def score_parts(ph, i, j, df, total, react):
-    """Оценка отрезка фраз i..j: из чего сложилась. react(a, b) → (чат, смех, крик, музыка) от 0 до 1."""
+    """Оценка отрезка фраз i..j: из чего сложилась. react(a, b) → (чат, смех, крик, музыка) от 0 до 1.
+    Если у фраз есть "mine" (голос самого стримера, 0..1), чужие разговоры — видео, шоу, игра — рассказом стримера не считаются."""
     q = ph[i:j + 1]
     s, e = q[0]["start"], q[-1]["end"]
     dur = max(1.0, e - s)
@@ -123,6 +125,17 @@ def score_parts(ph, i, j, df, total, react):
     allw = [w.lower() for x in q for w in x["text"].split()]
     if len(allw) > 15 and len(set(allw)) / len(allw) < .42:
         p["повторы"] = -3
+    # обрывок в 15 секунд редко успевает что-то рассказать
+    p["длина"] = .8 * _sat(dur - 14, 22)
+    if "mine" in q[0]:
+        own = sum(x["mine"] * x["n"] for x in q) / max(1, n)
+        k = .3 + .7 * _sat(own, .45)
+        for z in ("рассказ", "тема", "цельность", "накал", "развязка", "начало"):
+            if p.get(z, 0) > 0:
+                p[z] *= k
+        p["чужой голос"] = -3.0 * (1 - _sat(own, .3))
+        if own < .6 and any(x["mine"] > .5 for x in q[-2:]):
+            p["ответ стримера"] = .8  # видео или гость сказали — стример ответил
     chat, laugh, scream, music = react(s, e)
     p["чат"], p["смех"], p["крик"], p["музыка"] = 2.4 * chat, 2.4 * laugh, 1.2 * scream, -1.8 * _sat(music - .35, .5)
     return p
@@ -145,11 +158,16 @@ def reactions(chat_score, sounds, n):
     return react
 
 
-def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_points=None, _long=False, taste=None):
+def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_points=None, _long=False, taste=None, voice=None):
     """Лучшие отрезки стрима: [{"start", "end", "peak", "score", "why", "parts"}], без пересечений."""
     ph = [p for p in phrases(words) if p["start"] >= lo and (hi is None or p["end"] <= hi)]
     if len(ph) < 3:
         return []
+    if voice is not None and len(voice):  # чей голос: по секундам 1 — стример, 0 — кто-то ещё, -1 — тишина
+        for p in ph:
+            v = voice[int(p["start"]):int(p["end"]) + 1]
+            v = v[v >= 0]
+            p["mine"] = float(v.mean()) if len(v) else 0.0
     mn, mx = float(cfg["min_clip_seconds"]), float(cfg["max_clip_seconds"])
     mn, mx = (mx * 1.25, mx * 1.95) if _long else (min(mn, mx * .8), mx - min(2.0, mx * .05))
     df = Counter(w for p in ph for w in set(p["stems"]))
@@ -187,11 +205,14 @@ def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_po
         s, e = ph[i]["start"], ph[j]["end"]
         if any(s < o["end"] + 8 and e > o["start"] - 8 for o in out) or pick.talk_factor(words, s, e, duration) < .2:
             continue
+        # говорит вообще не стример: таким берём, только если своего не набралось и на половину роликов
+        if "mine" in ph[i] and len(out) >= max(3, count // 2) and p.get("чужой голос", 0) < -2.2 and p["чат"] + p["смех"] + p.get("клип", 0) < 3:
+            continue
         # одна история — один ролик: соседний кусок про то же самое не берём
         mine = topic(i, j)
         if any(max(o["start"] - e, s - o["end"]) < 90 and len(mine & o["_t"]) >= 2 for o in out):
             continue
-        good = sorted((k for k in p if p[k] > 0 and k not in ("речь", "начало", "конец")), key=lambda k: -p[k])[:2]
+        good = sorted((k for k in p if p[k] > 0 and k not in ("речь", "начало", "конец", "длина")), key=lambda k: -p[k])[:2]
         out.append({"start": s, "end": e, "peak": max(s, e - 4), "score": sc, "why": ", ".join(good), "parts": p, "_t": mine})
         if len(out) >= count:
             break
@@ -199,7 +220,7 @@ def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_po
         o.pop("_t")
     if not _long and out and cfg.get("parts_enabled", True):
         # одна длинная история на стрим может пойти двумя частями — если она не слабее коротких роликов из того же места
-        for big in find(words, chat_score, sounds, cfg, 3, duration, lo, hi, clip_points, True, taste):
+        for big in find(words, chat_score, sounds, cfg, 3, duration, lo, hi, clip_points, True, taste, voice):
             same = [o for o in out if o["start"] < big["end"] + 8 and o["end"] > big["start"] - 8]
             if big["parts"].get("рассказ", 0) >= 1.3 and "развязка" in big["parts"] and big["score"] >= max([o["score"] for o in same] or [out[len(out) // 3]["score"]]) * .97:
                 out = [o for o in out if o not in same] + [big]

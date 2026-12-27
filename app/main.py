@@ -165,8 +165,22 @@ def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=N
         if not words or len(words) < duration / 60 * 8:
             log("Речи в стриме почти нет — ищу моменты по чату и громкости" if words is not None else "Весь стрим прослушать не получилось — ищу моменты по чату и громкости")
             return []
+        mine = None
+        try:  # чей голос: если стример смотрит видео, разговоры людей из видео — не его моменты
+            import voice
+            voice.ensure()
+            mine = voice.listen(wav, cfg.get("_streamer") or "", lambda x: progress(0.45 + 0.03 * x, "moments", f"Узнаю голос стримера: {round(100 * x)}%"))
+            if mine is None:
+                log("Голос стримера пока не узнаю — оцениваю все голоса одинаково")
+            else:
+                log(f"Сам стример говорит {100 * float((mine == 1).sum()) / max(1, float((mine >= 0).sum())):.0f}% времени, остальное — чужие голоса и звуки")
+        except Cancelled:
+            raise
+        except Exception as e:
+            log(f"Голос стримера не распознал ({str(e)[:100]}) — оцениваю все голоса одинаково")
+        timer["прослушивание"] = time.time() - t0
         score, _, a, b, _ = moments._reaction(duration, chat, loud, cfg)
-        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points, taste=taste)
+        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points, taste=taste, voice=mine)
         log(f"Прослушал весь стрим за {timer['прослушивание'] / 60:.1f} мин: слов {len(words)}, выбрал моментов {len(got)}")
         lag = float(cfg.get("chat_delay_seconds", 6))
         out = []

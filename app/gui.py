@@ -776,8 +776,17 @@ class Api:
         auto = render.plan({**proj, "frame": None}, c, scan, found)["mode"]
         p = render.plan({**proj, "frame": {"mode": "face"}}, c, scan, found)
         w, h, keys = p["top"]
-        return {"w": scan["w"], "h": scan["h"], "found": bool(found) and not found.get("weak"), "auto": auto, "game": render.game_start(c, found, scan["w"], scan["h"]),
+        return {"w": scan["w"], "h": scan["h"], "found": bool(found) and not found.get("weak"), "auto": auto, "mix": self._mix_look(render, proj, c, scan, found), "game": render.game_start(c, found, scan["w"], scan["h"]),
                 "face": {"w": w, "h": h, "keys": [[round(float(v), 2) for v in k] for k in keys]}}
+
+    @staticmethod
+    def _mix_look(render, proj, c, scan, found):
+        """Раскладка, которая меняется вместе со стримом: рамки и время, когда вебка в углу. None — в этом ролике она не меняется."""
+        p = render.plan({**proj, "frame": {"mode": "mix"}}, c, scan, found)
+        if p["mode"] != "mix" or not .03 < render.cam_share(proj, found) < .97:
+            return None
+        g = render.mix_boxes(c, found, scan["w"], scan["h"], p["top_h"])
+        return {"spans": p["spans"], "top": g["top"], "bot": g["bot"]}
 
     def editor_save(self, clip, cfg, frame):
         """«Делать так все новые ролики»: в раздел стримера, если у него свои настройки, иначе в общие. Рамки вебки и игры — всегда стримеру."""
@@ -808,7 +817,7 @@ class Api:
     @staticmethod
     def _clean_frame(fr):
         """Раскладка кадра из редактора."""
-        mode = fr.get("mode") if fr.get("mode") in ("auto", "face", "hand", "game") else "auto"
+        mode = fr.get("mode") if fr.get("mode") in ("auto", "face", "hand", "game", "mix") else "auto"
         out = {"mode": mode}
         for k in {"hand": ("top",), "game": ("top", "bot")}.get(mode, ()):
             p = fr.get(k) or {}
