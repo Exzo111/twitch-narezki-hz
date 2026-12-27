@@ -130,7 +130,7 @@ def _fmt(t):
 CURRENT = {"out": None, "work": None}  # что сейчас нарезается — чтобы «Отменить» могла всё убрать
 
 
-def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=None):
+def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=None, video=""):
     """Умный отбор: прослушать весь стрим и выбрать отрезки по речи, смеху и чату. Пусто — не вышло, ищем по чату, как раньше."""
     if not speech.fits(cfg) and not transcribe.can_draft():
         log("Умный отбор для этого языка работает только с видеокартой NVIDIA. Ищу моменты по чату и громкости.")
@@ -180,13 +180,25 @@ def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=N
             log(f"Голос стримера не распознал ({str(e)[:100]}) — оцениваю все голоса одинаково")
         timer["прослушивание"] = time.time() - t0
         score, _, a, b, _ = moments._reaction(duration, chat, loud, cfg)
-        got = story.find(words, score, noise, cfg, count, duration, a, b, clip_points, taste=taste, voice=mine)
+        # берём с запасом, а потом оставляем лучших: по лицу стримера и по оценкам, которые ставил человек
+        got = story.find(words, score, noise, cfg, min(48, count * 2 + 4), duration, a, b, clip_points, voice=mine)
+        look_at_faces(video, got, cfg)
+        import liking
+        like = liking.model(cfg.get("_streamer") or "")
+        if like:
+            log("Учитываю твои оценки роликов")
+        for g in got:
+            g["score"] += liking.bonus(like, g["parts"])
+        found = len(got)
+        got = story.own_pick(got, count, cfg.get("variety", "some"), taste)
+        if len(got) < min(count, found):
+            log(f"Хороших моментов нашлось {len(got)}, слабые брать не стал")
         log(f"Прослушал весь стрим за {timer['прослушивание'] / 60:.1f} мин: слов {len(words)}, выбрал моментов {len(got)}")
         lag = float(cfg.get("chat_delay_seconds", 6))
         out = []
         for g in got:
             ws, we = max(0.0, g["start"] - 12), min(duration, g["end"] + 14)
-            out.append({"peak": g["peak"], "score": g["score"], "burst_end": g["end"], "span": (g["start"], g["end"]), "why": g["why"], "win_start": ws,
+            out.append({"parts": g["parts"], "_laugh": noise.get("laugh"), "_mine": mine, "peak": g["peak"], "score": g["score"], "burst_end": g["end"], "span": (g["start"], g["end"]), "why": g["why"], "win_start": ws,
                         "words": [w for w in words if ws <= w["start"] <= we],
                         "chat": [(t - lag, n, m) for t, n, m in chat if ws <= t - lag <= we]})
         return out
@@ -196,6 +208,30 @@ def deep_pick(wav, duration, chat, loud, cfg, count, clip_points, timer, taste=N
         log(f"Умный отбор не сработал ({type(e).__name__}: {str(e)[:150]}) — ищу моменты по чату и громкости")
         timer["прослушивание"] = time.time() - t0
         return []
+
+
+def look_at_faces(video, got, cfg):
+    """Добавляет к оценке реакцию на лице стримера (часть «лицо»)."""
+    if not video or not got:
+        return
+    t0 = time.time()
+    try:
+        import scene
+        import smile
+        cams = [c[:4] for c in scene.known(cfg.get("_streamer"))]
+        res = smile.rate(video, [(g["start"], g["end"]) for g in got], cams,
+                         lambda x: progress(0.48 + 0.02 * x, "moments", f"Смотрю на лицо стримера: {round(100 * x)}%"))
+        for g, v in zip(got, res):
+            if v:
+                g["parts"]["лицо"] = 1.8 * v
+                g["score"] += 1.8 * v
+                g["why"] = ", ".join(sorted((k for k in g["parts"] if g["parts"][k] > 0 and k not in ("речь", "начало", "конец", "длина")), key=lambda k: -g["parts"][k])[:2])
+        seen = sum(v is not None for v in res)
+        log(f"Посмотрел на лицо стримера в {seen} моментах за {time.time() - t0:.0f} сек" if seen else "Посмотреть на лицо стримера не получилось — выбираю без этого")
+    except Cancelled:
+        raise
+    except Exception as e:
+        log(f"Реакцию по лицу не посмотрел ({str(e)[:100]}) — выбираю без неё")
 
 
 def process(source, cfg):
@@ -273,7 +309,7 @@ def _process(source, cfg):
         cfg["pick_seed"] = os.urandom(8).hex()
         save_config({"pick_seed": cfg["pick_seed"]})
     taste = moments.taste(cfg, getattr(source, "vod_id", None) or os.path.basename(str(getattr(source, "video_path", ""))), duration)
-    found = deep_pick(wav, duration, chat, loud, tcfg, max(n_cand, want), clip_points, timer, taste) if cfg.get("deep_pick", True) else []
+    found = deep_pick(wav, duration, chat, loud, tcfg, max(n_cand, want) if ai.active(cfg) else want, clip_points, timer, taste, getattr(source, "look_url", "")) if cfg.get("deep_pick", True) else []
     deep = bool(found)
     if not deep:
         found = moments.find_moments(duration, chat, loud, cfg, n_cand, clip_points, taste)
@@ -362,6 +398,7 @@ def _process(source, cfg):
         for c in chosen:
             c["words"] = [w for w in all_words if c["start"] - PAD - 2 <= w["start"] <= c["end"] + PAD + 8]
             log(f"Момент {_fmt(c['start'])}–{_fmt(c['end'])}: {c['why'] or 'речь'}")
+            c["start"], c["end"] = story.edges(c["words"], c["start"], c["end"], cfg, c.get("_laugh"), c.get("_mine")) if not c.get("long") else (c["start"], c["end"])
             c["start"], c["end"] = pick.snap(c["words"], c["start"], c["end"], cfg)
     timer["субтитры"] = time.time() - t1
     chosen = pick.split_parts(chosen, cfg)
@@ -488,7 +525,7 @@ def _process(source, cfg):
         proj = {"name": str(i), "stream": name, "emotes": used, "source": "source.mp4", "source_offset": c["src_start"],
                 "source_end": c["src_end"], "start": c["start"], "end": c["end"], "cuts": cuts, "words": c["words"],
                 "bg": None, "why": c.get("why", ""), "hook": hook, "chat": clip_chat, "part": c.get("part"),
-                "peak": c.get("peak"), "streamer": cfg.get("_streamer") or "",
+                "peak": c.get("peak"), "streamer": cfg.get("_streamer") or "", "parts": {k: round(float(v), 3) for k, v in (c.get("parts") or {}).items()},
                 "cfg": {k: cfg[k] for k in render.MONTAGE if k in cfg}}
         for old in ("faces.json", "scene.json"):  # могли остаться от прошлой попытки с другим куском
             if os.path.exists(os.path.join(proj_dir, old)):

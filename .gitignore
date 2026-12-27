@@ -11,3 +11,4 @@ __pycache__/
 /config.json.bak
 /config.broken.json
 значки/
+/ratings.json

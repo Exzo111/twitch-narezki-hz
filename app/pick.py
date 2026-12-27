@@ -194,7 +194,8 @@ def choose(cands, cfg, duration=0):
         if whole:  # весь стрим прослушан: лучшие отрезки уже найдены
             for c in sorted(whole, key=lambda c: -c["score"])[:want]:
                 s, e = c["span"]
-                chosen.append({"start": s, "end": e, "words": c["words"], "why": c.get("why", ""), "score": c["score"], "peak": c["peak"]})
+                chosen.append({"start": s, "end": e, "words": c["words"], "why": c.get("why", ""), "score": c["score"], "peak": c["peak"],
+                               "parts": c.get("parts"), "_laugh": c.get("_laugh"), "_mine": c.get("_mine"), "long": e - s > cfg["max_clip_seconds"] * 1.1})
             chosen.sort(key=lambda c: c["start"])
             return chosen
         stories = 0

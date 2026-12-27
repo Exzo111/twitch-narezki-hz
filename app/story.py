@@ -226,3 +226,87 @@ def find(words, chat_score, sounds, cfg, count, duration, lo=0, hi=None, clip_po
                 out = [o for o in out if o not in same] + [big]
                 break
     return out
+
+
+def own_pick(pool, count, variety="some", taste=None):
+    """Из найденных моментов (по убыванию оценки) выбирает count роликов. Самые сильные берём всегда, а разными у разных людей
+    бывают только остальные — и только из тех, что почти не слабее. Слабые не берём совсем: пусть роликов будет меньше."""
+    pool = sorted(pool, key=lambda o: -o["score"])
+    if not pool:
+        return []
+    top = float(np.mean([o["score"] for o in pool[:3]]))
+    good = [o for k, o in enumerate(pool) if k < max(3, count // 2) or o["score"] >= max(top * .62, 4.0)]
+    if taste is None or variety == "off" or len(good) <= count:
+        return good[:count]
+    keep, spare, gap = (.6, 1.35, .8) if variety == "some" else (.4, 1.7, 1.3)  # сколько лучших неприкосновенны, насколько глубоко ищем замену
+    n = max(1, math.ceil(count * keep))
+    last = good[count - 1]["score"]
+    rest = [o for k, o in enumerate(good) if k >= n and k < math.ceil(count * spare) and o["score"] >= last - gap]
+    mid = lambda o: min(len(taste) - 1, int((o["start"] + o["end"]) / 2))  # noqa: E731
+    rest.sort(key=lambda o: -(.5 * o["score"] + 2.0 * taste[mid(o)]))
+    return good[:n] + rest[:count - n]
+
+
+# вопрос из чата, который стример читает вслух: с него начинается другая тема
+_ASKED = re.compile(r"^\W*(?:а |ну )?(?:ты |тебе |тебя |у тебя|где |какой |какая |какое |какие |сколько |почему ты|зачем ты|когда ты|будешь|знаешь|видел[аи]?|играл[аи]?|смотрел[аи]?|можешь|расскажи)", re.I)
+_FILL = re.compile(r"^\W*(?:ну|так|вот|а|и|короче|типа|бля|блять|блядь|ладно|окей|ага|угу|да|нет|э+|м+|щас|сейчас|подожди\w*|секунд\w*|давай\w*|слушай\w*)(?:\W+(?:ну|так|вот|а|и|короче|типа|бля|блять|блядь|да|нет|э+|м+))*\W*$", re.I)
+
+
+def edges(words, s, e, cfg, laugh=None, mine=None):
+    """Точные начало и конец. Отрезаем только пустое: раскачку, «спасибо за подписку», вопрос из чата, с которого пошла другая тема.
+    Добавляем то, без чего непонятно: вопрос перед ответом, ответ после вопроса, недосказанную фразу, смех.
+    laugh — смех по секундам, mine — голос стримера по секундам (по времени стрима). Возвращает (начало, конец фразы)."""
+    ph = [p for p in phrases(sorted((w for w in words if s - 9 <= w["start"] <= e + 10), key=lambda w: w["start"])) if p["end"] > s - 8 and p["start"] < e + 8]
+    mn, mx = float(cfg["min_clip_seconds"]), max(float(cfg["max_clip_seconds"]), e - s)
+    if len(ph) < 3:
+        return s, e
+    i = i0 = min(range(len(ph)), key=lambda k: abs(ph[k]["start"] - s))
+    # последняя фраза, которая в ролик уже вошла (хотя бы наполовину): дальше может идти только пауза
+    j = max((k for k in range(len(ph)) if (ph[k]["start"] + ph[k]["end"]) / 2 < e - .05), default=0)
+    if j <= i + 1:
+        return s, e
+    at = lambda arr, a, b: float(arr[max(0, int(a)):max(int(a) + 1, int(b))].max()) if arr is not None and 0 <= int(a) < len(arr) else 0.0  # noqa: E731
+    many = Counter(w for p in ph[i:j + 1] for w in set(p["stems"]))
+    size = lambda: ph[j]["end"] - ph[i]["start"]  # noqa: E731
+    pause = lambda k: ph[k + 1]["start"] - ph[k]["end"] if k + 1 < len(ph) else 9  # noqa: E731
+    theme = lambda p: sum(many[w] > 1 for w in set(p["stems"]))  # фраза про то же, что и остальной ролик  # noqa: E731
+    live = lambda p: bool(p["heat"] or p["excl"] or _TURN.search(p["text"]) or at(laugh, p["start"], p["end"] + 1.5) > .45)  # noqa: E731
+    fill = lambda p: bool(_FILL.match(p["text"]))  # noqa: E731
+    asked = lambda p: bool(_ASKED.match(p["text"]) and p["ask"] and p["n"] >= 3 and not p["me"])  # noqa: E731
+    empty = lambda p: fill(p) or (bool(p["dull"]) or not theme(p) and p["n"] < 7) and not live(p)  # noqa: E731
+
+    # начало: пока первые фразы пустые — убираем (но не больше 10 секунд и не ответ на вопрос)
+    while i < j - 1 and ph[i + 1]["start"] - s < 10 and size() - (ph[i + 1]["start"] - ph[i]["start"]) >= mn and empty(ph[i]) \
+            and not (ph[i]["ask"] and pause(i) < 2) and not ph[i + 1]["bad"]:
+        i += 1
+    # ответ без вопроса или рассказ с середины фразы: берём фразу перед ним
+    if i == i0:
+        for _ in range(2):
+            if not i:
+                break
+            q = ph[i - 1]
+            need = q["ask"] and q["text"].rstrip().endswith("?") and q["n"] >= 3 or ph[i]["bad"] and theme(q)
+            if not need or pause(i - 1) > 1.8 or s - q["start"] > 6 or ph[j]["end"] - q["start"] > mx or q["dull"]:
+                break
+            i -= 1
+    # конец: хвост про другое или пустой — убираем целиком; вопрос из чата в последней трети начинает новую тему
+    third = ph[i]["start"] + size() * .6
+    k = next((k for k in range(i + 2, j + 1) if ph[k]["start"] > third and (asked(ph[k]) or ph[k]["dull"]) and not theme(ph[k])
+              and not any(theme(q) or live(q) for q in ph[k:j + 1])), None)
+    if k and ph[k - 1]["end"] - ph[i]["start"] >= mn:
+        j = k - 1
+    while j > i + 2 and ph[j - 1]["end"] - ph[i]["start"] >= mn and e - ph[j - 1]["end"] < 12 \
+            and (empty(ph[j]) or asked(ph[j]) and pause(j) < 2 and not theme(ph[j])):
+        j -= 1
+    # не договорил, вопрос без ответа, дальше смеются — добираем
+    for _ in range(2):
+        if j + 1 >= len(ph):
+            break
+        q, p = ph[j + 1], ph[j]
+        open_end = not re.search(r"[.!?…]\W*$", p["text"]) and pause(j) < .7
+        answer = p["text"].rstrip().endswith("?") and p["n"] >= 3 and pause(j) < 2 and not q["dull"]
+        joke = live(q) and theme(q) and pause(j) < 1.2 and at(laugh, q["start"], q["end"] + 2) > .5
+        if not (open_end or answer or joke) or q["end"] - e > 6 or q["end"] - ph[i]["start"] > mx:
+            break
+        j += 1
+    return ph[i]["start"], ph[j]["end"]

@@ -279,6 +279,11 @@ h3.sub{font:700 13px Manrope;letter-spacing:.08em;text-transform:uppercase;color
 .clip:hover .edit{opacity:1}
 .clip .del{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#000000b3;color:#ffb3b3;opacity:0;transition:opacity .2s;border:0;cursor:pointer}
 .clip:hover .del{opacity:1}
+.rate{display:flex;gap:4px}.rate button{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;border:0;cursor:pointer;background:#000000b3;color:#fff;transition:background .15s,transform .15s,opacity .2s}.rate button .i{width:15px;height:15px}
+.rate button:hover{transform:scale(1.08)}.rate button[data-rate="1"].on{background:#1f9d55}.rate button[data-rate="-1"].on{background:#d9363e}.rate button:focus-visible{outline:2px solid #fff}
+.clip .rate{position:absolute;top:8px;left:8px;z-index:2}.clip .rate button{opacity:0}.clip:hover .rate button,.clip .rate button.on,.clip .rate button:focus-visible{opacity:1}
+.ed-actions .rate{margin-right:auto}.ed-actions .rate button{width:44px;height:44px;border-radius:12px;background:var(--card2,#26262b)}.ed-actions .rate button .i{width:19px;height:19px}
+@media (hover:none){.clip .rate button{opacity:.85}}
 .clip .notg{position:absolute;bottom:38px;left:8px;z-index:1;display:flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 7px;border-radius:9px;background:#d9363ee6;color:#fff;font-size:11px;font-weight:700;white-space:nowrap}.clip .notg .i{width:15px;height:15px}
 .clip:has(.notg){border-color:#d9363e99}
 .clip .del:hover{background:#ff6b6b;color:#fff}
@@ -383,6 +388,8 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></symbol>
  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></symbol>
  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+ <symbol id="i-like" viewBox="0 0 24 24"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM7 11l4.200-8a2.600 2.600 0 0 1 2.600 2.900L13.200 9.500H19a2 2 0 0 1 2 2.400l-1.300 6.500A2 2 0 0 1 17.700 20H7"/></symbol>
+ <symbol id="i-dis" viewBox="0 0 24 24"><path d="M17 13V4h3a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1zM17 13l-4.200 8a2.600 2.600 0 0 1-2.600-2.900l.600-3.600H5a2 2 0 0 1-2-2.400l1.300-6.500A2 2 0 0 1 6.300 4H17"/></symbol>
  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/></symbol>
  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
@@ -480,7 +487,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
 
 <!-- РОЛИКИ -->
 <section class="page" id="p-clips">
-  <div class="head"><div><h1>Ролики</h1><p>Нажми на ролик, чтобы отредактировать. Корзинка в углу — удалить</p></div><button class="btn sm" data-dir="out"><svg class="i"><use href="#i-folder"/></svg>Открыть папку</button></div>
+  <div class="head"><div><h1>Ролики</h1><p>Нажми на ролик, чтобы отредактировать. Корзинка в углу — удалить</p><p class="mute" id="markH" style="font-size:13px;margin-top:4px"></p></div><button class="btn sm" data-dir="out"><svg class="i"><use href="#i-folder"/></svg>Открыть папку</button></div>
   <div id="groups"></div>
 </section>
 
@@ -528,6 +535,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
         <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sm" id="edDef">Как в настройках</button><button class="btn sm" id="edSave" title="Новые нарезки будут делаться с этими настройками">Делать так все новые ролики</button></div>
       </div>
       <div class="ed-actions">
+        <span id="edRate"></span>
         <button class="btn" id="edTg" style="display:none"><svg class="i"><use href="#i-up"/></svg>В Telegram</button>
         <button class="btn danger" id="edDel"><svg class="i"><use href="#i-trash"/></svg>Удалить</button>
         <button class="btn" id="edReset">Отменить изменения</button>
@@ -622,7 +630,7 @@ input[type=text],input[type=password],input:not([type]),textarea{border-radius:1
     <div class="card" style="grid-column:1/-1"><h2>Монтаж</h2>
       <div class="sets" style="gap:0 28px">
         <div class="field"><div class="lb"><div>Игра снизу вместо шариков и фонов <span>· вебка при этом сверху</span></div></div><div class="seg" id="s-game"><button data-v="auto">Когда играет</button><button data-v="on">Всегда</button><button data-v="off">Никогда</button></div><div class="mute" id="gameH" style="font-size:12px;margin-top:8px"></div><button class="btn sm" id="frForget" style="margin-top:10px;display:none">Забыть запомненную рамку вебки</button></div>
-        <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим и находит истории, даже если чат молчал. Нарезка дольше на несколько минут. В первый раз скачает 160 МБ</small></span></label></div>
+        <div class="field glob"><label class="tog"><input type="checkbox" id="s-deep"><i></i><span>Умный отбор моментов<small>слушает весь стрим, узнаёт голос стримера и смотрит на его лицо. Находит истории, даже если чат молчал. Нарезка дольше на несколько минут. В первый раз скачает 190 МБ</small></span></label></div>
         <div class="field glob"><div class="lb"><div>Свои моменты <span>· чтобы ролики не совпадали с чужими</span></div></div><div class="seg" id="s-variety"><button data-v="off">Только лучшие</button><button data-v="some">Немного свои</button><button data-v="max">Самые разные</button></div><div class="mute" id="varH" style="font-size:12px;margin-top:8px"></div></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-parts"><i></i><span>Длинные истории — частями<small>«Часть 1», «Часть 2» и «продолжение в профиле»</small></span></label></div>
         <div class="field"><label class="tog"><input type="checkbox" id="s-switch"><i></i><span>Переключать камеру на говорящего<small>если в кадре два человека</small></span></label></div>
@@ -848,8 +856,14 @@ $('#url').onkeydown = e => { if (e.key === 'Enter') start($('#url').value.trim()
 $('#watch').onchange = e => { const on = SEC.watch = e.target.checked; api().set_watch(on, SEC.who); toast(on ? 'Слежу за стримами ' + SEC.who : 'Больше не слежу за ' + SEC.who, 'info'); };
 
 function clipNum(n){ return /^\d+$/.test(n) ? '#' + n : n.replace('clip_', '#'); }
-function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${c.tg ? `<div class="notg" title="${c.tg === 'big' ? 'Ролик тяжелее 50 МБ, и сделать копию полегче не получилось. Отправь его сам из папки' : 'Не отправился из-за ошибки. Открой ролик и нажми «В Telegram», чтобы попробовать ещё раз'}"><svg class="i"><use href="#i-notg"/></svg><span>Не ушёл в ТГ</span></div>` : ''}${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
-function bindOpen(root){ root.querySelectorAll('[data-open]').forEach(el => el.onclick = () => api().open(el.dataset.open));
+const rateBtns = (m, path) => m == null ? '' : `<div class="rate" data-clip="${esc(path)}"><button data-rate="1" title="Нравится: таких моментов побольше"><svg class="i"><use href="#i-like"/></svg></button><button data-rate="-1" title="Не нравится: таких моментов поменьше"><svg class="i"><use href="#i-dis"/></svg></button></div>`.replace(`data-rate="${m}"`, `data-rate="${m}" class="on"`);
+function bindRate(root){ root.querySelectorAll('.rate button').forEach(b => b.onclick = async e => { e.stopPropagation(); const box = b.closest('.rate'), y = b.classList.contains('on') ? 0 : +b.dataset.rate, q = await api().rate_clip(box.dataset.clip, y); if (!q) return toast('Не получилось сохранить оценку', 'error');
+  $$('.rate').filter(x => x.dataset.clip === box.dataset.clip).forEach(x => x.querySelectorAll('button').forEach(z => z.classList.toggle('on', +z.dataset.rate === y))); const n = q.up + q.down; if (y && (n === 1 || n === q.need || box.closest('.ed-actions'))) toast(markText(q), 'ok'); markHead(); }); }
+const markText = q => { const n = q.up + q.down; return q.on ? `Запомнил. Отбор уже учитывает твои оценки: ${n}` : n < q.need ? `Запомнил. Чтобы отбор начал подстраиваться, оцени ещё роликов: ${q.need - n}` : 'Запомнил. Нужны и хорошие, и плохие оценки, хотя бы по две'; };
+async function markHead(){ const who = SEC.who, el = $('#markH'); if (!who) { el.textContent = 'Отмечай ролики 👍 и 👎, и отбор подстроится под твой вкус.'; return; } const q = await api().marks(who); if (who !== SEC.who) return; const n = q.up + q.down;
+  el.textContent = q.on ? `Оценок: 👍 ${q.up} · 👎 ${q.down}. Следующие нарезки ${who} учитывают их.` : n ? `Оценок: 👍 ${q.up} · 👎 ${q.down}. ${n < q.need ? 'До подстройки ещё ' + (q.need - n) : 'Нужны и хорошие, и плохие, хотя бы по две'}.` : 'Отмечай ролики 👍 и 👎, и отбор подстроится под твой вкус.'; }
+function clipCard(c){ return `<div class="clip" ${c.editable ? `data-edit="${esc(c.path)}"` : `data-open="${esc(c.path)}"`}><button class="del" data-delclip="${esc(c.path)}" title="Удалить ролик"><svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg></button>${rateBtns(c.mark, c.path)}${c.tg ? `<div class="notg" title="${c.tg === 'big' ? 'Ролик тяжелее 50 МБ, и сделать копию полегче не получилось. Отправь его сам из папки' : 'Не отправился из-за ошибки. Открой ролик и нажми «В Telegram», чтобы попробовать ещё раз'}"><svg class="i"><use href="#i-notg"/></svg><span>Не ушёл в ТГ</span></div>` : ''}${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<div class="play"><span><svg class="i"><use href="#i-play"/></svg></span></div><div class="meta"><b>${esc(clipNum(c.name))}</b><b>${fmt(c.dur)}${c.mb ? ' · ' + c.mb + ' МБ' : ''}</b></div></div>`; }
+function bindOpen(root){ bindRate(root); root.querySelectorAll('[data-open]').forEach(el => el.onclick = () => api().open(el.dataset.open));
   root.querySelectorAll('[data-delclip]').forEach(el => el.onclick = async e => { e.stopPropagation();
     if (!await ask('Удалить ролик?', 'Он уйдёт в Корзину Windows — оттуда можно вернуть.', 'Удалить')) return;
     if (await api().delete_clip(el.dataset.delclip)) { toast('Ролик удалён', 'ok'); el.closest('.clip').remove(); loadRecent(); } else toast('Не получилось удалить', 'error'); });
@@ -859,7 +873,7 @@ async function loadRecent(){ const who = SEC.who; if (!who) return;
   r.innerHTML = list.length ? list.map(clipCard).join('') : `<div class="empty" style="grid-column:1/-1"><b>Тут появятся ролики</b>Нажми «Нарезать» — они будут появляться по одному прямо во время монтажа</div>`;
   bindOpen(r);
 }
-async function loadClips(){
+async function loadClips(){ markHead();
   const groups = await api().list_clips(SEC.who); const g = $('#groups');
   g.innerHTML = groups.length ? groups.map(x => `<div class="card group"><div class="gh"><div class="grow"><h2>${esc(x.name)}</h2><span class="mute" style="font-size:13px">${x.date}</span></div><span class="chip">роликов: ${x.clips.length}</span><button class="btn sm danger" data-delfolder="${esc(x.path)}"><svg class="i"><use href="#i-trash"/></svg>Удалить папку</button><button class="btn sm" data-open="${esc(x.path)}"><svg class="i"><use href="#i-folder"/></svg>Папка</button></div><div class="clips">${x.clips.map(clipCard).join('')}</div></div>`).join('')
     : `<div class="empty"><b>Пока пусто</b>${SEC.who ? 'Роликов этого стримера ещё нет' : 'Ролики появятся после первой нарезки'}</div>`;
@@ -885,7 +899,7 @@ $$('#secT button').forEach(b => b.onclick = () => secOpen(SEC.who, b.dataset.v))
 $('#ownSet input').onchange = async e => { secFill(await api().section_own('set', e.target.checked, SEC.who)); }; $('#ownBg input').onchange = async e => { secFill(await api().section_own('bg', e.target.checked, SEC.who)); loadBgs(); };
 $('#frForget').onclick = async () => { secFill(await api().forget_frame()); toast('Забыл. Дальше ищу вебку сам', 'ok'); };
 const gameH = () => $('#gameH').textContent = {auto: 'программа сама видит вебку в углу экрана; разговорные стримы и IRL остаются с фоном', on: 'для игровых стримеров: игра снизу в каждом ролике, даже если вебка не нашлась', off: 'всегда следить за лицом, снизу фон или шарики'}[segv('#s-game', 'auto')];
-const varH = () => $('#varH').textContent = {off: 'самые сильные моменты, но у всех, кто режет этот стрим, они одинаковые', some: 'часть роликов будет только у тебя, а сами моменты чуть слабее', max: 'совпадений меньше всего, но средних роликов попадётся больше'}[segv('#s-variety', 'some')];
+const varH = () => $('#varH').textContent = {off: 'самые сильные моменты, но у всех, кто режет этот стрим, они одинаковые', some: 'самые сильные моменты остаются всегда, а часть остальных — своя, но тоже из хороших', max: 'своих моментов больше, слабые всё равно не берём'}[segv('#s-variety', 'some')];
 $$('#s-variety button').forEach(b => b.onclick = () => { segSet('#s-variety', b.dataset.v); varH(); });
 $$('#s-game button').forEach(b => b.onclick = () => { segSet('#s-game', b.dataset.v); gameH(); });
 function strCut(who){ if (!state.busy) secOpen(who, 'cut'); start('', who); }
@@ -1170,7 +1184,7 @@ async function openEditor(clip){ const N = ++edOpenN;
   $('#edTitle').textContent = 'Ролик ' + clipNum(d.name) + (d.part ? ` · часть ${d.part[0]} из ${d.part[1]}` : ''); $('#edRange').textContent = d.range;
   $('#edClip').src = d.clip_url; $('#edSrc').src = d.src_url; $('#edBusy').classList.toggle('show', edJob === clip); if (edJob === clip) $('#edBusyT').textContent = 'Пересобираю ролик…';
   $('#tlStrip').style.backgroundImage = d.strip ? `url(${d.strip})` : 'none';
-  drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none';
+  $('#edRate').innerHTML = rateBtns(d.mark, d.clip); bindRate($('#edRate')); drawWave(d.wave); $('#edTg').style.display = d.telegram ? '' : 'none';
   $('#edBgNote').textContent = d.bg_note &&  d.layout !== 'game' ? 'сейчас: ' + d.bg_note : '';
   ED.chatOff = new Set((d.chat || []).filter(c => c.off).map(c => c.i)); ED.chatOn = !!d.chat_on;
   renderBgs(); renderTl(); renderWords(); renderChat(); lookOpen(d);

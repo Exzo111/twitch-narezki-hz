@@ -220,6 +220,8 @@ class TwitchSource:
         if not vids:
             raise RuntimeError("Не нашёл видеопоток у записи.")
         self.video_url = vids[-1]["url"]
+        # полегче, чтобы посмотреть на лицо стримера: 480p или ближайшее, что есть
+        self.look_url = min(vids, key=lambda f: (abs((f.get("height") or 0) - 480), f.get("fps") or 0))["url"]
         log(f"Запись: «{self.title}», {self.duration/3600:.1f} ч, качество {vids[-1].get('height')}p")
         auds = [f for f in fmts if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")]
         self.audio_format = auds[-1]["format_id"] if auds else None
@@ -371,7 +373,7 @@ class LocalSource:
     """Стрим, который уже скачан на компьютер (+ необязательный файл чата)."""
 
     def __init__(self, video_path, chat_path, cfg, work):
-        self.video_path = video_path
+        self.video_path = self.look_url = video_path
         self.chat_path = chat_path
         self.cfg = cfg
         self.work = work

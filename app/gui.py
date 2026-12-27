@@ -660,7 +660,29 @@ class Api:
         name = os.path.splitext(os.path.basename(p))[0]
         proj = os.path.join(os.path.dirname(p), ".projects", name, "project.json")
         return {"path": p, "name": name, "dur": duration(p), "thumb": thumb_data(p, 240),
-                "editable": os.path.exists(proj), "mb": round(os.path.getsize(p) / 1048576, 1), "tg": failed.get(os.path.abspath(p), "")}
+                "editable": os.path.exists(proj), "mb": round(os.path.getsize(p) / 1048576, 1), "tg": failed.get(os.path.abspath(p), ""),
+                "mark": self._mark_of(proj)}
+
+    @staticmethod
+    def _mark_of(pj):
+        """Оценка ролика: 1, -1, 0 или None, если оценить нельзя (у ролика уже нет проекта)."""
+        import liking
+        from util import read_json
+        proj = read_json(pj, None)
+        return liking.of(proj) if proj and proj.get("words") else None
+
+    def rate_clip(self, clip, y):
+        """👍 или 👎 на ролике. Возвращает, сколько у этого стримера оценок."""
+        import liking
+        from util import read_json
+        proj = read_json(os.path.join(self._proj_dir(clip), "project.json"), None)
+        if not proj or not self._inside_output(clip):
+            return None
+        return liking.rate(proj, self._nick(clip, proj), int(y))
+
+    def marks(self, who=""):
+        import liking
+        return liking.stats(who)
 
     def list_clips(self, who=""):
         import notify
@@ -741,7 +763,7 @@ class Api:
         import link
         return {
             "streamer": who, "icons": link.BUILTIN + self.my_icons(),
-            "clip": clip, "name": proj.get("name"), "src_len": round(src_len, 2), "offset": off,
+            "clip": clip, "mark": __import__("liking").of(proj), "name": proj.get("name"), "src_len": round(src_len, 2), "offset": off,
             "start": round(proj["start"] - off, 2), "end": round(proj["end"] - off, 2),
             "cuts": [[round(a - off, 2), round(b - off, 2)] for a, b in proj.get("cuts") or []],
             "hook": [round(proj["hook"][0] - off, 2), round(proj["hook"][1] - off, 2)] if proj.get("hook") else None,
